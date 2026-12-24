@@ -1,4 +1,9 @@
-// v0.2 starter data contract.
-export const SCHEMA_VERSION = 1;
-export const STORAGE_KEY = 'travel-companion.v02';
-export const COLLECTIONS = ['travellers','trips','activities','savedPlaces','issues','retrospectives','memories','feedback'];
+/* Initial v0.2 data contract. Kept separate so later modules can evolve safely. */
+window.TravelCompanionModels = {
+  schemaVersion: 1,
+  collections: ['travellers', 'trips', 'activities', 'savedPlaces',
+    'issues', 'retrospectives', 'memories', 'feedback'],
+  createId(prefix) {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+};

@@ -1,23 +1,30 @@
-import { SCHEMA_VERSION, STORAGE_KEY } from './models.js';
-
-export function loadData(fallback = {}) {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-    if (parsed && parsed.schemaVersion === SCHEMA_VERSION) return parsed;
-  } catch (error) {
-    console.warn('Travel Companion data could not be read.', error);
-  }
-  return { ...fallback, schemaVersion: SCHEMA_VERSION };
-}
-
-export function saveData(data) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      ...data, schemaVersion: SCHEMA_VERSION, updatedAt: new Date().toISOString()
-    }));
-    return true;
-  } catch (error) {
-    console.warn('Travel Companion data could not be saved.', error);
-    return false;
-  }
-}
+/* Travel Companion v0.2 browser storage foundation.
+   The current UI uses the same storage key and safe read/write behaviour.
+   This file is a reusable adapter for subsequent feature modules. */
+(function (global) {
+  'use strict';
+  const KEY = 'travel-companion-v02';
+  const adapter = {
+    read() {
+      try {
+        const value = JSON.parse(global.localStorage.getItem(KEY) || '{}');
+        return value && typeof value === 'object' ? value : {};
+      } catch (_) { return {}; }
+    },
+    write(patch) {
+      try {
+        const current = this.read();
+        global.localStorage.setItem(KEY, JSON.stringify({
+          ...current, ...patch, schemaVersion: 1,
+          updatedAt: new Date().toISOString()
+        }));
+        return true;
+      } catch (_) { return false; }
+    },
+    clear() {
+      try { global.localStorage.removeItem(KEY); return true; }
+      catch (_) { return false; }
+    }
+  };
+  global.TravelCompanionStorage = adapter;
+})(window);

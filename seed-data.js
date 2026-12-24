@@ -1,5 +1,6 @@
-// Demonstration seed metadata. Existing v0.1 sample content remains in the screens.
-export const demoSeed = {
-  trip: { id: 'trip_goa_demo', name: 'Goa getaway', destination: 'Goa', isDemo: true },
-  travellerMode: 'family'
+/* Demo seed metadata. Existing Goa sample content remains in app.js unchanged. */
+window.TravelCompanionSeed = {
+  schemaVersion: 1,
+  trip: { id: 'demo-goa-family', destination: 'Goa', isDemo: true },
+  note: 'Illustrative demo data; not live travel information.'
 };
