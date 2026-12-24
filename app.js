@@ -1,48 +1,51 @@
-const STORAGE_KEY='travel-companion.v02';
 const content=document.getElementById('content');
+const STORAGE_KEY='travel-companion-v02';
+const storage={
+  read(){
+    try {
+      const value=JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');
+      return value && typeof value==='object' ? value : {};
+    } catch(error) { return {}; }
+  },
+  write(patch){
+    try {
+      const current=storage.read();
+      localStorage.setItem(STORAGE_KEY,JSON.stringify({...current,...patch,schemaVersion:1,updatedAt:new Date().toISOString()}));
+      return true;
+    } catch(error) {
+      console.warn('Travel Companion: browser storage is unavailable.',error);
+      return false;
+    }
+  }
+};
+const savedState=storage.read();
 let current='home';
-let savedState={completed:[true,false,false],savedPlaces:[],approved:false,issues:[],feedback:[]};
-try {
-  const raw=JSON.parse(localStorage.getItem(STORAGE_KEY)||'null');
-  if(raw && raw.schemaVersion===1) savedState={...savedState,...raw};
-} catch(error) { console.warn('Could not read saved prototype data; using demo defaults.',error); }
-let completed=Array.isArray(savedState.completed)?savedState.completed:[true,false,false];
-let approved=!!savedState.approved,issue='';
-function persistPrototypeState(){
-  try { localStorage.setItem(STORAGE_KEY,JSON.stringify({...savedState,completed,approved,schemaVersion:1,updatedAt:new Date().toISOString()})); }
-  catch(error) { console.warn('Could not persist prototype data in this browser.',error); }
-}
+let completed=Array.isArray(savedState.completed) && savedState.completed.length===3
+  ? savedState.completed.map(Boolean) : [true,false,false];
+let approved=Boolean(savedState.approved);
+let savedPlaces=Array.isArray(savedState.savedPlaces) ? savedState.savedPlaces : [];
+let issue=typeof savedState.issue==='string' ? savedState.issue : '';
 const itinerary=['Visit Fort Aguada','Family lunch','Sunset at Candolim Beach'];
 function pageHome(){return `<section class="panel hero"><div class="eyebrow">YOUR SAMPLE ACTIVE TRIP</div><div class="row"><div><h2>Goa getaway 🌴</h2><div class="muted">12–16 January · Family trip</div></div><span class="tag">Demo data</span></div><div class="card" style="margin-top:18px"><div class="row"><b>Today's progress</b><b id="progressLabel">${completed.filter(Boolean).length} of 3 complete</b></div><div class="progress" style="margin-top:9px"><span id="progressBar" style="width:${completed.filter(Boolean).length/3*100}%"></span></div></div><button class="btn primary" style="margin-top:14px" onclick="go('trip')">Open today's plan →</button></section><div class="grid" style="margin-top:13px"><section class="card"><div class="big">🗺️</div><h3>Explore places</h3><p class="muted">Discover and save useful places.</p><button class="btn" onclick="go('explore')">Explore</button></section><section class="card"><div class="big">💬</div><h3>Get travel help</h3><p class="muted">Work through a travel issue.</p><button class="btn" onclick="go('help')">Ask assistant</button></section></div><section class="card" style="margin-top:13px"><h3>A lesson for your next trip</h3><p class="muted">“Leave some extra time between activities when travelling with family.”</p><button class="btn" onclick="go('memory')">View travel memory</button></section><p class="footer">This is a concept prototype. Places, dates and recommendations are examples, not live travel data.</p>`}
 function pageTrip(){return `<section class="panel"><div class="eyebrow">ACTIVE TRIP · FAMILY MODE</div><h2>Today's itinerary</h2><p class="muted">Try ticking activities on and off. Your progress updates automatically.</p><div class="card">${itinerary.map((x,i)=>`<label class="activity"><input type="checkbox" ${completed[i]?'checked':''} onchange="toggleActivity(${i},this.checked)"><span><b>${x}</b><br><small class="muted">${['Morning · Sightseeing','Afternoon · Food','Evening · Leisure'][i]}</small></span><span class="tag">${completed[i]?'Done':'Planned'}</span></label>`).join('')}</div><div class="row" style="margin-top:14px"><button class="btn" onclick="go('explore')">Find places</button><button class="btn primary" onclick="go('review')">Review trip →</button></div></section>`}
-function pageExplore(){return `<section class="panel"><div class="eyebrow">DESTINATION DISCOVERY</div><h2>Explore Goa</h2><p class="muted">A sample discovery screen. These are illustrative entries, not verified live listings or directions.</p><div class="card" style="background:#eaf3f4;text-align:center;padding:30px"><div style="font-size:45px">🗺️</div><b>Map view concept</b><p class="muted">A real version will connect to a mapping and places provider.</p></div><div class="card" style="margin-top:12px">${[['🏛️','Fort Aguada','Historic attraction'],['🏖️','Candolim Beach','Beach and leisure'],['🏥','Medical services','Essential service']].map((x,i)=>`<div class="place"><div><b>${x[0]} ${x[1]}</b><div class="muted" style="font-size:12px">${x[2]}</div></div><button class="btn" id="save${i}" onclick="savePlace(${i})">Save place</button></div>`).join('')}</div><div id="saveNotice" class="feedback"></div></section>`}
+function pageExplore(){return `<section class="panel"><div class="eyebrow">DESTINATION DISCOVERY</div><h2>Explore Goa</h2><p class="muted">A sample discovery screen. These are illustrative entries, not verified live listings or directions.</p><div class="card" style="background:#eaf3f4;text-align:center;padding:30px"><div style="font-size:45px">🗺️</div><b>Map view concept</b><p class="muted">A real version will connect to a mapping and places provider.</p></div><div class="card" style="margin-top:12px">${[['🏛️','Fort Aguada','Historic attraction'],['🏖️','Candolim Beach','Beach and leisure'],['🏥','Medical services','Essential service']].map((x,i)=>`<div class="place"><div><b>${x[0]} ${x[1]}</b><div class="muted" style="font-size:12px">${x[2]}</div></div><button class="btn" id="save${i}" onclick="savePlace(${i})">${savedPlaces.includes(i)?'Saved ✓':'Save place'}</button></div>`).join('')}</div><div id="saveNotice" class="feedback"></div></section>`}
 function pageHelp(){return `<section class="panel"><div class="eyebrow">TRIP-AWARE SUPPORT CONCEPT</div><h2>What do you need help with?</h2><p class="muted">Choose a sample problem to see how the assistant might structure its response.</p><div class="grid">${[['🚕','Transport delay'],['🏨','Hotel or booking issue'],['🧳','Lost item'],['🗣️','Language barrier']].map(x=>`<button class="card" style="text-align:left;cursor:pointer" onclick="showIssue('${x[1]}')"><div class="big">${x[0]}</div><b>${x[1]}</b></button>`).join('')}</div><div id="issueResult" style="margin-top:14px">${issue?issueMarkup():''}</div><div class="callout" style="margin-top:14px;font-size:13px">For emergencies or immediate danger, contact local emergency services. A production assistant must verify current local information and should not replace emergency professionals.</div></section>`}
-function issueMarkup(){return `<div class="card"><b>Suggested steps for: ${issue}</b><div class="step">1. Confirm the latest status with the service provider or an official source.</div><div class="step">2. Keep your booking reference, contact details and trip information ready.</div><div class="step">3. Compare safe alternatives before changing your plan.</div><div class="step">4. Record what happened and whether the issue was resolved.</div><p class="muted" style="font-size:12px;margin-top:10px">Sample guidance only. No live provider checks are performed in this prototype.</p><button class="btn" onclick="issue='';go('review')">Record outcome in trip review</button></div>`}
+function issueMarkup(){return `<div class="card"><b>Suggested steps for: ${issue}</b><div class="step">1. Confirm the latest status with the service provider or an official source.</div><div class="step">2. Keep your booking reference, contact details and trip information ready.</div><div class="step">3. Compare safe alternatives before changing your plan.</div><div class="step">4. Record what happened and whether the issue was resolved.</div><p class="muted" style="font-size:12px;margin-top:10px">Sample guidance only. No live provider checks are performed in this prototype.</p><button class="btn" onclick="issue='';storage.write({issue});go('review')">Record outcome in trip review</button></div>`}
 function pageReview(){return `<section class="panel"><div class="eyebrow">AFTER THE JOURNEY</div><h2>How did your trip go?</h2><p class="muted">This is the point where your experience becomes useful for the next trip.</p><div class="card"><b>Overall experience</b><div class="row" style="justify-content:flex-start;margin-top:12px;gap:8px">${['😕','🙂','😍'].map(x=>`<button class="btn" onclick="document.getElementById('rating').textContent='Selected: ${x}'">${x}</button>`).join('')}</div><p class="muted" id="rating" style="font-size:13px">Choose a rating.</p></div><div class="card" style="margin-top:12px"><label><b>What went well?</b><textarea class="field" placeholder="e.g. The beach visit was a highlight..."></textarea></label><label><b>What could be improved?</b><textarea class="field" placeholder="e.g. We needed more time between activities..."></textarea></label><label><b>What should the app remember?</b><textarea class="field" placeholder="A useful lesson for next time..."></textarea></label><button class="btn primary" onclick="approved=false;go('memory')">Review a suggested memory →</button></div></section>`}
-function pageMemory(){return `<section class="panel"><div class="eyebrow">USER-CONTROLLED TRAVEL LEARNINGS</div><h2>Your travel memory ♡</h2><p class="muted">The app should only reuse lessons that you choose to approve.</p><div class="card"><span class="tag">Example lesson</span><h3 style="margin-top:12px">Allow extra time between family activities.</h3><p class="muted">Source: Goa trip retrospective · Sample content</p><div class="row"><span class="muted" style="font-size:12px">${approved?'Approved for future suggestions':'Not approved yet'}</span><button class="btn ${approved?'':'primary'}" onclick="approved=!approved;go('memory')">${approved?'Remove approval':'Approve lesson'}</button></div></div><div class="callout" style="margin-top:12px;font-size:13px">You should be able to view, edit, approve and delete saved travel memories. This prototype demonstrates the approval concept only.</div></section>`}
+function pageMemory(){return `<section class="panel"><div class="eyebrow">USER-CONTROLLED TRAVEL LEARNINGS</div><h2>Your travel memory ♡</h2><p class="muted">The app should only reuse lessons that you choose to approve.</p><div class="card"><span class="tag">Example lesson</span><h3 style="margin-top:12px">Allow extra time between family activities.</h3><p class="muted">Source: Goa trip retrospective · Sample content</p><div class="row"><span class="muted" style="font-size:12px">${approved?'Approved for future suggestions':'Not approved yet'}</span><button class="btn ${approved?'':'primary'}" onclick="approved=!approved;storage.write({approved});go('memory')">${approved?'Remove approval':'Approve lesson'}</button></div></div><div class="callout" style="margin-top:12px;font-size:13px">You should be able to view, edit, approve and delete saved travel memories. This prototype demonstrates the approval concept only.</div></section>`}
 function pageFeedback(){return `<section class="panel"><div class="eyebrow">HELP SHAPE THE PRODUCT</div><h2>Tell us what you think</h2><p class="muted">Please try the prototype first, then share honest feedback. There are no right or wrong answers.</p><form id="feedbackForm" onsubmit="submitFeedback(event)"><label><b>Which best describes you?</b><select class="field" required><option value="">Choose one</option><option>Family traveller</option><option>Solo traveller</option><option>Senior traveller</option><option>Business traveller</option><option>Student / group traveller</option><option>Other</option></select></label><label><b>Which feature would you use most?</b><select class="field" required><option value="">Choose one</option><option>Trip planning and itinerary</option><option>Map and place discovery</option><option>Travel problem-solving assistant</option><option>Activity tracking</option><option>Trip retrospective and travel memory</option><option>Meeting other travellers / community</option></select></label><label><b>What is confusing or missing?</b><textarea class="field" required placeholder="Tell us what you would change..."></textarea></label><label><b>Would you use this on your next trip?</b><select class="field" required><option value="">Choose one</option><option>Definitely</option><option>Maybe</option><option>Probably not</option></select></label><label><b>Any other comments?</b><textarea class="field" placeholder="Optional"></textarea></label><button class="btn primary" type="submit">Submit feedback on this device</button></form><div id="feedbackThanks" class="feedback">Thank you! This demo does not send responses to the product owner. Please copy your answers or send feedback directly to the person who shared this prototype.</div><p class="footer">Privacy note: this demo does not collect or transmit personal information. Form responses are not saved to a server.</p></section>`}
 const pages={home:pageHome,trip:pageTrip,explore:pageExplore,help:pageHelp,review:pageReview,memory:pageMemory,feedback:pageFeedback};
 function go(p){current=p;content.innerHTML=pages[p]();document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));window.scrollTo({top:0,behavior:'smooth'})}
-function toggleActivity(i,v){completed[i]=v;persistPrototypeState();go('trip')}
+function toggleActivity(i,v){completed[i]=v;storage.write({completed});go('trip')}
 function savePlace(i){
-  const id=String(i), names=['Fort Aguada','Candolim Beach','Medical services'];
-  if(savedState.savedPlaces.includes(id)) savedState.savedPlaces=savedState.savedPlaces.filter(x=>x!==id);
-  else savedState.savedPlaces.push(id);
-  persistPrototypeState();
-  const button=document.getElementById('save'+i);
-  if(button) button.textContent=savedState.savedPlaces.includes(id)?'Saved ✓':'Save place';
-  const notice=document.getElementById('saveNotice');
-  if(notice){notice.style.display='block';notice.textContent=savedState.savedPlaces.includes(id)?names[i]+' saved on this device.':names[i]+' removed from saved places.';}
+  if(!savedPlaces.includes(i)) savedPlaces.push(i);
+  storage.write({savedPlaces});
+  document.getElementById('save'+i).textContent='Saved ✓';
+  let n=document.getElementById('saveNotice');
+  n.style.display='block';
+  n.textContent='Place saved to your sample trip list.';
 }
-function showIssue(v){issue=v;savedState.issues.unshift({category:v,status:'reported',reportedAt:new Date().toISOString()});persistPrototypeState();document.getElementById('issueResult').innerHTML=issueMarkup()}
-function submitFeedback(e){
-  e.preventDefault();
-  const answers=[...e.currentTarget.querySelectorAll('select,textarea')].map(el=>el.value);
-  savedState.feedback.unshift({answers,submittedAt:new Date().toISOString()});
-  persistPrototypeState();
-  document.getElementById('feedbackThanks').style.display='block';
-}
+function showIssue(v){issue=v;storage.write({issue});document.getElementById('issueResult').innerHTML=issueMarkup()}
+function submitFeedback(e){e.preventDefault();document.getElementById('feedbackThanks').style.display='block';}
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.page)));
 go('home');
-Object.assign(window,{go,toggleActivity,savePlace,showIssue,submitFeedback});
-

@@ -1,35 +1,29 @@
-# Travel Companion – PR-001 Foundation
+# Travel Companion – PR-001 Baseline Preservation
 
-Incremental refactor based on the `index.html` supplied for the existing prototype.
-The seven existing navigation areas and sample content are retained.
+## Purpose
+This package starts v0.2 from the supplied original `index.html`. It preserves the original seven-screen UI, visual styling, labels, sample Goa trip and interaction model. The first technical change is extracting the original CSS and JavaScript and adding browser persistence for selected prototype state.
 
-## Package contents
-- `index.html`: existing page shell, now loading external CSS and JavaScript.
-- `assets/css/styles.css`: extracted stylesheet.
-- `assets/js/app.js`: existing prototype logic, with local persistence hooks where the
-  existing function signatures matched the supplied source.
-- `assets/js/data/`: starter schema, demo metadata and storage helper.
-- `docs/PR-001-TEST-CHECKLIST.md`: smoke-test checklist.
+## What is preserved
+- Original header, colours, typography, cards, spacing and responsive layout.
+- Original desktop navigation and mobile bottom navigation.
+- Home, My trip, Explore, Travel assistant, Trip retrospective, Travel memory and Give feedback.
+- Original Goa sample trip and illustrative content.
 
-## Install into GitHub
-1. Open the repository and create branch `feature/v0.2-foundation` from `main`.
-2. Extract this ZIP on your computer.
-3. In the feature branch, upload the extracted folder contents to the repository root.
-   Preserve the directory structure and replace the existing `index.html`.
-4. Commit with message: `PR-001: modularise frontend and add browser persistence`.
-5. Open **Pull requests → New pull request**.
-6. Set **base = main** and **compare = feature/v0.2-foundation**.
-7. Review and test the branch before merging.
+## What is added
+- CSS moved to `assets/css/styles.css`.
+- Original application JavaScript moved to `assets/js/app.js`.
+- Initial data contract and demo seed metadata.
+- Versioned local browser storage foundation.
+- Activity completion, saved places, assistant issue selection and memory approval persist in the same browser/device.
 
-Upload the extracted files, not the ZIP itself. Do not commit directly to `main`.
+## Run locally
+Open `index.html` in a modern browser. For the most reliable local testing, serve this folder with a simple local web server. No backend or external API is required.
 
-## Local testing
-Use a local static server such as VS Code Live Server. Browser security may block ES
-module imports when opening the page directly using a `file://` URL.
+## Data and privacy
+Prototype state is stored in the browser's localStorage on the current device/browser only. It does not sync across devices and is not sent to a server. Do not store passwords, identity documents, payment data or sensitive personal information.
 
-## Data and limitations
-Prototype state is stored in the current browser/device only. Clearing site data may
-remove it. Do not enter passwords, identity documents, payment details or sensitive
-personal information. No cloud sync, authentication, live AI, maps, bookings or
-payments are included. Full trip/activity CRUD and full issue-resolution history remain
-future backlog work.
+## Scope boundary
+This is PR-001 foundation work, not the full v0.2 backlog. Editable trip/activity management, structured issue history, retrospective persistence, multiple approved memories, profile preferences and cloud sync remain subsequent work. No live AI, booking or payment integration is included.
+
+## Git workflow
+Create `feature/v0.2-foundation` from `main`, upload the extracted package preserving folder structure, test it, then open a Pull Request with base `main` and compare `feature/v0.2-foundation`. Do not merge until acceptance checks pass.
