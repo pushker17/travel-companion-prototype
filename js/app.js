@@ -1,4 +1,4 @@
-/* PR-005: Intelligent Trip Planner. Additive enhancement to the supplied PR-004 app.
+/* PR-008: Intelligent Destination Discovery, built on PR-007.
    Keeps the existing HTML shell, navigation, storage key and PR-004 feature flows. */
 const content = document.getElementById('content');
 const STORAGE_KEY = 'travelCompanion.pr004.v1';
@@ -48,7 +48,11 @@ const placeSeed = [
   { name: 'Adventure activity', category: 'Adventure', icon: '🧭', interest: 'adventure', duration: 150, family: false, solo: true },
   { name: 'Local culture walk', category: 'Culture', icon: '🏘️', interest: 'culture', duration: 90, family: true, solo: true },
   { name: 'Shopping and local markets', category: 'Shopping', icon: '🛍️', interest: 'shopping', duration: 90, family: true, solo: true },
-  { name: 'Relaxed café or downtime', category: 'Relaxation', icon: '☕', interest: 'relaxation', duration: 60, family: true, solo: true }
+  { name: 'Relaxed café or downtime', category: 'Relaxation', icon: '☕', interest: 'relaxation', duration: 60, family: true, solo: true },
+  { name: 'Sinquerim Beach', category: 'Beach and leisure', icon: '🏖️', interest: 'leisure', duration: 90, family: true, solo: true },
+  { name: 'Calangute Beach', category: 'Beach and leisure', icon: '🌊', interest: 'leisure', duration: 120, family: true, solo: true },
+  { name: 'Baga Beach', category: 'Beach and leisure', icon: '🌅', interest: 'leisure', duration: 120, family: true, solo: true },
+  { name: 'Reis Magos Fort', category: 'Historic attraction', icon: '🏛️', interest: 'sightseeing', duration: 90, family: true, solo: true }
 ];
 const interestOptions = [
   ['sightseeing','Sightseeing'],['nature','Nature'],['adventure','Adventure'],['culture','Culture'],
@@ -73,6 +77,120 @@ function dateRange() {
 function dateKey(d) { return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function displayDate(value) { if (!value) return 'Unscheduled'; const d = new Date(value+'T12:00:00'); return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}); }
 function chosenInterests() { return Array.isArray(state.trip.interests) && state.trip.interests.length ? state.trip.interests : ['sightseeing','food','leisure']; }
+/* PR-008: curated North Goa catalogue. Public-source facts, original short summaries.
+   The catalogue is NOT live inventory. Durations are planning defaults, not factual claims. */
+const guideSources={
+  candolim:{name:'Goa Tourism · Candolim',url:'https://goa-tourism.com/popular-destination/sunset-candolim/'},
+  aguada:{name:'Goa Tourism · Fort Aguada',url:'https://goa-tourism.com/fort/fort-aguada/'},
+  aguadaHistory:{name:'Goa Tourism · Aguada heritage',url:'https://goa-tourism.com/siteseeing/fort-aguada/'},
+  sinquerim:{name:'Goa Tourism · Sinquerim',url:'https://goa-tourism.com/beach/sinquerim/'},
+  calangute:{name:'Goa Tourism · Calangute',url:'https://goa-tourism.com/beach/calangute/'},
+  baga:{name:'Goa Tourism · Baga',url:'https://goa-tourism.com/popular-destination/baga/'},
+  reis:{name:'Goa Tourism · Reis Magos Fort',url:'https://goa-tourism.com/fort/reis-magos-fort/'},
+  coastal:{name:'Goa Tourism · North Goa beach belt',url:'https://goa-tourism.com/guide/calangute-beach-belt/'},
+  infrastructure:{name:'Government of Goa · 2019 coastal infrastructure release, p. 2',url:'https://www.goa.gov.in/wp-content/uploads/2019/09/Swadesh-Darshan-Project-Inaugration.pdf#page=2'},
+  toilets:{name:'Goa Legislative Assembly · GTDC toilet-block list',url:'https://static.goavidhansabha.gov.in/goalpub/docs/question_docs/file_20fd42b2-2a80-4458-b498-d82584c67e0c.pdf#page=1'},
+  audit:{name:'Goa government · Audit report (photo evidence 2024)',url:'https://www.goabudget.gov.in/assets/documents/AuditReports/2025-26/Rep-1-of-2025-CAG.pdf#page=28'},
+  transport:{name:'Goa Tourism · Getting around',url:'https://goa-tourism.com/getting-around/'}
+};
+const guideCatalog=[
+ {key:'candolim',name:'Candolim Beach',area:'Candolim, North Goa',index:1,tags:['leisure','relaxation','food','adventure'],interests:['beach','sunset','food'],theme:'coast',
+ history:'Candolim began as a fishing village. As tourism expanded in Goa from the 1970s, it developed into a lively coastal destination with dining, shopping and beach experiences. The nearby Sinquerim end connects the coast to Goa’s Portuguese-era heritage.',
+ famous:'Relaxed beach walks, sunsets, seaside shacks and water-sport experiences.',
+ fact:'The coastline links Candolim with Sinquerim and views towards Fort Aguada.',
+ sources:['candolim','coastal'],nearby:['sinquerim','aguada','calangute','baga','reis'],
+ access:'Goa’s regional options include cabs, buses and rental vehicles. Exact stops, fares and service at this beach are not checked.',
+ parking:['Documented','Government’s 2019 project provided parking for cars, buses and two-wheelers. Current prices and spaces are unknown.','infrastructure'],
+ toilet:['Documented','Public toilet and washroom blocks are listed; their current condition, hours and charges are unknown.','toilets'],
+ food:['Documented','Tourism information describes beach shacks and restaurants. Specific opening hours and menus are not verified.','candolim'],
+ accessibility:['Documented','The 2019 project provided accessible access from parking to the beach; present surface condition is unverified.','infrastructure'],
+ essentials:['Documented','Drinking-water and tourist information facilities were included in the 2019 project. Current operation is not checked.','infrastructure'],
+ visit:'Suggested: 90–120 min. Check current sea conditions, weather and local signs before activities.'},
+ {key:'aguada',name:'Fort Aguada',area:'Sinquerim, Candolim, North Goa',index:0,tags:['sightseeing','culture','nature'],interests:['history','heritage','architecture','photography'],theme:'heritage',
+ history:'A Portuguese coastal fort from the early 17th century, Aguada guarded the approach to the Mandovi River. It also served ships with fresh water. Its surviving stone fortifications give visitors a glimpse into Goa’s maritime and colonial history.',
+ famous:'Historic defensive architecture and expansive sea views towards the Mandovi.',
+ fact:'A freshwater spring gave the fort its name, associated with water collection.',
+ sources:['aguada','aguadaHistory'],nearby:['sinquerim','candolim','reis','calangute'],
+ access:'Goa Tourism describes a motor road from Sinquerim and a shorter, steep footpath. Bus stops and fares are not verified.',
+ accessSource:'aguada',
+ parking:null,toilet:null,
+ food:['Area information','Eateries are described along the approach through Candolim; facilities at the fort itself are not verified.','aguadaHistory'],
+ accessibility:['Check before visiting','The shorter walking path is steep; step-free access at the fort is unverified.','aguada'],
+ essentials:null,visit:'Suggested: 90–120 min. Check official opening details, entry fees and mobility requirements.'},
+ {key:'sinquerim',name:'Sinquerim Beach',area:'Sinquerim, North Goa',index:8,tags:['leisure','relaxation','adventure','nature'],interests:['beach','quiet','photography'],theme:'coast',
+ history:'Sinquerim sits at the southern end of the North Goa beach belt, close to the historic Aguada headland. Its coastal setting brings together leisure, marine activities and a view of the heritage landscape.',
+ famous:'A quieter coastal stretch and views towards Aguada, with water activities in the area.',
+ fact:'Goa Tourism describes a coastal walk connecting this stretch with beaches farther north.',
+ sources:['sinquerim','candolim'],nearby:['aguada','candolim','calangute','reis'],
+ access:'Road travel is an option across this coastal area; local service and walking access are not verified.',
+ parking:null,toilet:null,food:null,accessibility:null,essentials:null,
+ visit:'Suggested: 60–90 min. Confirm weather, sea conditions and access before travelling.'},
+ {key:'calangute',name:'Calangute Beach',area:'Calangute, North Goa',index:9,tags:['leisure','food','shopping','adventure'],interests:['beach','shopping','food'],theme:'coast',
+ history:'Calangute grew into a major tourism hub as Goa’s beach tourism expanded. Hotels, restaurants and shops developed along the coastline towards Baga, making the village a busy base for exploring northern Goa.',
+ famous:'Long sandy coastline, tourist services, restaurants and shopping.',
+ fact:'Calangute is popularly known as the Queen of Beaches.',
+ sources:['calangute','coastal'],nearby:['baga','candolim','sinquerim','aguada'],
+ access:'Goa Tourism lists bus and taxi options in the region. Actual timetables, stops and fares require checking.',
+ parking:null,
+ toilet:['Documented','GTDC’s facility list includes toilets and washrooms at Calangute Beach. Current access, charges and condition are unknown.','toilets'],
+ food:['Documented','Tourism information describes restaurants and hotels along the beach. Individual hours are unverified.','calangute'],
+ accessibility:null,essentials:['Area information','The tourism guide lists banking and medical facilities in Calangute village; specific locations and hours need checking.','calangute'],
+ visit:'Suggested: 90–120 min. Follow current lifeguard advice and check sea conditions.'},
+ {key:'baga',name:'Baga Beach',area:'Baga, North Goa',index:10,tags:['leisure','food','adventure','shopping'],interests:['beach','food','music','nightlife'],theme:'coast',
+ history:'Baga became well known as tourism spread along the North Goa coast. The beach and creek connect to the Calangute stretch, while dining, nightlife and activities have become central to the area’s visitor experience.',
+ famous:'Beach activities, waterside dining, the creek and evening entertainment.',
+ fact:'Baga is part of the coastal stretch neighbouring Calangute.',
+ sources:['baga','coastal'],nearby:['calangute','candolim','sinquerim','aguada'],
+ access:'Regional transport options include taxis, buses and rentals; current stops and fares are unverified.',
+ parking:null,toilet:['Documented','A Goa government audit identifies GTDC toilet blocks at Baga locations. Present availability and charges are unverified.','audit'],
+ food:['Documented','Goa Tourism describes restaurants around the beach and creek. Individual businesses and hours are not checked.','baga'],
+ accessibility:null,essentials:null,visit:'Suggested: 90–120 min. Check current conditions and plan a return journey before evening visits.'},
+ {key:'reis',name:'Reis Magos Fort',area:'Verem, Bardez, North Goa',index:11,tags:['sightseeing','culture','nature'],interests:['history','heritage','architecture','photography'],theme:'heritage',
+ history:'Reis Magos predates Fort Aguada and was strategically positioned beside the Mandovi. It formed part of the early Portuguese defensive network in Goa. Later restoration preserved its distinctive stone walls and important heritage character.',
+ famous:'Restored Portuguese fortifications and views over the Mandovi towards Panaji.',
+ fact:'Its reddish stone walls can be seen from the opposite riverbank.',
+ sources:['reis'],nearby:['aguada','sinquerim','candolim'],
+ access:'The fort is in Verem. Confirm road access, taxi options and bus routes before departure.',
+ parking:null,toilet:null,food:null,accessibility:null,essentials:null,
+ visit:'Suggested: 60–90 min. Check opening details, entry charges and physical access.'}
+];
+/* Catalogue links and inference are separate from factual fields. */
+function guideByKey(key){return guideCatalog.find(g=>g.key===key);}
+function guideForIndex(index){return guideCatalog.find(g=>g.index===index);}
+function isGoaContext(){return /\b(goa|candolim|calangute|sinquerim|baga|panaji|panjim|bardez|aguada|verem|anjuna|vagator|arambol|mapusa|porvorim|margao|vasco|colva|palolem|reis magos)\b/i.test(String(state.trip.destination||''));}
+function sourceLink(key,label){const s=guideSources[key];return s?`<a class="source-link" target="_blank" rel="noopener noreferrer" href="${esc(s.url)}">${esc(label||s.name)} ↗</a>`:'';}
+function mapSearch(g,query=''){const q=[query,g.name,g.area,'Goa, India'].filter(Boolean).join(', ');return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);}
+function mapLink(g,query,label){return `<a class="source-link" target="_blank" rel="noopener noreferrer" href="${esc(mapSearch(g,query))}">${esc(label)} ↗</a>`;}
+function activityGuide(a){if(a.guideKey&&guideByKey(a.guideKey))return guideByKey(a.guideKey);return guideCatalog.find(g=>String(a.title||'').toLowerCase().includes(g.name.toLowerCase()));}
+function historyActivities(){
+  const collect=(trip,activities)=>activities.filter(a=>a&&a.status==='Completed'&&!(trip?.id==='demo-goa-001'&&['act-1','act-2','act-3'].includes(a.id)&&a.completionConfirmed!==true));
+  return [...collect(state.trip,state.activities),...state.tripArchive.flatMap(x=>x&&Array.isArray(x.activities)?collect(x.trip,x.activities):[])];
+}
+function visitedGuideKeys(){return new Set(historyActivities().map(a=>activityGuide(a)?.key).filter(Boolean));}
+function historyTags(){const result=new Set();historyActivities().forEach(a=>{const g=activityGuide(a);if(g)g.tags.forEach(t=>result.add(t));else if(interestOptions.some(pair=>pair[0]===a.category))result.add(a.category);});return result;}
+function memoryTags(){
+ const map={sightseeing:/\b(history|historical|heritage|fort|monument|museum|sightseeing|architecture)\b/i,culture:/\b(culture|heritage|museum|art|architecture)\b/i,nature:/\b(nature|wildlife|scenic|garden|hiking)\b/i,adventure:/\b(adventure|trekking|water sports|snorkelling|diving)\b/i,food:/\b(food|cuisine|dining|restaurant|seafood|lunch|meal)\b/i,shopping:/\b(shopping|market|souvenir)\b/i,leisure:/\b(beach|beaches|coast|sunset)\b/i,relaxation:/\b(relaxed|quiet|peaceful|slow|rest|downtime)\b/i};
+ const result=new Set();
+ for(const m of state.memories.filter(m=>m.approved===true)){const t=String(m.text||'');if(!/\b(love|loved|like|liked|enjoy|enjoyed|prefer|preferred|favourite|favorite|want|enjoyable)\b/i.test(t)||/\b(avoid|dislike|hate|not|never|too crowded|unsafe|bad)\b/i.test(t))continue;Object.entries(map).forEach(([key,regex])=>{if(regex.test(t))result.add(key)});}
+ return result;
+}
+function labelInterest(tag){return interestOptions.find(x=>x[0]===tag)?.[1]||tag;}
+function relatedGuides(anchor,mode){
+ const visited=visitedGuideKeys(), completed=historyTags(), learned=memoryTags(), preferences=new Set(chosenInterests());
+ const saved=new Set(state.savedPlaces.map(s=>String(s.name||'').toLowerCase()));
+ const candidates=anchor.nearby.map(guideByKey).filter(Boolean).filter(g=>g.key!==anchor.key);
+ if(mode==='new')return candidates.filter(g=>!visited.has(g.key)).map(g=>({...g,reason:g.theme!==anchor.theme?'A different type of experience from '+anchor.name:'Another place to discover in the North Goa area',visited:false}));
+ return candidates.map(g=>{
+  const fromHistory=g.tags.filter(t=>completed.has(t));
+  const fromMemories=g.tags.filter(t=>learned.has(t));
+  const fromPrefs=g.tags.filter(t=>preferences.has(t));
+  const isSaved=saved.has(g.name.toLowerCase());
+  const score=fromHistory.length*4+fromMemories.length*3+fromPrefs.length*2+(isSaved?3:0);
+  let reason=fromHistory.length?'Matches activities you completed: '+fromHistory.map(labelInterest).join(', '):fromMemories.length?'Matches approved preferences in your travel memories: '+fromMemories.map(labelInterest).join(', '):isSaved?'You saved this place earlier':fromPrefs.length?'Matches your current trip interests: '+fromPrefs.map(labelInterest).join(', '):'No recorded preference match';
+  return {...g,score,reason,visited:visited.has(g.key)};
+ }).filter(g=>g.score>0).sort((a,b)=>b.score-a.score || Number(a.visited)-Number(b.visited));
+}
+
 function recommendPlaces() {
   const interests = chosenInterests();
   return placeSeed.map((p,index)=>{
@@ -81,7 +199,7 @@ function recommendPlaces() {
     if (state.trip.travellerType === 'solo' && p.solo) score += 1;
     if (state.trip.pace === 'relaxed' && p.duration <= 120) score += 1;
     return {...p, score, reason: interests.includes(p.interest) ? 'Matches your selected interests' : 'An additional idea to consider', key:index};
-  }).filter(p=>p.score>0).sort((a,b)=>b.score-a.score);
+  }).filter(p=>p.score>0 && (!guideForIndex(p.key)||isGoaContext())).sort((a,b)=>b.score-a.score);
 }
 function feasibilityForDay(dayDate) {
   const dayActivities = state.activities.filter(a => (a.dayDate || '') === dayDate);
@@ -106,7 +224,7 @@ function pageHome() {
   <span class="tag">${esc(state.trip.pace||'balanced')} pace · ${Number(state.trip.travellerCount)||1} traveller(s)</span><div class="hero-progress"><div class="row"><b>Trip progress</b><span id="progressLabel">${count} of ${total} activities</span></div><div class="progress" style="margin-top:9px"><span id="progressBar" style="width:${percent}%"></span></div></div><div class="hero-actions"><button class="btn primary" onclick="go('trip')">Open trip planner →</button><button class="btn" onclick="go('help')">Ask assistant</button></div></div><div class="trip-art" aria-hidden="true"><div class="orb"><span>🧭</span></div><small>Made for your journey</small></div></section>
   <div class="quick-grid"><button class="quick-card" onclick="go('trip')"><span class="quick-icon">▣</span><strong>Plan your days</strong><small>Build and edit your itinerary</small></button><button class="quick-card" onclick="go('explore')"><span class="quick-icon peach">⌖</span><strong>Discover places</strong><small>Ideas matched to your interests</small></button><button class="quick-card" onclick="go('help')"><span class="quick-icon lilac">✦</span><strong>Get trip help</strong><small>Review plans and alternatives</small></button></div>
   <div class="home-bottom"><section class="card"><div class="row"><h3>Coming up in your plan</h3><button class="btn" onclick="go('trip')">View itinerary</button></div>${next.length?next.map(a=>`<div class="next-item"><div class="time-chip">${esc(a.startTime||'TBD')}</div><div><b>${esc(a.title)}</b><div class="muted" style="font-size:12px">${esc(a.dayDate?displayDate(a.dayDate):a.timing||'Not scheduled')} · ${Number(a.durationMinutes)||60} min</div></div></div>`).join(''):'<p class="muted">No pending activities. Add something to your itinerary.</p>'}</section><section class="card memory-preview"><div class="row"><span class="quick-icon">♡</span><span class="tag">${state.memories.filter(m=>m.approved).length} approved</span></div><h3 style="margin-top:14px">Travel memory</h3><p class="muted">${esc(memory?memory.text:'Keep the lessons from your past trips and approve those you want to use in future.')}</p><button class="btn" onclick="go('memory')">View travel memories</button><button class="btn" onclick="go('review')">Reflect on trip</button></section></div>
-  <p class="footer">Data stays in this browser. Recommendations and assistant responses are illustrative, not live travel information.</p>`;
+  <p class="footer">Data stays in this browser. Destination guides are curated; recommendations and assistant responses are not live travel information.</p>`;
 }
 function pageTrip() {
   const dates=dateRange();
@@ -121,18 +239,84 @@ function pageTrip() {
   return `<section class="panel"><div class="eyebrow">INTELLIGENT TRIP PLANNER</div><h2>Plan your journey</h2><p class="muted">Set your trip preferences, generate a suggested schedule, then adjust it to suit you.</p><div class="card"><div class="row"><h3>1. Trip profile</h3><button class="btn" type="button" onclick="startNewTrip()">+ New trip</button></div><label><b>Trip name</b><input class="field" id="tripName" value="${esc(state.trip.name)}"></label><label><b>Destination</b><input class="field" id="tripDestination" value="${esc(state.trip.destination||'')}" placeholder="e.g. Goa"></label><div class="grid"><label><b>Start date</b><input class="field" id="tripStartDate" type="date" value="${esc(state.trip.startDate||'')}"></label><label><b>End date</b><input class="field" id="tripEndDate" type="date" value="${esc(state.trip.endDate||'')}"></label></div><div class="grid"><label><b>Traveller type</b><select class="field" id="tripType"><option value="family" ${(state.trip.travellerType||'family')==='family'?'selected':''}>Family</option><option value="solo" ${state.trip.travellerType==='solo'?'selected':''}>Solo</option></select></label><label><b>Number of travellers</b><input class="field" id="travellerCount" type="number" min="1" max="20" value="${Number(state.trip.travellerCount)||1}"></label></div><div class="grid"><label><b>Travel pace</b><select class="field" id="tripPace"><option value="relaxed" ${state.trip.pace==='relaxed'?'selected':''}>Relaxed</option><option value="balanced" ${(state.trip.pace||'balanced')==='balanced'?'selected':''}>Balanced</option><option value="packed" ${state.trip.pace==='packed'?'selected':''}>Packed</option></select></label><label><b>Budget preference</b><select class="field" id="tripBudget"><option value="budget" ${state.trip.budgetRange==='budget'?'selected':''}>Budget-conscious</option><option value="moderate" ${(state.trip.budgetRange||'moderate')==='moderate'?'selected':''}>Moderate</option><option value="premium" ${state.trip.budgetRange==='premium'?'selected':''}>Premium</option></select></label></div><label><b>What do you enjoy?</b><div style="margin:5px 0 12px">${interestChecks}</div></label><button class="btn" onclick="savePlannerProfile()">Save trip preferences</button></div><div class="card" style="margin-top:12px"><div class="row"><h3>2. Build your itinerary</h3><span class="tag">Suggested plan</span></div><p class="muted" style="font-size:13px">Generate a draft from your interests and travel pace. You remain in control of every activity.</p><button class="btn primary" onclick="generateItinerary()">Generate day-wise itinerary</button> <button class="btn" onclick="go('explore')">Browse recommendations</button></div><div style="margin-top:16px"><div class="row"><h3>3. Your itinerary</h3><span class="tag">${state.activities.length} activities</span></div>${dates.length?daySections:`<div class="callout" style="margin-top:10px">Add valid start and end dates, then save your trip preferences to organise activities by day. Your existing activities are preserved below.</div>${daySections}`}<div class="card" style="margin-top:12px"><b>Add an activity manually</b><label><span class="muted" style="font-size:12px">Activity name</span><input class="field" id="newActivity" placeholder="e.g. Visit a local market"></label><div class="grid"><label><span class="muted" style="font-size:12px">Start time</span><input class="field" id="newStartTime" type="time" value="10:00"></label><label><span class="muted" style="font-size:12px">Duration (minutes)</span><input class="field" id="newDuration" type="number" min="15" max="600" value="90"></label></div><label><span class="muted" style="font-size:12px">Day</span><select class="field" id="newDayDate">${dates.map((d,i)=>`<option value="${dateKey(d)}">Day ${i+1} · ${displayDate(dateKey(d))}</option>`).join('')||'<option value="">Unscheduled</option>'}</select></label><label><span class="muted" style="font-size:12px">Category</span><select class="field" id="newCategory">${interestOptions.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></label><button class="btn primary" onclick="addPlannedActivity()">Add activity</button></div></div><div class="row" style="margin-top:14px"><button class="btn" onclick="go('explore')">Explore recommendations</button><button class="btn primary" onclick="go('review')">Review trip →</button></div><p class="footer">Feasibility checks use planned activity durations and a configurable planning buffer, not live route or traffic data.</p></section>`;
 }
 function activityMarkup(a) {
-  return `<div class="activity" style="flex-wrap:wrap"><span style="flex:1;min-width:130px"><b>${esc(a.title)}</b><br><small class="muted">${esc(a.startTime||'Time not set')} · ${Number(a.durationMinutes)||60} min · ${esc(a.category||'activity')}</small></span><span class="tag">${esc(a.status)}</span><button class="btn" type="button" onclick="toggleActivity('${esc(a.id)}',${a.status!=='Completed'})">${a.status==='Completed'?'Reopen':'Done'}</button><button class="btn" type="button" onclick="editActivity('${esc(a.id)}')">Edit</button><button class="btn" type="button" onclick="deleteActivity('${esc(a.id)}')">Delete</button></div>`;
+  const guide=activityGuide(a);
+  return `<div class="activity" style="flex-wrap:wrap"><span style="flex:1;min-width:130px"><b>${esc(a.title)}</b><br><small class="muted">${esc(a.startTime||'Time not set')} · ${Number(a.durationMinutes)||60} min · ${esc(a.category||'activity')}</small></span><span class="tag">${esc(a.status)}</span>${guide?`<button class="btn" onclick="openGuide('${guide.key}')">View guide</button>`:''}<button class="btn" type="button" onclick="toggleActivity('${esc(a.id)}',${a.status!=='Completed'})">${a.status==='Completed'?'Reopen':'Done'}</button><button class="btn" type="button" onclick="editActivity('${esc(a.id)}')">Edit</button><button class="btn" type="button" onclick="deleteActivity('${esc(a.id)}')">Delete</button></div>`;
 }
+let selectedGuideKey='';
+let nearbyMode='new';
 let exploreFilter='all';
-function selectExploreFilter(key) { exploreFilter=key; go('explore'); }
-function pageExplore() {
-  const recs=recommendPlaces();
-  const filtered=exploreFilter==='all'?recs:recs.filter(p=>p.interest===exploreFilter);
-  const filters=[['all','All ideas'],...interestOptions];
-  return `<section class="panel"><h2>Explore ${esc(state.trip.destination||'your destination')}</h2><p class="muted">Activity ideas matched to your trip interests, traveller type and pace. Sample catalogue only — check actual destinations and availability before travel.</p><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" onclick="go('trip')">Edit preferences</button></div></div>
-  <div class="filter-row" aria-label="Filter activity ideas">${filters.map(([key,label])=>`<button class="filter-btn ${exploreFilter===key?'active':''}" aria-pressed="${exploreFilter===key}" onclick="selectExploreFilter('${key}')">${esc(label)}</button>`).join('')}</div><div class="row"><h3>Recommended activity ideas</h3><span class="tag">${filtered.length} ideas</span></div>
-  <div class="recommend-grid">${filtered.map(p=>`<article class="recommend-card"><div class="recommend-visual ${esc(p.interest)}" aria-hidden="true">${p.icon}</div><div class="recommend-body"><span class="muted">${esc(p.category)} · approx. ${p.duration} min</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.reason)}</p><div class="recommend-actions"><button class="btn primary" onclick="addRecommendation(${p.key})">Add to trip</button><button class="btn" onclick="savePlace(${p.key})" ${state.savedPlaces.some(x=>x.name===p.name)?'disabled':''}>${state.savedPlaces.some(x=>x.name===p.name)?'Saved ✓':'♡ Save'}</button></div></div></article>`).join('')||'<p class="muted">No matching ideas. Try a different category.</p>'}</div>
-  <div class="card" style="margin-top:18px"><h3>Your saved places (${state.savedPlaces.length})</h3>${state.savedPlaces.length?state.savedPlaces.map(p=>`<div class="place"><span>${esc(p.name)}</span><button class="btn" onclick="removePlace('${esc(p.id)}')">Remove</button></div>`).join(''):'<p class="muted">Save a place to find it again later.</p>'}</div><p class="footer">No live routes, opening hours or availability are checked.</p></section>`;
+let exploreMode='all';
+function selectExploreFilter(key) { exploreFilter=key;selectedGuideKey='';go('explore'); }
+function setExploreMode(mode){exploreMode=mode;selectedGuideKey='';go('explore');}
+function openGuide(key){if(!guideByKey(key))return;selectedGuideKey=key;nearbyMode='new';go('explore',true);}
+function closeGuide(){selectedGuideKey='';go('explore');}
+function selectNearby(mode){if(!['new','personal'].includes(mode))return;nearbyMode=mode;const target=document.getElementById('nearbyResults');if(target&&selectedGuideKey){target.innerHTML=nearbyMarkup(guideByKey(selectedGuideKey));const a=document.getElementById('nearbyNew'),b=document.getElementById('nearbyPersonal');[a,b].forEach((el,i)=>{if(el?.classList)el.classList.toggle('active',mode===(i?'personal':'new'));if(el?.setAttribute)el.setAttribute('aria-pressed',String(mode===(i?'personal':'new')));});}else go('explore');}
+const guideStatus=(g)=>visitedGuideKeys().has(g.key)?'Visited':'Not recorded as visited';
+function guideSaveText(g){return state.savedPlaces.some(x=>x.name===g.name)?'Saved ✓':'♡ Save place';}
+function guideCard(g, compact=false){
+ const p=placeSeed[g.index],reason=g.reason||'Read the story and practical visit information.';
+ const saved=state.savedPlaces.some(x=>x.name===g.name);
+ return `<article class="recommend-card guide-card"><button type="button" class="guide-visual ${g.theme}" onclick="openGuide('${g.key}')" aria-label="Read guide for ${esc(g.name)}"><span aria-hidden="true">${p.icon}</span><span class="visual-label">${g.theme==='heritage'?'Historic place':'Coastal escape'}</span></button><div class="recommend-body"><span class="muted">${esc(g.area)}</span><button class="guide-title" onclick="openGuide('${g.key}')">${esc(g.name)} <span aria-hidden="true">↗</span></button><p class="guide-reason">${esc(reason)}</p>${compact?`<span class="tag">${esc(g.visited?'Previously visited':'Not recorded as visited')}</span>`:''}<div class="recommend-actions"><button class="btn primary" onclick="openGuide('${g.key}')">View guide</button><button class="btn" onclick="savePlace(${g.index})" ${saved?'disabled':''}>${saved?'Saved ✓':'♡ Save'}</button></div></div></article>`;
+}
+function nearbyMarkup(g){
+ const matches=relatedGuides(g,nearbyMode);
+ const hasHistory=historyActivities().length>0||memoryTags().size>0||state.savedPlaces.length>0;
+ return `<p class="muted guide-hint">${nearbyMode==='new'?'Explore places not recorded as completed in your travel history.':'Ranked by completed activities, approved positive travel memories, saved places and current trip preferences. '+(!hasHistory?'No confirmed visit history yet; current preferences are used.':'Complete your own activities and approve preferences to improve future suggestions.')}</p><div class="recommend-grid nearby-grid">${matches.length?matches.map(g=>guideCard(g,true)).join(''):`<div class="card"><b>${nearbyMode==='new'?'You have explored our available nearby catalogue.':'No matching preferences yet.'}</b><p class="muted">${nearbyMode==='new'?'Switch to Recommended for you to revisit a favourite.':'Add interests in My Trip or approve a preference in Travel Memory.'}</p><button class="btn" onclick="selectNearby('${nearbyMode==='new'?'personal':'new'}')">${nearbyMode==='new'?'Recommended for you':'Discover something new'}</button></div>`}</div>`;
+}
+function amenityCard(g,icon,title,item,query){
+ const entry=item||['Not verified','No reliable place-specific information is available in our catalogue. Confirm locally before your visit.',null];
+ return `<article class="essential-card"><div class="essential-head"><span aria-hidden="true">${icon}</span><b>${esc(title)}</b></div><span class="status-pill ${entry[0]==='Documented'?'documented':'unverified'}">${esc(entry[0])}</span><p>${esc(entry[1])}</p><div class="essential-links">${entry[2]?sourceLink(entry[2],'Source'):''}${query?mapLink(g,query,'Check nearby'):''}</div></article>`;
+}
+function pageDestinationGuide(g){
+ const p=placeSeed[g.index],days=dateRange(),saved=state.savedPlaces.some(s=>s.name===g.name);
+ const isCurrentGoa=isGoaContext();
+ const arrivalOptions=days.map((d,i)=>`<option value="${dateKey(d)}">Day ${i+1} · ${esc(displayDate(dateKey(d)))}</option>`).join('');
+ const availableSources=[...new Set([...g.sources,g.accessSource||'transport',...['parking','toilet','food','accessibility','essentials'].map(key=>g[key]?.[2]).filter(Boolean)])];
+ return `<section class="panel guide-panel">
+  <div class="guide-breadcrumb"><button class="btn" onclick="closeGuide()">← Explore</button><span class="muted">Destination guide</span></div>
+  <div class="destination-hero ${g.theme}"><div class="destination-hero-content"><span class="guide-hero-kicker">${esc(g.area)}, India</span><h2>${esc(g.name)}</h2><p>${esc(g.famous)}</p><div class="guide-tags">${g.tags.slice(0,3).map(t=>`<span class="tag">${esc(labelInterest(t))}</span>`).join('')}<span class="tag">${esc(guideStatus(g))}</span></div></div><span class="guide-hero-icon" aria-hidden="true">${p.icon}</span></div>
+  <div class="guide-actions"><button class="btn primary" onclick="openGuidePlanner()">+ Add to itinerary</button><button class="btn" onclick="savePlace(${g.index})" ${saved?'disabled':''}>${guideSaveText(g)}</button><a class="btn" href="${esc(mapSearch(g))}" target="_blank" rel="noopener noreferrer">Open map ↗</a></div>
+  <section id="guidePlanner" class="card guide-planner" hidden><h3>Add ${esc(g.name)} to My Trip</h3>${isCurrentGoa?'':'<div class="callout">This guide is for Goa, outside your current trip destination. Change the trip destination or explicitly confirm if you still want to add it.</div>'}<div class="grid"><label>Day<select class="field" id="guideDay"><option value="">Unscheduled</option>${arrivalOptions}</select></label><label>Start time (optional)<input type="time" class="field" id="guideTime"></label></div><label>Visit duration (minutes · estimate)<input class="field" type="number" id="guideDuration" min="15" max="600" value="${p.duration||90}"></label><button class="btn primary" onclick="addGuideToTrip('${g.key}')">Add activity</button><button class="btn" onclick="closeGuidePlanner()">Cancel</button></section>
+  <section class="guide-section"><div class="guide-section-head"><h3>Know before you go</h3><span class="tag">Travel insights</span></div><div class="insight-grid"><article class="card insight-history"><h4>History &amp; significance</h4><p>${esc(g.history)}</p></article><article class="card"><h4>Why it is famous</h4><p>${esc(g.famous)}</p><h4>Did you know?</h4><p>${esc(g.fact)}</p></article></div><p class="source-trail">${g.sources.map(k=>sourceLink(k)).join(' · ')}</p></section>
+  <section class="guide-section"><div class="guide-section-head"><h3>Travel essentials</h3><span class="tag">Check before travel</span></div><p class="muted guide-hint">Documented = reported in a source, not a live guarantee. A place-specific availability check is still needed.</p><div class="essentials-grid">
+   ${amenityCard(g,'🚕','Transport',['Regional guidance',g.access,g.accessSource||'transport'],'transport bus stop taxi')}
+   ${amenityCard(g,'🅿️','Parking',g.parking,'parking')}
+   ${amenityCard(g,'🍽️','Eateries',g.food,'restaurants')}
+   ${amenityCard(g,'🚻','Toilets',g.toilet,'public toilets')}
+   ${amenityCard(g,'♿','Accessibility',g.accessibility,'accessible entrance')}
+   ${amenityCard(g,'ℹ️','Other essentials',g.essentials,'pharmacy ATM medical services')}
+  </div><div class="card visit-tip"><b>Planning your visit</b><p>${esc(g.visit)}</p><p class="muted">Opening hours, fees, lifeguard coverage, traffic and real-time conditions are not verified.</p></div></section>
+  <section class="guide-section"><div class="guide-section-head"><h3>Explore nearby</h3><span class="tag">North Goa catalogue</span></div><p class="muted guide-hint">Curated nearby area suggestions, not measured route distances or live availability.</p><div class="guide-tabs" aria-label="Nearby recommendation category"><button id="nearbyNew" class="filter-btn ${nearbyMode==='new'?'active':''}" aria-pressed="${nearbyMode==='new'}" onclick="selectNearby('new')">Discover something new</button><button id="nearbyPersonal" class="filter-btn ${nearbyMode==='personal'?'active':''}" aria-pressed="${nearbyMode==='personal'}" onclick="selectNearby('personal')">Recommended for you</button></div><div id="nearbyResults">${nearbyMarkup(g)}</div></section>
+  <details class="guide-sources"><summary>Information sources and limitations</summary><ul>${availableSources.map(k=>`<li>${sourceLink(k)}</li>`).join('')}</ul><p class="muted">Curated source review: 25 December 2026. Publication dates vary. The app does not fetch current availability or transport data. Suggested visit durations are editable planning estimates. Maps open externally.</p></details>
+ </section>`;
+}
+function openGuidePlanner(){const el=document.getElementById('guidePlanner');if(el){el.hidden=false;if(el.scrollIntoView)el.scrollIntoView({block:'nearest',behavior:'smooth'});}}
+function closeGuidePlanner(){const el=document.getElementById('guidePlanner');if(el)el.hidden=true;}
+function addGuideToTrip(key){
+ const g=guideByKey(key);if(!g)return;
+ if(!isGoaContext()&&!confirm('This place is in Goa, but your current trip does not name Goa. Add anyway?'))return;
+ const day=String(document.getElementById('guideDay')?.value||'');
+ const time=String(document.getElementById('guideTime')?.value||'');
+ const duration=Number(document.getElementById('guideDuration')?.value||placeSeed[g.index].duration);
+ if(day&&!dateRange().some(d=>dateKey(d)===day)){alert('Choose a valid trip day.');return;}
+ if(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){alert('Enter a valid time.');return;}
+ if(!Number.isFinite(duration)||duration<15||duration>600){alert('Enter a visit duration from 15 to 600 minutes.');return;}
+ if(state.activities.some(a=>activityGuide(a)?.key===key && (a.dayDate||'')===day)&&!confirm('This place is already on that day. Add another visit?'))return;
+ const activity={id:id('act'),guideKey:key,title:g.name,dayDate:day,startTime:time,durationMinutes:Math.round(duration),category:placeSeed[g.index].interest,timing:(time||'Flexible time')+' · Destination guide',status:'Planned',recommendationReason:'Added from PR-008 destination guide'};
+ state.activities.push(activity);
+ if(!persist()){state.activities.pop();return;}
+ selectedGuideKey='';go('trip');
+}
+function pageExplore(){
+ if(selectedGuideKey&&guideByKey(selectedGuideKey))return pageDestinationGuide(guideByKey(selectedGuideKey));
+ const recs=recommendPlaces(),filtered=exploreFilter==='all'?recs:recs.filter(p=>p.interest===exploreFilter);
+ const filters=[['all','All ideas'],...interestOptions];
+ const choices=filtered.filter(p=>exploreMode==='all'||(exploreMode==='guides'?!!guideForIndex(p.key):!guideForIndex(p.key)));
+ return `<section class="panel"><h2>Explore ${esc(state.trip.destination||'your destination')}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${isGoaContext()?'Curated North Goa destination guides are available.':'Detailed guides currently cover North Goa only; these are general activity ideas for your current trip.'}</p><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" onclick="go('trip')">Edit preferences</button></div></div>
+ <div class="guide-tabs"><button class="filter-btn ${exploreMode==='all'?'active':''}" onclick="setExploreMode('all')" aria-pressed="${exploreMode==='all'}">All ideas</button><button class="filter-btn ${exploreMode==='guides'?'active':''}" onclick="setExploreMode('guides')" aria-pressed="${exploreMode==='guides'}">Destination guides</button><button class="filter-btn ${exploreMode==='activities'?'active':''}" onclick="setExploreMode('activities')" aria-pressed="${exploreMode==='activities'}">Activity ideas</button></div>
+ <div class="filter-row" aria-label="Filter activity ideas">${filters.map(([key,label])=>`<button class="filter-btn ${exploreFilter===key?'active':''}" aria-pressed="${exploreFilter===key}" onclick="selectExploreFilter('${key}')">${esc(label)}</button>`).join('')}</div><div class="row"><h3>Recommended activity ideas</h3><span class="tag">${choices.length} ideas</span></div>
+ <div class="recommend-grid">${choices.map(p=>guideForIndex(p.key)?guideCard({...guideForIndex(p.key),reason:p.reason}):`<article class="recommend-card"><div class="recommend-visual ${esc(p.interest)}" aria-hidden="true">${p.icon}</div><div class="recommend-body"><span class="muted">${esc(p.category)} · approx. ${p.duration} min</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.reason)} · General activity, not a specific venue.</p><div class="recommend-actions"><button class="btn primary" onclick="addRecommendation(${p.key})">Add to trip</button><button class="btn" onclick="savePlace(${p.key})" ${state.savedPlaces.some(x=>x.name===p.name)?'disabled':''}>${state.savedPlaces.some(x=>x.name===p.name)?'Saved ✓':'♡ Save'}</button></div></div></article>`).join('')||'<p class="muted">No matching ideas. Try another category.</p>'}</div>
+ <div class="card" style="margin-top:18px"><h3>Your saved places (${state.savedPlaces.length})</h3>${state.savedPlaces.length?state.savedPlaces.map(p=>{const g=guideCatalog.find(g=>g.name===p.name);return `<div class="place"><span>${esc(p.name)}</span><div class="row">${g?`<button class="btn" onclick="openGuide('${g.key}')">View guide</button>`:''}<button class="btn" onclick="removePlace('${esc(p.id)}')">Remove</button></div></div>`;}).join(''):'<p class="muted">Save a place to find it again later.</p>'}</div><p class="footer">Curated facts and regional suggestions; no live routes, opening hours or amenities checked.</p></section>`;
 }
 function assistantResponse(question) {
   const q=String(question||'').toLowerCase();
@@ -153,7 +337,7 @@ function assistantResponse(question) {
     return `For a ${trip.travellerType==='solo'?'solo':'family'} trip, avoid stacking too many activities and leave time for meals, rest and unexpected delays. Your current pace is ${trip.pace||'balanced'}.${memory}`;
   }
   if(/recommend|explore|food|activity|place|visit/.test(q) && !/memory|memories|remember|learn/.test(q)) {
-    return `Your current interests are ${(trip.interests||[]).join(', ')||'not yet selected'}. I can show sample ideas matched to these preferences. Choose Explore to review them and add suitable activities to your itinerary. These are illustrative suggestions, not verified live places.`;
+    return `Your current interests are ${(trip.interests||[]).join(', ')||'not yet selected'}. I can show sample ideas matched to these preferences. Choose Explore to review them and add suitable activities to your itinerary. The North Goa catalogue includes source-backed destination guides; generic activities and live availability remain unverified.`;
   }
   if(/memory|memories|remember|previous|last trip|learn/.test(q)) {
     return approved.length?`You have ${approved.length} approved travel ${approved.length===1?'memory':'memories'}. The first is: “${approved[0].text}” You can review or revoke approvals in Travel Memory.`:'There are no approved travel memories yet. After a trip, add a lesson in Trip Retrospective and approve it in Travel Memory when you want it used in future suggestions.';
@@ -209,8 +393,9 @@ function toggleMore(force) {
   menu.hidden=!show;
   if(button.setAttribute)button.setAttribute('aria-expanded',String(show));
 }
-function go(p) {
+function go(p,preserveGuide=false) {
   if(!pages[p])return;
+  if(p==='explore'&&current!=='explore'&&!preserveGuide)selectedGuideKey='';
   current=p; content.innerHTML=pages[p]();
   document.querySelectorAll('[data-page]').forEach(b=>{
     const active=b.dataset.page===p; b.classList.toggle('active',active);
@@ -235,7 +420,7 @@ function savePlannerProfile() {
   persist();go('trip');
 }
 function dateRangeCount(start,end){return Math.floor((new Date(end+'T12:00:00')-new Date(start+'T12:00:00'))/86400000)+1;}
-function startNewTrip(){if(!confirm('Start a new trip? Your current trip and activities will be archived in this browser.'))return;state.tripArchive=state.tripArchive||[];state.tripArchive.push({trip:clone(state.trip),activities:clone(state.activities),archivedAt:new Date().toISOString()});state.trip={id:id('trip'),name:'My new trip',destination:'',dates:'',type:'Family trip',travellerType:'family',pace:'balanced',interests:['sightseeing','food','leisure'],budgetRange:'moderate',travellerCount:1,startDate:'',endDate:''};state.activities=[];assistantMessages=[];persist();go('trip');}
+function startNewTrip(){if(!confirm('Start a new trip? Your current trip and activities will be archived in this browser.'))return;state.tripArchive=state.tripArchive||[];state.tripArchive.push({trip:clone(state.trip),activities:clone(state.activities),archivedAt:new Date().toISOString()});state.trip={id:id('trip'),name:'My new trip',destination:'',dates:'',type:'Family trip',travellerType:'family',pace:'balanced',interests:['sightseeing','food','leisure'],budgetRange:'moderate',travellerCount:1,startDate:'',endDate:''};state.activities=[];assistantMessages=[];selectedGuideKey='';exploreFilter='all';persist();go('trip');}
 function generateItinerary() {
   const start=document.getElementById('tripStartDate').value, end=document.getElementById('tripEndDate').value;
   if(!start||!end){alert('Add both trip dates and save your trip preferences before generating an itinerary.');return;}
@@ -246,25 +431,25 @@ function generateItinerary() {
   const recs=recommendPlaces();
   const perDay=state.trip.pace==='relaxed'?2:state.trip.pace==='packed'?3:2;
   const times=perDay===3?['09:30','13:30','17:00']:['10:00','15:00'];
-  const selected=recs.length?recs:[placeSeed[0],placeSeed[2]];
+  const selected=recs.length?recs:[placeSeed[2],placeSeed[3]];
   for(let day=0;day<count;day++){
     const date=new Date(start+'T12:00:00');date.setDate(date.getDate()+day);const key=dateKey(date);
     for(let slot=0;slot<perDay;slot++){
       const p=selected[(day*perDay+slot)%selected.length];
-      state.activities.push({id:id('act'),title:p.name,category:p.interest||'sightseeing',dayDate:key,startTime:times[slot],durationMinutes:p.duration||90,timing:(slot===0?'Morning':slot===1?'Afternoon':'Evening')+' · Suggested',status:'Planned',recommendationReason:p.reason||'Suggested from your trip profile',generated:true});
+      state.activities.push({id:id('act'),title:p.name,guideKey:guideForIndex(p.key)?.key||undefined,category:p.interest||'sightseeing',dayDate:key,startTime:times[slot],durationMinutes:p.duration||90,timing:(slot===0?'Morning':slot===1?'Afternoon':'Evening')+' · Suggested',status:'Planned',recommendationReason:p.reason||'Suggested from your trip profile',generated:true});
     }
   }
   persist();go('trip');alert('Your suggested itinerary is ready. Review the schedule and adjust any activity before travelling.');
 }
 function addPlannedActivity(){const title=document.getElementById('newActivity').value.trim();if(!title){alert('Enter an activity name first.');return;}const dayDate=document.getElementById('newDayDate').value;const startTime=document.getElementById('newStartTime').value;const durationMinutes=Math.max(15,Math.min(600,Number(document.getElementById('newDuration').value)||90));const category=document.getElementById('newCategory').value;state.activities.push({id:id('act'),title,dayDate,startTime,durationMinutes,category,timing:(startTime||'Time not set')+' · '+category,status:'Planned'});persist();go('trip');}
 function addActivityForDay(dayDate){const title=prompt('Activity name:');if(!title||!title.trim())return;const time=prompt('Start time (24-hour HH:MM):','10:00')||'';const duration=Number(prompt('Estimated duration in minutes:','90'))||90;if(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){alert('Please use HH:MM format.');return;}state.activities.push({id:id('act'),title:title.trim(),dayDate,startTime:time,durationMinutes:Math.max(15,Math.min(600,duration)),category:'activity',timing:time+' · activity',status:'Planned'});persist();go('trip');}
-function addRecommendation(index){const p=placeSeed[index];if(!p)return;const dates=dateRange();const dayDate=dates.length?dateKey(dates[0]):'';state.activities.push({id:id('act'),title:p.name,dayDate,startTime:'10:00',durationMinutes:p.duration||90,category:p.interest,timing:'10:00 · Suggested',status:'Planned',recommendationReason:p.reason||'Added from Explore'});persist();alert('Added to your trip itinerary.');go('trip');}
-function toggleActivity(activityId, checked) { const a=state.activities.find(x=>x.id===activityId); if(a){a.status=checked?'Completed':'Planned';persist();go('trip');} }
+function addRecommendation(index){const p=placeSeed[index];if(!p)return;const dates=dateRange();const dayDate=dates.length?dateKey(dates[0]):'';state.activities.push({id:id('act'),title:p.name,guideKey:guideForIndex(index)?.key||undefined,dayDate,startTime:'10:00',durationMinutes:p.duration||90,category:p.interest,timing:'10:00 · Suggested',status:'Planned',recommendationReason:p.reason||'Added from Explore'});persist();alert('Added to your trip itinerary.');go('trip');}
+function toggleActivity(activityId, checked) { const a=state.activities.find(x=>x.id===activityId); if(a){a.status=checked?'Completed':'Planned';a.completionConfirmed=!!checked;persist();go('trip');} }
 function saveTripDetails() { state.trip.name=document.getElementById('tripName').value.trim()||'My trip'; state.trip.dates=document.getElementById('tripDates').value.trim(); state.trip.type=document.getElementById('tripType').value; persist(); go('trip'); }
 function addActivity() { const title=document.getElementById('newActivity').value.trim(); if(!title){alert('Enter an activity name first.');return;} state.activities.push({id:id('act'),title,timing:document.getElementById('newTiming').value.trim(),status:'Planned'});persist();go('trip'); }
 function editActivity(activityId) { const a=state.activities.find(x=>x.id===activityId); if(!a)return; const title=prompt('Edit activity name:',a.title); if(title===null)return; if(!title.trim()){alert('Activity name cannot be empty.');return;} a.title=title.trim(); const timing=prompt('Edit activity timing:',a.startTime||a.timing||''); if(timing!==null){if(/^([01]\d|2[0-3]):[0-5]\d$/.test(timing.trim()))a.startTime=timing.trim();else a.timing=timing.trim();} const duration=prompt('Duration in minutes:',String(a.durationMinutes||90));if(duration!==null&&Number(duration)>0)a.durationMinutes=Math.min(600,Number(duration));persist();go('trip'); }
 function deleteActivity(activityId) { if(!confirm('Delete this activity?'))return;state.activities=state.activities.filter(x=>x.id!==activityId);persist();go('trip'); }
-function savePlace(i) { const p=placeSeed[i]; if(!p || state.savedPlaces.some(x=>x.name===p.name))return;state.savedPlaces.push({id:id('place'),name:p.name,category:p.category});persist();go('explore'); }
+function savePlace(i) { const p=placeSeed[i]; if(!p || state.savedPlaces.some(x=>x.name===p.name))return;state.savedPlaces.push({id:id('place'),name:p.name,category:p.category,guideKey:guideForIndex(i)?.key||undefined});persist();go('explore'); }
 function removePlace(placeId) { state.savedPlaces=state.savedPlaces.filter(x=>x.id!==placeId);persist();go('explore'); }
 function showIssue(v) { issue=v; const el=document.getElementById('issueResult'); if(el)el.innerHTML=issueMarkup(); }
 function recordIssue(status) { const notes=document.getElementById('issueNotes')?.value.trim()||'';state.issues.push({id:id('issue'),category:issue,status,notes,createdAt:new Date().toLocaleString(),tripId:state.trip.id});persist();issue='';go('help'); }
@@ -274,7 +459,7 @@ function toggleMemory(memoryId) { const m=state.memories.find(x=>x.id===memoryId
 function editMemory(memoryId) { const m=state.memories.find(x=>x.id===memoryId);if(!m)return;const value=prompt('Edit this travel lesson:',m.text);if(value===null)return;if(!value.trim()){alert('A memory cannot be blank.');return;}m.text=value.trim();persist();go('memory'); }
 function deleteMemory(memoryId) { if(!confirm('Delete this travel memory?'))return;state.memories=state.memories.filter(x=>x.id!==memoryId);persist();go('memory'); }
 function submitFeedback(e) { e.preventDefault();const form=e.currentTarget;state.feedback.push({id:id('feedback'),traveller:document.getElementById('fbTraveller').value,feature:document.getElementById('fbFeature').value,missing:document.getElementById('fbMissing').value,use:document.getElementById('fbUse').value,other:document.getElementById('fbOther').value,createdAt:new Date().toLocaleString()});persist();form.reset();document.getElementById('feedbackThanks').style.display='block'; }
-document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.page)));
+document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.page==='explore')selectedGuideKey='';go(b.dataset.page)}));
 const moreButton=document.getElementById('moreButton');
 if(moreButton && moreButton.addEventListener)moreButton.addEventListener('click',()=>toggleMore());
 if(document.addEventListener)document.addEventListener('keydown',e=>{if(e.key==='Escape')toggleMore(false);});
