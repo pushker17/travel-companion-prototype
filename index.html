@@ -1,30 +1,51 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Travel Companion | Feedback Prototype</title>
-<style>
-:root{--ink:#172b3a;--muted:#60717d;--blue:#176b87;--mint:#dff3ec;--paper:#f4f7f6;--line:#dce5e2;--white:#fff;--orange:#f4a261}
-*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-header{background:#0f3547;color:white;padding:20px max(18px,calc((100% - 980px)/2));}
-header small{letter-spacing:.12em;font-weight:700;color:#b8d8dc}header h1{margin:5px 0;font-size:25px}header p{margin:0;color:#d3e6e6;font-size:13px}
-.shell{max-width:980px;margin:20px auto;padding:0 14px 40px;display:grid;grid-template-columns:220px 1fr;gap:16px}
-nav,.panel{background:var(--white);border:1px solid var(--line);border-radius:18px;box-shadow:0 5px 18px #153b4b0b}
-nav{padding:12px;height:max-content;position:sticky;top:12px}nav button{width:100%;text-align:left;padding:12px;border:0;background:transparent;border-radius:10px;color:var(--ink);font:inherit;cursor:pointer}nav button.active,nav button:hover{background:var(--mint);color:#07566b;font-weight:700}
-main{min-width:0}.panel{padding:22px}.eyebrow{font-size:11px;letter-spacing:.1em;font-weight:800;color:var(--blue)}h2{font-size:25px;margin:5px 0 7px}h3{font-size:16px;margin:0 0 8px}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid var(--line);border-radius:14px;padding:15px;background:#fff}.hero{background:linear-gradient(120deg,#e3f3ef,#edf4fa);border:0}.big{font-size:28px}.btn{border:1px solid var(--line);background:white;color:var(--ink);border-radius:10px;padding:10px 13px;font-weight:650;cursor:pointer}.btn.primary{background:var(--blue);border-color:var(--blue);color:white}.btn:focus,input:focus,textarea:focus,select:focus{outline:3px solid #8bc6d4;outline-offset:2px}.row{display:flex;justify-content:space-between;align-items:center;gap:10px}.tag{font-size:11px;background:#e8f2ef;border-radius:99px;padding:4px 8px;color:#236052}.progress{height:8px;background:#e5eeeb;border-radius:9px;overflow:hidden}.progress span{display:block;height:100%;background:#26957d;width:33%}.activity{display:flex;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.activity:last-child{border:0}.activity input{width:18px;height:18px;accent-color:var(--blue)}.place{display:flex;justify-content:space-between;gap:10px;align-items:center}.place+.place{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.callout{background:#fff7e9;border:1px solid #f2dfbf;border-radius:12px;padding:13px}.step{padding:10px 0;border-bottom:1px solid var(--line)}.step:last-child{border:0}.field{width:100%;padding:10px;border:1px solid var(--line);border-radius:9px;font:inherit;margin:5px 0 12px}textarea.field{min-height:80px}.feedback{display:none;margin-top:14px;background:#e7f5ed;border-radius:10px;padding:12px}.footer{font-size:12px;color:var(--muted);margin-top:16px}.mobilebar{display:none}
-@media(max-width:680px){.shell{display:block;margin:12px auto;padding:0 10px 80px}nav{display:none}.panel{padding:17px}.grid{grid-template-columns:1fr 1fr}header{padding:17px 16px}.mobilebar{display:flex;position:fixed;bottom:0;left:0;right:0;background:white;border-top:1px solid var(--line);padding:7px 4px;justify-content:space-around;z-index:5}.mobilebar button{border:0;background:transparent;font-size:11px;padding:5px;color:var(--muted)}.mobilebar button.active{color:var(--blue);font-weight:800}}
-</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#103d47">
+<title>Travel Companion — Your journey, connected</title>
+<link rel="stylesheet" href="js/css/styles.css?v=007">
 </head>
 <body>
-<header><small>YOUR JOURNEY, CONNECTED</small><h1>Travel Companion <span style="font-size:12px;background:#ffffff22;padding:4px 7px;border-radius:8px;vertical-align:middle">TEST VERSION</span></h1><p>An early concept for planning, exploring, getting help and learning from every trip.</p></header>
-<div class="shell">
-<nav id="sideNav">
-<button data-page="home" class="active">⌂ &nbsp; Home</button><button data-page="trip">🧳 &nbsp; My trip</button><button data-page="explore">⌖ &nbsp; Explore</button><button data-page="help">✦ &nbsp; Travel assistant</button><button data-page="review">✓ &nbsp; Trip retrospective</button><button data-page="memory">♡ &nbsp; Travel memory</button><button data-page="feedback">✉ &nbsp; Give feedback</button>
+<header class="app-header">
+  <div class="header-inner">
+    <a class="brand" href="#home" onclick="go('home');return false" aria-label="Travel Companion home">
+      <span class="brand-mark" aria-hidden="true">✦</span><span>Travel <strong>Companion</strong><small>Your journey, connected</small></span>
+    </a>
+    <button class="header-action" type="button" onclick="go('help')"><span aria-hidden="true">✦</span> <span>Ask your assistant</span></button>
+  </div>
+</header>
+<div class="app-shell">
+  <aside class="sidebar">
+    <nav id="sideNav" aria-label="Main navigation">
+      <button data-page="home" class="active"><span aria-hidden="true">⌂</span> Home</button>
+      <button data-page="trip"><span aria-hidden="true">▣</span> My trip</button>
+      <button data-page="explore"><span aria-hidden="true">⌖</span> Explore</button>
+      <button data-page="help"><span aria-hidden="true">✦</span> Travel assistant</button>
+      <div class="nav-divider"></div>
+      <button data-page="review"><span aria-hidden="true">✓</span> Trip retrospective</button>
+      <button data-page="memory"><span aria-hidden="true">♡</span> Travel memory</button>
+      <button data-page="feedback"><span aria-hidden="true">✉</span> Give feedback</button>
+    </nav>
+    <div class="local-note"><span aria-hidden="true">●</span> Saved on this device</div>
+  </aside>
+  <main id="content" class="main-content" aria-live="polite"><p class="loading">Loading your journey…</p><noscript>Please enable JavaScript to use Travel Companion.</noscript></main>
+</div>
+<div class="mobile-more" id="mobileMore" hidden>
+  <nav aria-label="More navigation">
+    <button data-page="review"><span aria-hidden="true">✓</span> Trip retrospective</button>
+    <button data-page="memory"><span aria-hidden="true">♡</span> Travel memory</button>
+    <button data-page="feedback"><span aria-hidden="true">✉</span> Give feedback</button>
+  </nav>
+</div>
+<nav class="mobilebar" id="mobileNav" aria-label="Mobile navigation">
+  <button data-page="home" class="active"><span aria-hidden="true">⌂</span>Home</button>
+  <button data-page="trip"><span aria-hidden="true">▣</span>Trip</button>
+  <button data-page="explore"><span aria-hidden="true">⌖</span>Explore</button>
+  <button data-page="help"><span aria-hidden="true">✦</span>Assistant</button>
+  <button id="moreButton" type="button" aria-controls="mobileMore" aria-expanded="false"><span aria-hidden="true">···</span>More</button>
 </nav>
-<main id="content" aria-live="polite"></main>
-</div>
-<div class="mobilebar" id="mobileNav">
-<button data-page="home" class="active">⌂<br>Home</button><button data-page="trip">🧳<br>Trip</button><button data-page="explore">⌖<br>Explore</button><button data-page="help">✦<br>Help</button><button data-page="feedback">✉<br>Feedback</button>
-</div>
-<script src="js/app.js"></script>
-</body></html>
+<script src="js/app.js?v=007"></script>
+</body>
+</html>
