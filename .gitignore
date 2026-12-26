@@ -1,0 +1,11 @@
+# Protect accidental local configuration and private exports.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+node_modules/
+coverage/
+travel-companion-protected-*.json
+travel-companion-unencrypted-*.json
+travel-companion-pilot-report.txt
