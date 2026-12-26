@@ -10,11 +10,13 @@ const document = {
   querySelectorAll(selector){ if(selector==='[data-page]') return nav; if(selector.includes('tripInterest')) return [{value:'sightseeing',checked:true},{value:'food',checked:true},{value:'leisure',checked:true}]; return []; }
 };
 const context = {document, localStorage:{getItem:k=>storage[k]||null,setItem:(k,v)=>storage[k]=v}, window:{scrollTo(){}}, console, alert(){}, confirm(){return true;}, prompt(){return null}, Date, Math, JSON, Number, String, Array, Object, RegExp};
-vm.createContext(context);
+context.URL=URL;vm.createContext(context);
 vm.runInContext(fs.readFileSync(__dirname+'/../js/app.js','utf8'),context);
+vm.runInContext("if(localTripAvailable()==='absent')entryGuest();else recoverGuest()",context);
+vm.runInContext("state=clone(seed);persist();saveWelcome();go('home')",context); // explicit legacy fixture
 assert(content.innerHTML.includes('Goa getaway'),'home renders existing trip');
 vm.runInContext("go('trip')",context);
-assert(content.innerHTML.includes('INTELLIGENT TRIP PLANNER'),'trip planner screen renders');
+assert(content.innerHTML.includes('Trip settings'),'trip planner screen renders');
 Object.assign(values,{tripName:{value:'Goa family break'},tripDestination:{value:'Goa'},tripStartDate:{value:'2027-01-10'},tripEndDate:{value:'2027-01-12'},travellerCount:{value:'4'},tripType:{value:'family'},tripPace:{value:'balanced'},tripBudget:{value:'moderate'}});
 vm.runInContext('generateItinerary()',context);
 assert.strictEqual(vm.runInContext('state.activities.length',context),9,'three-day itinerary adds two suggested activities per day to three existing activities');
@@ -24,7 +26,7 @@ assert(content.innerHTML.includes('Recommended activity ideas'),'recommendations
 vm.runInContext("go('trip')",context);
 assert(content.innerHTML.includes('Day 1'),'day-wise itinerary renders');
 vm.runInContext("go('help'); showIssue('Transport delay')",context);
-assert(content.innerHTML.includes('What do you need help with?'),'PR-004 assistant screen remains available');
+assert(content.innerHTML.includes('Ask Companion'),'PR-004 assistant screen remains available');
 vm.runInContext("go('memory')",context);
-assert(content.innerHTML.includes('Your travel memory'),'PR-004 memory flow remains available');
+assert(content.innerHTML.includes('My travel preferences'),'PR-004 memory flow remains available');
 console.log('PR-005 smoke tests passed: initial home, planner, itinerary generation, persistence key, recommendations, day grouping, assistant and memory screens.');

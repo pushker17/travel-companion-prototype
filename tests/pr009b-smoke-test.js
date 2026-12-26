@@ -1,0 +1,66 @@
+// Functional contracts, markup and real-store isolation; browser acceptance is separate.
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const code=fs.readFileSync(__dirname+'/../js/app.js','utf8'),K='travelCompanion.pr004.v1',U='travelCompanion.ui.v1';
+const date=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const relative=n=>{const d=new Date();d.setDate(d.getDate()+n);return date(d)};
+const storage={},writes=[],alerts=[];
+function boot(){
+ let html='',fields={},allow=true,fail=false;
+ const node=()=>({value:'',hidden:false,open:false,checked:false,dataset:{},classList:{toggle(){},add(){},remove(){}},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]},focus(){},querySelector(){return null},scrollIntoView(){},showModal(){this.open=true},close(){this.open=false}});
+ const decode=s=>s.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+ const content={get innerHTML(){return html},set innerHTML(v){html=v;fields={};
+  for(const m of v.matchAll(/<(select|textarea) [^>]*id="([^"]+)"[^>]*>([\s\S]*?)<\/\1>/g)){const n=node();n.value=m[1]==='textarea'?decode(m[3]):decode(m[3].match(/<option value="([^"]*)"\s+selected/)?.[1]??m[3].match(/<option value="([^"]*)"/)?.[1]??'');fields[m[2]]=n;}
+  for(const m of v.matchAll(/<input\b([^>]+)>/g)){const id=m[1].match(/id="([^"]+)"/)?.[1];if(!id)continue;const n=node();n.value=decode(m[1].match(/value="([^"]*)"/)?.[1]||'');fields[id]=n;}
+ }};
+ const fixed={content},root={dataset:{},style:{setProperty(){}}};
+ const document={documentElement:root,getElementById:id=>fields[id]||(fixed[id]||=node()),querySelectorAll(sel){return sel.includes('tripInterest')?[{value:'food',checked:true}]:[]},addEventListener(){}};
+ const window={scrollY:0,scrollTo({top}){this.scrollY=top},matchMedia(){return {matches:false,addEventListener(){}}}};
+ const ctx={document,window,localStorage:{getItem:k=>storage[k]??null,setItem(k,v){if(fail)throw Error('quota');storage[k]=v;writes.push(k)}},console:{...console,warn(){},error(){}},alert:x=>alerts.push(x),confirm:()=>allow,prompt:()=>null};
+ ctx.URL=URL;vm.createContext(ctx);vm.runInContext(code,ctx);vm.runInContext("if(localTripAvailable()==='absent')entryGuest();else recoverGuest()",ctx);
+ return {run:s=>vm.runInContext(s,ctx),get html(){return html},set:(id,v)=>document.getElementById(id).value=v,get:id=>document.getElementById(id),allow:v=>allow=v,fail:v=>fail=v,root};
+}
+let t=boot(),run=s=>t.run(s);
+assert.match(t.html,/Your journey, made easier/);assert.match(t.html,/Plan a new trip/);assert.match(t.html,/Try a sample trip/);
+assert.equal(run('state.activities.length'),0);assert.equal(run('state.memories.length'),0);assert.equal(storage[K],undefined);
+run("chooseIntent('sample')");assert.equal(run('demoMode'),true);assert.match(t.html,/Sample trip · practice mode/);assert.equal(run('state.activities.length'),6);
+run("go('trip');jumpToDay(1);setActivityDone(2);startNewTrip();savePlace(1);persist()");
+assert.equal(storage[K],undefined,'practice never creates the primary key');
+run('exportLocalData()');assert.match(alerts.at(-1),/Exit the sample trip/);
+run('exitSample()');assert.equal(run('demoMode'),false);assert.equal(run('state.activities.length'),0);assert.equal(storage[K],undefined);
+run("beginTour(false)");assert.equal(run('tourIndex'),0);assert.match(t.html,/Guided tour · 1 of 6/);
+run('moveTour(1)');assert.equal(run('current'),'trip');assert.equal(run('tourIndex'),1);assert.match(t.html,/Plan one day at a time/);
+run("pauseTour('paused')");assert.equal(JSON.parse(storage[U]).tourStep,1);assert.equal(JSON.parse(storage[U]).tourStatus,'paused');
+t=boot();assert.match(t.html,/Resume guided tour/);run('beginTour(true)');assert.equal(run('current'),'trip');assert.equal(run('tourIndex'),1);
+run('moveTour(1);moveTour(1);moveTour(1);moveTour(1);moveTour(1)');assert.equal(run('tourActive'),false);assert.equal(JSON.parse(storage[U]).tourStatus,'completed');assert.equal(storage[K],undefined);
+run("beginTour(false);pauseTour('skipped')");assert.equal(JSON.parse(storage[U]).tourStatus,'skipped');
+run("chooseIntent('plan')");assert.equal(run('tripView'),'settings');assert.equal(run('tripSettingsTab'),'details');
+const fill=obj=>Object.entries(obj).forEach(([id,v])=>t.set(id,v));
+fill({tripName:'My real trip',tripDestination:'Goa',tripStartDate:relative(-2),tripEndDate:relative(28),travellerCount:'2',tripType:'family',tripPace:'balanced',tripBudget:'moderate'});
+run('savePlannerProfile()');assert.equal(run('tripSettingsTab'),'build');assert.equal(run('dateRange().length'),31);assert.match(t.html,/Trip details saved/);
+run("state.activities=[{id:'a',title:'Only day three content',status:'Planned',dayDate:dateKey(dateRange()[2]),startTime:'10:00',durationMinutes:60},{id:'b',title:'Day twenty content',status:'Planned',dayDate:dateKey(dateRange()[19]),startTime:'10:00',durationMinutes:60},{id:'c',title:'Unassigned preserved',status:'Planned',dayDate:'',startTime:'10:00',durationMinutes:60}];persist();setTripView('day')");
+assert.equal(run('focusedDay()'),date(new Date()));assert.match(t.html,/Only day three content/);assert.doesNotMatch(t.html,/Day twenty content|Unassigned preserved/);assert.equal((t.html.match(/id="focusedDay"/g)||[]).length,1);
+run('jumpToDay(19)');assert.match(t.html,/Day twenty content/);assert.doesNotMatch(t.html,/Only day three content/);
+run("setTripView('overview')");assert.equal((t.html.match(/class="day-summary"/g)||[]).length,32);assert.doesNotMatch(t.html,/Day twenty content/);
+run('jumpToDay(31)');assert.match(t.html,/Unassigned preserved/);
+run('goToday()');assert.equal(run('focusedDay()'),date(new Date()));
+run('jumpToDay(19);openManualForDay()');assert.equal(run('tripSettingsTab'),'manual');assert.equal(t.get('newDayDate').value,relative(17));
+fill({newActivity:'Manual activity',newStartTime:'13:00',newDuration:'60',newCategory:'food'});run('addPlannedActivity()');assert.match(t.html,/Manual activity/);assert.equal(run('state.activities.at(-1).dayDate'),relative(17));
+run("setupTrip();tripDirty=true");t.allow(false);run("go('home')");assert.equal(run('current'),'trip');t.allow(true);run("go('home')");assert.equal(run('current'),'home');assert.match(t.html,/Travelling now/);assert.match(t.html,/What’s happening today/);
+const before=storage[K];run("enterSample();go('explore');savePlace(0);go('trip');setActivityDone(2);go('memory');toggleMemory(state.memories[0].id);persist()");assert.equal(storage[K],before);assert.equal(run('state.trip.id'),'practice-goa');
+run("exitSample()");assert.equal(run('state.trip.name'),'My real trip');assert.equal(storage[K],before);assert.equal(run('state.activities.length'),4);
+run("enterSample();setActivityDone(2)");t=boot();assert.equal(run('demoMode'),false);assert.equal(run('state.trip.name'),'My real trip');assert.equal(storage[K],before);
+run("go('trip')");assert.equal(run('focusedDay()'),relative(17));run("openGuide('candolim')");assert.match(t.html,/Visit at a glance/);assert.doesNotMatch(t.html,/id="nearbyResults"/);
+run("setGuideView('nearby')");assert.match(t.html,/id="nearbyResults"/);assert.doesNotMatch(t.html,/History &amp; significance/);
+run("openGuide('aguada');closeGuide()");assert.equal(run('guideView'),'nearby');run('closeGuide()');assert.equal(run('current'),'trip');assert.equal(run('focusedDay()'),relative(17));
+run("go('review');nextReviewStep()");assert.equal(run('reviewStep'),0);assert.match(t.get('reviewMessage').textContent,/Select a trip/);
+fill({retroTrip:run('state.trip.id'),retroRating:'5'});run('nextReviewStep()');assert.equal(run('reviewStep'),1);fill({wentWell:'Enjoyed the beach'});run('nextReviewStep()');assert.equal(run('reviewStep'),2);fill({lesson:'Allow breaks'});run('setReviewStep(1);setReviewStep(2)');assert.equal(t.get('wentWell').value,'Enjoyed the beach');assert.equal(t.get('lesson').value,'Allow breaks');
+run("setRecordTab('review','history');setRecordTab('review','form')");assert.equal(t.get('lesson').value,'Allow breaks');
+t.fail(true);run('saveRetrospective()');assert.equal(run('state.retrospectives.length'),0);assert.equal(t.get('lesson').value,'Allow breaks');t.fail(false);
+run('saveRetrospective()');assert.equal(run('state.retrospectives.length'),1);assert.equal(run('state.memories[0].approved'),false);assert.equal(t.get('lesson').value,'');assert.equal(run('reviewStep'),0);
+const real=storage[K];run("enterSample();go('feedback')");fill({fbRating:'5',fbCategory:'Trip planning',fbTraveller:'Family traveller',fbFeature:'Trip planning and itinerary',fbMissing:'Practice feedback stays isolated',fbUse:'Definitely',fbOther:''});run('submitFeedback()');assert.equal(run('state.feedback.length'),1);assert.equal(storage[K],real);run('exitSample()');assert.equal(run('state.feedback.length'),0);assert.equal(storage[K],real);
+run("go('feedback');nextFeedbackStep()");assert.equal(run('feedbackStep'),0);assert.match(t.get('feedbackMessage').textContent,/rating/);
+fill({fbRating:'4',fbCategory:'Trip planning',fbTraveller:'Family traveller',fbFeature:'Trip planning and itinerary'});run('nextFeedbackStep()');assert.equal(run('feedbackStep'),1);t.set('fbMissing','unsaved feedback');run('setFeedbackStep(0);setFeedbackStep(1)');assert.equal(t.get('fbMissing').value,'unsaved feedback');run("openHelpCenter()");assert.equal(t.get('fbMissing').value,'unsaved feedback');run("closeHelpCenter();changeUiSetting('theme','dark')");assert.equal(t.get('fbMissing').value,'unsaved feedback');assert.equal(storage[K],real);
+run("state.trip.startDate='"+relative(1)+"';state.trip.endDate='"+relative(3)+"'");assert.equal(run('tripStage()'),'before');run("state.trip.startDate='"+relative(-5)+"';state.trip.endDate='"+relative(-1)+"'");assert.equal(run('tripStage()'),'after');
+assert.equal(storage[K],real);
+storage[U]='malformed';t=boot();assert.equal(run('ui.mode'),'classic');assert.equal(run('state.trip.name'),'My real trip');assert.equal(storage[K],real);
+console.log('PR-009B smoke tests passed: fresh onboarding, all tour states/resume, 31-day focus + unassigned, stages, manual activity, guided review validation/drafts, tab return, sample/real data isolation (including feedback/reload), and appearance preservation.');
