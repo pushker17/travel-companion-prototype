@@ -2,20 +2,23 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- CSP must precede resource loads; GitHub Pages supports an HTML policy, not custom response headers. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'self'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#103d47">
 <title>Travel Companion — Your journey, connected</title>
-<link rel="stylesheet" href="js/css/styles.css?v=009b">
+<link rel="stylesheet" href="js/css/styles.css?v=009c">
 </head>
 <body>
 <header class="app-header">
   <div class="header-inner">
-    <a class="brand" href="#home" onclick="go('home');return false" aria-label="Travel Companion home">
+    <a class="brand" href="#home" data-action="go" data-arg="home" aria-label="Travel Companion home">
       <span class="brand-mark" aria-hidden="true">✦</span><span>Travel <strong>Companion</strong><small>Your journey, connected</small></span>
     </a>
     <div class="header-tools">
-      <button class="header-action appearance-button" type="button" onclick="openUiSettings()" aria-label="Appearance and accessibility"><span aria-hidden="true">⚙</span> <span>Appearance</span></button>
-      <button class="header-action" type="button" onclick="openHelpCenter()" aria-label="Help and application tour"><span aria-hidden="true">?</span> <span>Help</span></button>
+      <button class="header-action appearance-button" type="button" data-action="openUiSettings" aria-label="Appearance and accessibility"><span aria-hidden="true">⚙</span> <span>Appearance</span></button>
+      <button class="header-action" type="button" data-action="openHelpCenter" aria-label="Help and application tour"><span aria-hidden="true">?</span> <span>Help</span></button>
     </div>
   </div>
 </header>
@@ -31,9 +34,10 @@
       <button data-page="review"><span aria-hidden="true">✓</span> Trip review</button>
       <button data-page="memory"><span aria-hidden="true">♡</span> My travel preferences</button>
       <button data-page="feedback"><span aria-hidden="true">✉</span> Improve this app</button>
+    <button data-page="privacy"><span aria-hidden="true">♙</span> Privacy &amp; Security</button>
       </details>
     </nav>
-    <div class="local-note"><span aria-hidden="true">●</span> Saved on this device</div>
+    <div class="local-note" id="localNote">Saved on this device</div>
   </aside>
   <main id="content" class="main-content" aria-live="polite"><p class="loading">Loading your journey…</p><noscript>Please enable JavaScript to use Travel Companion.</noscript></main>
 </div>
@@ -42,6 +46,7 @@
     <button data-page="review"><span aria-hidden="true">✓</span> Trip review</button>
     <button data-page="memory"><span aria-hidden="true">♡</span> My travel preferences</button>
     <button data-page="feedback"><span aria-hidden="true">✉</span> Improve this app</button>
+    <button data-page="privacy"><span aria-hidden="true">♙</span> Privacy &amp; Security</button>
   </nav>
 </div>
 <nav class="mobilebar" id="mobileNav" aria-label="Mobile navigation">
@@ -52,27 +57,39 @@
   <button id="moreButton" type="button" aria-controls="mobileMore" aria-expanded="false"><span aria-hidden="true">···</span>More</button>
 </nav>
 <dialog id="uiSettings" class="ui-settings" aria-labelledby="uiSettingsTitle">
-  <div class="row"><h2 id="uiSettingsTitle">Make it yours</h2><button type="button" class="btn" onclick="closeUiSettings()" aria-label="Close appearance settings">Close</button></div>
+  <div class="row"><h2 id="uiSettingsTitle">Make it yours</h2><button type="button" class="btn" data-action="closeUiSettings" aria-label="Close appearance settings">Close</button></div>
   <p class="muted">Choose how Travel Companion looks and feels. These choices do not change your trip or travel history.</p>
   <label for="uiMode">Experience style</label>
-  <select class="field" id="uiMode" onchange="changeUiSetting('mode',this.value)">
+  <select class="field" id="uiMode" data-change="uiSetting" data-arg="mode">
     <option value="classic">Classic · original teal</option><option value="auto">Match my trip (family or solo)</option>
     <option value="family">Family · green</option><option value="solo">Solo · blue</option><option value="comfort">Comfort · warm amber</option><option value="adventure">Adventure · purple</option>
   </select>
-  <label for="uiTheme">Appearance</label><select class="field" id="uiTheme" onchange="changeUiSetting('theme',this.value)"><option value="light">Light</option><option value="dark">Dark</option><option value="system">Use device setting</option></select>
-  <label for="uiText">Text size</label><select class="field" id="uiText" onchange="changeUiSetting('text',this.value)"><option value="standard">Standard</option><option value="large">Larger</option></select>
-  <label for="uiDensity">Information density</label><select class="field" id="uiDensity" onchange="changeUiSetting('density',this.value)"><option value="standard">Standard</option><option value="comfortable">Comfortable spacing</option><option value="compact">Compact</option></select>
-  <label class="ui-check"><input type="checkbox" id="uiMotion" onchange="changeUiSetting('motion',this.checked)"> Reduce motion</label>
+  <label for="uiTheme">Appearance</label><select class="field" id="uiTheme" data-change="uiSetting" data-arg="theme"><option value="light">Light</option><option value="dark">Dark</option><option value="system">Use device setting</option></select>
+  <label for="uiText">Text size</label><select class="field" id="uiText" data-change="uiSetting" data-arg="text"><option value="standard">Standard</option><option value="large">Larger</option></select>
+  <label for="uiDensity">Information density</label><select class="field" id="uiDensity" data-change="uiSetting" data-arg="density"><option value="standard">Standard</option><option value="comfortable">Comfortable spacing</option><option value="compact">Compact</option></select>
+  <label class="ui-check"><input type="checkbox" id="uiMotion" data-change="uiSetting" data-arg="motion"> Reduce motion</label>
   <div id="uiPreview" class="ui-preview"><span class="tag">Preview</span><h3 id="uiPreviewTitle">Travel Companion</h3><p>Plan, explore and enjoy your journey.</p><span class="ui-preview-action">Your selected accent colour</span></div>
   <div id="uiSaveStatus" class="muted" role="status"></div>
-  <div class="row"><button class="btn" type="button" onclick="resetUiSettings()">Restore original appearance</button><button class="btn primary" type="button" onclick="closeUiSettings()">Done</button></div>
+  <div class="row"><button class="btn" type="button" data-action="resetUiSettings">Restore original appearance</button><button class="btn primary" type="button" data-action="closeUiSettings">Done</button></div>
 </dialog>
 <dialog id="helpCenter" class="ui-settings help-center" aria-labelledby="helpTitle">
- <div class="row"><h2 id="helpTitle">How can we help?</h2><button class="btn" type="button" onclick="closeHelpCenter()">Close</button></div>
+ <div class="row"><h2 id="helpTitle">How can we help?</h2><button class="btn" type="button" data-action="closeHelpCenter">Close</button></div>
  <p>Travel Companion helps you plan a trip, discover places and remember what you enjoyed. Choose a task below.</p>
- <div class="help-links"><button class="btn primary" onclick="beginTour(false)">Start guided tour</button><button class="btn" id="tourResume" onclick="beginTour(true)" hidden>Resume tour</button><button class="btn" onclick="enterSample()">Try a sample trip</button><button class="btn" onclick="helpGo('trip')">Set trip dates &amp; preferences</button><button class="btn" onclick="helpGo('explore')">Find places &amp; facilities</button><button class="btn" onclick="helpGo('help')">Ask about my trip</button><button class="btn" onclick="helpGo('review')">Review a trip</button><button class="btn" onclick="helpGo('memory')">Manage approved lessons</button><button class="btn" onclick="closeHelpCenter();openUiSettings()">Change colours or text size</button><button class="btn" onclick="helpGo('feedback')">Give feedback or export data</button></div>
+ <div class="help-links"><button class="btn primary" data-action="beginTour" data-arg="false">Start guided tour</button><button class="btn" id="tourResume" data-action="beginTour" data-arg="true" hidden>Resume tour</button><button class="btn" data-action="enterSample">Try a sample trip</button><button class="btn" data-action="helpGo" data-arg="trip">Set trip dates &amp; preferences</button><button class="btn" data-action="helpGo" data-arg="explore">Find places &amp; facilities</button><button class="btn" data-action="helpGo" data-arg="help">Ask about my trip</button><button class="btn" data-action="helpGo" data-arg="review">Review a trip</button><button class="btn" data-action="helpGo" data-arg="memory">Manage approved lessons</button><button class="btn" data-action="helpAppearance">Change colours or text size</button><button class="btn" data-action="helpGo" data-arg="feedback">Give feedback</button><button class="btn" data-action="helpGo" data-arg="privacy">Privacy &amp; Security</button></div>
  <p class="muted">Records stay on this device. Guides are curated and the assistant uses local rules: neither verifies live conditions, makes bookings or contacts emergency services.</p>
 </dialog>
-<script src="js/app.js?v=009b"></script>
+<dialog id="backupDialog" class="ui-settings" aria-labelledby="backupTitle">
+ <div class="row"><h2 id="backupTitle">Protect your backup</h2><button class="btn" type="button" data-action="closeBackup">Cancel</button></div>
+ <p>Encrypt a copy of your travel records with a passphrase you choose. The passphrase and backup are never sent anywhere by this application. Keep the passphrase separate from the backup.</p>
+ <form data-submit="submitEncryptedBackup" novalidate>
+  <label for="backupPassword">Backup passphrase (12–200 characters)</label><input class="field" id="backupPassword" type="password" autocomplete="new-password" minlength="12" maxlength="200" required>
+  <label for="backupConfirm">Confirm passphrase</label><input class="field" id="backupConfirm" type="password" autocomplete="new-password" minlength="12" maxlength="200" required>
+  <div id="backupStatus" role="status" class="muted"></div>
+  <button id="backupEncryptButton" class="btn primary" type="submit">Encrypt and download</button>
+ </form>
+ <details class="card"><summary>Unencrypted export (advanced)</summary><p class="muted">Anyone with access to the downloaded plaintext file can read it. Only use this if you have a safe reason.</p><button class="btn danger" type="button" data-action="exportPlainBackup">Download unencrypted copy</button></details>
+ <p class="muted">The package includes an offline decryption utility. This prototype does not import backups or recover lost passphrases.</p>
+</dialog>
+<script src="js/app.js?v=009c"></script>
 </body>
 </html>

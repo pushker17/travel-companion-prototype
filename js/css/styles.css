@@ -263,3 +263,17 @@ html[data-text="large"] :is(.intent-card small,.day-summary small,.activity-opti
 .desktop-more>summary:hover{background:var(--surface-secondary)}
 .desktop-more>button{width:100%}
 #feedbackStep0>h3,#feedbackStep1>h3{margin:12px 0 15px}
+
+/* PR-009C | Privacy controls use the existing theme and accessibility tokens. */
+.privacy-panel{display:grid;gap:14px}
+.privacy-panel>h2,.privacy-panel>p,.privacy-panel>.row{margin:0}
+.privacy-card{background:var(--surface-secondary);border:1px solid var(--line);border-radius:15px;padding:17px;min-width:0;overflow-wrap:anywhere}
+.privacy-card h3{margin:0 0 9px}.privacy-card p{margin:8px 0 13px;line-height:1.6}
+.privacy-toggle{display:flex;align-items:flex-start;gap:12px;padding:14px;margin:10px 0 14px;background:var(--button-surface);border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.privacy-toggle input{width:22px;height:22px;margin:1px 0;flex:0 0 22px;accent-color:var(--blue)}
+.privacy-toggle span{display:grid;gap:5px;min-width:0}.privacy-toggle small{color:var(--muted)}
+.privacy-categories{display:grid;gap:9px}.privacy-categories>.row{padding:9px;border-top:1px solid var(--line);gap:9px}
+.privacy-danger{border:2px solid #b06d66}.privacy-danger .field{max-width:320px;margin:8px 0 12px}
+.privacy-panel .btn:disabled{opacity:.56;cursor:not-allowed}
+#backupDialog form{display:grid;gap:8px;margin:14px 0}#backupDialog #backupStatus{min-height:20px}
+@media(max-width:480px){.privacy-card{padding:13px}.privacy-categories>.row{align-items:stretch;flex-direction:column}.privacy-categories .btn{width:100%}.privacy-danger .btn{width:100%}}
