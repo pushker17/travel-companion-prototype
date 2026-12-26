@@ -590,7 +590,7 @@ function sampleState(){
  return sample;
 }
 function resetJourneySession(){
- resetDnaDraft();
+ resetDnaDraft();resetPlanB();
  navResetPending=true;
  clearPilotSession();
  journeyCategory='active';journeyLimit=8;journeyDetail=null;journeyActivityLimit=12;
@@ -772,11 +772,11 @@ function pageTrip(){
  const active=summaries[selected],totalWarnings=summaries.reduce((n,x)=>n+x.check.warnings.length,0);
  const overview=summaries.map((d,i)=>`<button class="day-summary" data-action="jumpToDay" data-arg="${i}"><span><b>${esc(d.name)}</b><small>${esc(d.summary)}</small></span><span aria-hidden="true">›</span></button>`).join('');
  const dayNav=`<div class="focused-day-nav"><button class="btn" aria-label="Previous day" data-action="jumpToDay" data-arg="${selected-1}" ${selected<=0?'disabled':''}>‹</button><label class="day-selector" for="daySelect"><span class="sr-only">Select itinerary day</span><select class="field" id="daySelect" data-change="jumpToDay">${summaries.map((d,i)=>`<option value="${i}" ${i===selected?'selected':''}>${esc(d.name)}</option>`).join('')}</select></label><button class="btn" aria-label="Next day" data-action="jumpToDay" data-arg="${selected+1}" ${selected>=grouped.length-1?'disabled':''}>›</button></div>`;
- const activeBody=`<div class="focused-day" id="focusedDay"><div class="row"><div><h3>${esc(active.name)}</h3><p class="muted">${esc(active.summary)}</p></div><button class="btn" data-action="openManualForDay">+ Add activity</button></div>${hasDna()?dnaDaySummary(active.check):''}${active.check.warnings.map(w=>`<div class="callout">⚠ ${esc(w)}</div>`).join('')}${active.items.length?active.items.slice().sort((a,b)=>(a.startTime||'').localeCompare(b.startTime||'')).map(activityMarkup).join(''):'<div class="empty-state"><h3>Nothing planned yet</h3><p>Discover ideas or add an activity for this day.</p><button class="btn primary" data-action="go" data-arg="explore">Explore activities</button></div>'}</div>`;
+ const activeBody=`<div class="focused-day" id="focusedDay"><div class="row"><div><h3>${esc(active.name)}</h3><p class="muted">${esc(active.summary)}</p></div><button class="btn" data-action="openManualForDay">+ Add activity</button></div><div class="planb-entry"><div><b>Plans changed?</b><small>Compare alternatives or fill an open slot.</small></div><button class="btn" data-action="openPlanBSlot">Plan B</button></div>${hasDna()?dnaDaySummary(active.check):''}${active.check.warnings.map(w=>`<div class="callout">⚠ ${esc(w)}</div>`).join('')}${active.items.length?active.items.slice().sort((a,b)=>(a.startTime||'').localeCompare(b.startTime||'')).map(activityMarkup).join(''):'<div class="empty-state"><h3>Nothing planned yet</h3><p>Discover ideas or add an activity for this day.</p><button class="btn primary" data-action="go" data-arg="explore">Explore activities</button></div>'}</div>`;
   const interestChecks=interestOptions.map(([value,label])=>`<label style="display:inline-flex;align-items:center;gap:5px;margin:4px 10px 4px 0;font-size:13px"><input type="checkbox" name="tripInterest" value="${value}" ${chosenInterests().includes(value)?'checked':''}> ${label}</label>`).join('');
 
  const profile=`<div class="row"><button class="btn" type="button" data-action="startNewTrip">+ New trip</button></div><label><b>Trip name</b><input class="field" id="tripName" maxlength="120" value="${esc(state.trip.name)}"></label><label><b>Destination</b><input class="field" id="tripDestination" maxlength="120" value="${esc(state.trip.destination||'')}" placeholder="e.g. Goa"></label><div class="grid"><label><b>Start date</b><input class="field" id="tripStartDate" type="date" value="${esc(state.trip.startDate||'')}"></label><label><b>End date</b><input class="field" id="tripEndDate" type="date" value="${esc(state.trip.endDate||'')}"></label></div><div class="grid"><label><b>Traveller type</b><select class="field" id="tripType"><option value="family" ${(state.trip.travellerType||'family')==='family'?'selected':''}>Family</option><option value="solo" ${state.trip.travellerType==='solo'?'selected':''}>Solo</option></select></label><label><b>Number of travellers</b><input class="field" id="travellerCount" type="number" min="1" max="20" value="${Number(state.trip.travellerCount)||1}"></label></div><div class="grid"><label><b>Travel pace</b><select class="field" id="tripPace"><option value="relaxed" ${state.trip.pace==='relaxed'?'selected':''}>Relaxed</option><option value="balanced" ${(state.trip.pace||'balanced')==='balanced'?'selected':''}>Balanced</option><option value="packed" ${state.trip.pace==='packed'?'selected':''}>Packed</option></select></label><label><b>Budget preference</b><select class="field" id="tripBudget"><option value="budget" ${state.trip.budgetRange==='budget'?'selected':''}>Budget-conscious</option><option value="moderate" ${(state.trip.budgetRange||'moderate')==='moderate'?'selected':''}>Moderate</option><option value="premium" ${state.trip.budgetRange==='premium'?'selected':''}>Premium</option></select></label></div><label><b>What do you enjoy?</b><div style="margin:5px 0 12px">${interestChecks}</div></label><div class="row"><button class="btn primary" data-action="savePlannerProfile">Save trip preferences →</button><button class="btn" data-action="go" data-arg="help">Ask Companion</button></div>`;
- const builder=`${dnaEntryCard()}<p class="muted">Generate a suggested itinerary from your saved dates and interests (up to 14 days). You can change every activity before travelling.</p><button class="btn primary" data-action="generateItinerary">Generate day-wise itinerary</button> <button class="btn" data-action="go" data-arg="explore">Browse recommendations</button>`;
+ const builder=`${dnaEntryCard()}<p class="muted">Generate varied ideas from your saved dates and interests (up to 14 days). The planner avoids repeated suggestions, can include flexible short generic ideas for tight time limits, and leaves gaps when nothing distinct fits. You can change every activity before travelling.</p><button class="btn primary" data-action="generateItinerary">Generate day-wise itinerary</button> <button class="btn" data-action="go" data-arg="explore">Browse recommendations</button>`;
  const manual=`<label><span class="muted" style="font-size:12px">Activity name</span><input class="field" id="newActivity" maxlength="200" placeholder="e.g. Visit a local market"></label><div class="grid"><label><span class="muted" style="font-size:12px">Start time</span><input class="field" id="newStartTime" type="time" value="10:00"></label><label><span class="muted" style="font-size:12px">Duration (minutes)</span><input class="field" id="newDuration" type="number" min="15" max="600" value="90"></label></div><label><span class="muted" style="font-size:12px">Day</span><select class="field" id="newDayDate">${dates.map((d,i)=>`<option value="${dateKey(d)}" ${key===dateKey(d)?'selected':''}>Day ${i+1} · ${displayDate(dateKey(d))}</option>`).join('')+(key==='__unassigned__'||!dates.length?'<option value="" selected>Unscheduled</option>':'')}</select></label><label><span class="muted" style="font-size:12px">Category</span><select class="field" id="newCategory">${interestOptions.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></label><button class="btn primary" data-action="addPlannedActivity">Add activity</button>`;
  const nav=`<div class="view-tabs" data-tour="trip-nav" aria-label="Trip views">${[['day','Day view'],['overview','All days'],['settings','Trip settings']].map(([v,l])=>`<button class="filter-btn ${tripView===v?'active':''}" aria-pressed="${tripView===v}" data-action="setTripView" data-arg="${v}">${l}</button>`).join('')}</div>`;
  return `<section class="panel trip-panel"><div class="row"><div><h2>${esc(state.trip.name||'My Trip')}</h2><p class="muted">${esc(state.trip.destination||'Destination not set')} · ${esc(state.trip.dates||'Dates not set')}</p></div><button class="btn" data-action="openHelpCenter">?</button></div><div class="trip-compact-progress"><b>${completedCount()} of ${state.activities.length} done</b><div class="progress"><span style="width:${state.activities.length?Math.round(completedCount()/state.activities.length*100):0}%"></span></div>${totalWarnings?`<button class="warning-link" data-action="setTripView" data-arg="overview">⚠ ${totalWarnings} planning warning(s) across your trip</button>`:''}</div>
@@ -789,7 +789,7 @@ function pageTrip(){
 
 function activityMarkup(a) {
   const guide=activityGuide(a),i=state.activities.indexOf(a),outcome=['Skipped','Postponed'].includes(a.status);
-  return `<div class="activity"><span style="flex:1;min-width:130px"><b>${esc(a.title)}</b><br><small class="muted">${esc(a.startTime||'Time not set')} · ${Number(a.durationMinutes)||60} min · ${esc(a.category||'activity')}</small>${outcome&&a.statusReason?`<br><small class="muted">${esc(a.statusReason)}</small>`:''}</span><span class="tag">${esc(a.status)}</span>${guide?`<button class="btn" data-action="openGuide" data-arg="${guide.key}">View guide</button>`:''}<button class="btn primary" type="button" data-action="setActivityDone" data-arg="${i}">${a.status==='Planned'?'Done':'Reopen'}</button><details class="activity-options"><summary>More actions</summary><div class="activity-option-buttons">${a.status==='Planned'?`<button class="btn" type="button" data-action="changeActivityOutcome" data-arg="${i}" data-arg2="Skipped">Skip</button><button class="btn" type="button" data-action="changeActivityOutcome" data-arg="${i}" data-arg2="Postponed">Postpone</button>`:''}${a.status==='Postponed'?`<button class="btn" type="button" data-action="rescheduleActivity" data-arg="${i}">Reschedule</button>`:''}<button class="btn" type="button" data-action="editActivityByIndex" data-arg="${i}">Edit</button><button class="btn" type="button" data-action="deleteActivityByIndex" data-arg="${i}">Delete</button></div></details></div>`;
+  return `<div class="activity"><span style="flex:1;min-width:130px"><b>${esc(a.title)}</b><br><small class="muted">${esc(a.startTime||'Time not set')} · ${Number(a.durationMinutes)||60} min · ${esc(a.category||'activity')}</small>${outcome&&a.statusReason?`<br><small class="muted">${esc(a.statusReason)}</small>`:''}${!outcome&&String(a.recommendationReason||'').startsWith('Plan B:')?'<br><small class="muted">'+esc(a.recommendationReason)+'</small>':''}${!outcome&&a.generated&&String(a.recommendationReason||'').includes('Flexible generic idea;')?'<br><small class="muted">Flexible generic idea · choose and verify a venue.</small>':''}</span><span class="tag">${esc(a.status)}</span>${guide?`<button class="btn" data-action="openGuide" data-arg="${guide.key}">View guide</button>`:''}<button class="btn primary" type="button" data-action="setActivityDone" data-arg="${i}">${a.status==='Planned'?'Done':'Reopen'}</button><details class="activity-options"><summary>More actions</summary><div class="activity-option-buttons">${a.status==='Planned'?`<button class="btn" type="button" data-action="openPlanBForActivity" data-arg="${i}">Find alternatives</button><button class="btn" type="button" data-action="changeActivityOutcome" data-arg="${i}" data-arg2="Skipped">Skip</button><button class="btn" type="button" data-action="changeActivityOutcome" data-arg="${i}" data-arg2="Postponed">Postpone</button>`:''}${a.status==='Postponed'?`<button class="btn" type="button" data-action="rescheduleActivity" data-arg="${i}">Reschedule</button>`:''}<button class="btn" type="button" data-action="editActivityByIndex" data-arg="${i}">Edit</button><button class="btn" type="button" data-action="deleteActivityByIndex" data-arg="${i}">Delete</button></div></details></div>`;
 }
 function editActivityByIndex(index){const a=state.activities[index];if(a)editActivity(a.id);}
 function deleteActivityByIndex(index){const a=state.activities[index];if(a)deleteActivity(a.id);}
@@ -919,7 +919,7 @@ function assistantResponse(question) {
     return `I can help review your ${trip.destination||'trip'} plan. You currently have ${activities.length} activities, with ${pending.length} still planned across ${days.length||'your configured'} travel days. ${next?'One upcoming item is “'+next.title+'”'+(next.startTime?' at '+next.startTime:'')+'. ':''}Open My Trip to review timings and use the feasibility notes before confirming the schedule.${hasDna()?' Travel DNA is active: I check declared time limits and gaps using estimates; actual travel time and access remain unverified.':''}`;
   }
   if(/alternative|rain|weather|cancel|closed|change|delay|late/.test(q)) {
-    return `If a plan changes, first protect any fixed commitments and move flexible activities around them. For your ${trip.pace||'balanced'} pace, consider keeping a buffer between activities. I don't have live weather, traffic, venue availability or opening-hour data in this prototype, so please verify conditions before changing plans.`;
+    return `If a plan changes, first protect any fixed commitments and move flexible activities around them. For your ${trip.pace||'balanced'} pace, consider keeping a buffer between activities. Open Plan B to compare estimated alternatives for a selected activity, or fill an open slot. I don't have live weather, traffic, venue availability or opening-hour data in this prototype, so please verify conditions before changing plans.`;
   }
   if(/family|child|kids|senior|slow|rest/.test(q)) {
     const memory=approved.length?` One approved travel memory to consider: “${approved[0].text}”`:personalisationEnabled()?' You can approve useful lessons in My travel preferences.':' History personalisation is off; current trip details are still used.';
@@ -941,7 +941,7 @@ function pageHelp() {
   <details class="card assistant-context" style="margin:14px 0"><summary>Trip context and progress</summary><div class="row"><div><div class="eyebrow">ACTIVE TRIP CONTEXT</div><h3 style="margin:4px 0">${esc(state.trip.name||'Your trip')}</h3><div class="muted" style="font-size:13px">${esc(state.trip.destination||'Destination not set')} · ${esc(state.trip.dates||'Dates to be planned')} · ${esc(state.trip.type||'Family trip')}</div></div><div class="big">🧭</div></div><div class="grid" style="margin-top:12px"><div><b>${state.activities.length}</b><div class="muted" style="font-size:11px">Total activities</div></div><div><b>${state.activities.filter(a=>a.status==='Completed').length}</b><div class="muted" style="font-size:11px">Completed</div></div></div></details>
   <div class="row" style="margin:12px 0 8px"><b>What can I help you with?</b><span class="muted" style="font-size:11px">Choose a prompt</span></div>
   <div class="grid" style="gap:8px"><button class="btn" style="text-align:left" data-action="quickAssistant" data-arg="Review my itinerary and tell me what to watch for.">🗓️ Review my itinerary</button><button class="btn" style="text-align:left" data-action="quickAssistant" data-arg="Suggest alternatives if an activity changes.">🔄 Suggest alternatives</button><button class="btn" style="text-align:left" data-action="quickAssistant" data-arg="Recommend activities based on my interests.">✨ Recommend activities</button><button class="btn" style="text-align:left" data-action="quickAssistant" data-arg="Use my approved travel memories.">♡ Use my travel memories</button></div>
-  <div class="card" style="margin-top:14px;padding:12px"><div id="assistantMessages" style="max-height:360px;overflow:auto"><div class="step message-bubble assistant-message" style="border:0;padding:10px 12px;border-radius:13px"><div style="font-size:10px;font-weight:800;letter-spacing:.08em;color:#176b87;margin-bottom:4px">TRAVEL COMPANION</div>Hello! I can use your current trip details, planned activities and, when enabled, approved travel memories to help you think through your plans. What would you like help with?</div>${messages}</div><form data-submit="sendAssistantMessage" style="margin-top:10px"><label for="assistantInput" class="muted" style="font-size:12px">Ask about your trip</label><div class="row" style="align-items:stretch"><input class="field" style="margin:5px 0;flex:1;min-width:0" id="assistantInput" placeholder="e.g. Is my itinerary too packed?"><button class="btn primary" type="submit">Send</button></div></form><div class="muted" style="font-size:11px">Prototype responses use local rules and your saved trip context. No live AI, web search, bookings or emergency monitoring.</div></div>
+  <div class="planb-entry"><div><b>Plan B · Compare alternatives</b><small>Choose an affected activity or open slot and a reason.</small></div><button class="btn" data-action="openPlanB">Open Plan B</button></div><div class="card" style="margin-top:14px;padding:12px"><div id="assistantMessages" style="max-height:360px;overflow:auto"><div class="step message-bubble assistant-message" style="border:0;padding:10px 12px;border-radius:13px"><div style="font-size:10px;font-weight:800;letter-spacing:.08em;color:#176b87;margin-bottom:4px">TRAVEL COMPANION</div>Hello! I can use your current trip details, planned activities and, when enabled, approved travel memories to help you think through your plans. What would you like help with?</div>${messages}</div><form data-submit="sendAssistantMessage" style="margin-top:10px"><label for="assistantInput" class="muted" style="font-size:12px">Ask about your trip</label><div class="row" style="align-items:stretch"><input class="field" style="margin:5px 0;flex:1;min-width:0" id="assistantInput" placeholder="e.g. Is my itinerary too packed?"><button class="btn primary" type="submit">Send</button></div></form><div class="muted" style="font-size:11px">Prototype responses use local rules and your saved trip context. No live AI, web search, bookings or emergency monitoring.</div></div>
   <details class="card"><summary>Change plans or record a travel problem</summary><div class="row" style="margin:16px 0 8px"><b>Quick actions</b></div><div class="grid"><button class="card" style="text-align:left;cursor:pointer" data-action="go" data-arg="trip"><div class="big">🧳</div><b>Modify itinerary</b><div class="muted" style="font-size:12px">Edit activities and timings</div></button><button class="card" style="text-align:left;cursor:pointer" data-action="go" data-arg="explore"><div class="big">📍</div><b>Explore ideas</b><div class="muted" style="font-size:12px">Browse sample recommendations</div></button></div>
   <div class="divider" style="margin:18px 0;border-top:1px solid #dce5e2"></div><div class="eyebrow">TRAVEL ISSUE SUPPORT</div><h3 style="margin-top:5px">Need help with a specific problem?</h3><p class="muted" style="font-size:13px">Record a sample issue and its outcome.</p><div class="grid">${[['🚕','Transport delay'],['🏨','Hotel or booking issue'],['🧳','Lost item'],['🗣️','Language barrier']].map(x=>`<button class="card" style="text-align:left;cursor:pointer" data-action="showIssue" data-arg="${x[1]}"><div class="big">${x[0]}</div><b>${x[1]}</b></button>`).join('')}</div><div id="issueResult" style="margin-top:14px">${issue?issueMarkup():''}</div>${disclosure('help:issues','Issue history ('+state.issues.length+')',history||'<p class="muted">No issues recorded yet.</p>',false,'issue-history','Previous problems and outcomes')}</details><div class="callout" style="margin-top:14px;font-size:13px">For emergencies or immediate danger, contact local emergency services. This assistant is not an emergency service and does not verify live travel conditions.</div></section>`;
 }
@@ -1317,38 +1317,206 @@ function pageDna(){
 }
 // Schedule only estimated activity intervals. Never claim route feasibility.
 function buildDnaPlan(days,recs,d){
- const additions=[],gap=Number(d.buffer||30),pace=d.pace||state.trip.pace,perDay=pace==='packed'?3:2;
+ const additions=[],pace=d.pace||state.trip.pace,perDay=pace==='packed'?3:2;
  const times=perDay===3?['09:30','13:30','17:00']:['10:00','15:00'];
- const mins=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5));
- const valid=a=>a.startTime&&validClock(a.startTime)&&Number.isFinite(Number(a.durationMinutes))&&Number(a.durationMinutes)>0&&Number(a.durationMinutes)<=600;
- let shortfall=false;
- const options=recs.filter(p=>Number.isFinite(p.duration)&&p.duration>0&&!dnaFit(p,d).limits.length);
- days.forEach((day,dayIndex)=>{
-  const planned=state.activities.filter(a=>a.dayDate===day&&!['Skipped','Postponed'].includes(a.status));
-  if(planned.some(a=>!valid(a))){shortfall=true;return;}
-  const used=new Set(planned.map(a=>String(a.title).toLowerCase())), intervals=planned.map(a=>[mins(a.startTime),mins(a.startTime)+Number(a.durationMinutes)]);
-  let total=planned.reduce((n,a)=>n+Number(a.durationMinutes),0);
-  for(let slot=0;slot<perDay;slot++){
-   if(!options.length){shortfall=true;break;}
-   const start=mins(times[slot]);
-   let matched=false;
-   // Rotate across days, then search remaining candidates for a compatible slot.
-   for(let i=0;i<options.length;i++){
-    const p=options[(dayIndex*perDay+slot+i)%options.length],end=start+p.duration;
-    if(used.has(p.name.toLowerCase())||end>1440||intervals.some(([a,b])=>start<b+gap&&end+gap>a)|| (d.daily&&total+p.duration+intervals.length*gap>Number(d.daily)))continue;
-    const reason=p.reason||'Suggested from your trip profile';
-    additions.push({id:id('act'),title:p.name,guideKey:guideForIndex(p.key)?.key||undefined,category:p.interest,dayDate:day,startTime:times[slot],durationMinutes:p.duration,timing:times[slot]+' · Suggested',status:'Planned',recommendationReason:reason,generated:true});
-    used.add(p.name.toLowerCase());intervals.push([start,end]);total+=p.duration;matched=true;break;
-   }
-   if(!matched)shortfall=true;
+ const usedIds=new Set(state.activities.map(planIdentityActivity)),usedNames=new Set(state.activities.map(a=>planName(a.title))),usedCategories=new Map();
+ state.activities.forEach(a=>{if(planActive(a))usedCategories.set(a.category,(usedCategories.get(a.category)||0)+1);});
+ const options=recs.filter(p=>planValidDuration(p.duration)&&!dnaFit(p,d).limits.length&&(!guideForIndex(p.key)||isGoaContext()));
+ // Only add clear, flexible generic ideas under explicit time limits and when
+ // a catalogue candidate cannot fit. Do not invent named venues or pad a plan.
+ const short=(d.visit||d.daily)?shortPlanIdeas(d).filter(p=>(chosenInterests().includes(p.interest)||d.focus===p.interest)&&!dnaFit(p,d).limits.length):[];
+ let shortfall=false,duplicateLimited=false;
+ // Fill one slot across all days before attempting a second slot. With a
+ // small eligible catalogue, this spreads distinct ideas rather than front-loading.
+ const catsByDay=new Map(days.map(day=>[day,new Set(state.activities.filter(a=>a.dayDate===day&&planActive(a)).map(a=>a.category))]));
+ for(const time of times){
+  for(const day of days){
+   const dayCats=catsByDay.get(day);
+   const start=planMins(time),available=options.filter(p=>!usedIds.has(planIdentityIdea(p))&&!usedNames.has(planName(p.name)));
+   const rows=[...state.activities,...additions];
+   const fitting=available.filter(p=>planFits(day,start,p.duration,d,rows));
+   if(!fitting.length)fitting.push(...short.filter(p=>!usedNames.has(planName(p.name))&&!usedIds.has(planIdentityIdea(p))&&planFits(day,start,p.duration,d,rows)));
+   // Fit and explicitly selected preferences first, then category variety;
+   // score remains significant, but repeated categories lose a small tie-break.
+   fitting.sort((a,b)=>(b.score-(dayCats.has(b.interest)?2:0)-Math.min(usedCategories.get(b.interest)||0,3)*0.5)-(a.score-(dayCats.has(a.interest)?2:0)-Math.min(usedCategories.get(a.interest)||0,3)*0.5));
+   const p=fitting[0];
+   if(!p){shortfall=true;if(options.some(x=>usedIds.has(planIdentityIdea(x))||usedNames.has(planName(x.name))))duplicateLimited=true;continue;}
+   additions.push({id:id('act'),title:p.name,guideKey:guideForIndex(p.key)?.key||undefined,category:p.interest,dayDate:day,startTime:time,durationMinutes:p.duration,timing:time+' · Suggested',status:'Planned',recommendationReason:(p.reason||'Suggested from your trip profile')+' · A distinct idea in this trip'+(p.kind==='generic'?' · Flexible generic idea; choose and verify a venue.':''),generated:true});
+   usedIds.add(planIdentityIdea(p));usedNames.add(planName(p.name));dayCats.add(p.interest);usedCategories.set(p.interest,(usedCategories.get(p.interest)||0)+1);
   }
- });
- return {activities:additions,shortfall};
+ }
+ return {activities:additions.sort((a,b)=>a.dayDate.localeCompare(b.dayDate)||a.startTime.localeCompare(b.startTime)),shortfall,duplicateLimited};
+}
+
+/* PR-012: local decision engine. Options are estimates, never live availability.
+   A proposed choice is ephemeral, scoped to the current trip, and recomputed on apply. */
+const PLAN_B_REASONS=Object.freeze({
+ change:'Change of plans',weather:'Bad weather / outdoor conditions',closed:'Venue closed or unavailable',
+ delay30:'Delayed by 30 minutes',delay60:'Delayed by 60 minutes',delay120:'Delayed by 2 hours',
+ comfort:'Need a slower / lower-effort plan',budget:'Budget concern',access:'Access or transport concern'
+});
+const SHORT_IDEAS=Object.freeze([
+ {name:'Short local snack tasting',interest:'food',duration:30,why:'Flexible food idea; confirm venue, cost and dietary needs.'},
+ {name:'Brief local craft browsing',interest:'shopping',duration:45,why:'Flexible culture or shopping idea; confirm venue, prices and access.'},
+ {name:'Short scenic photo stop',interest:'nature',duration:30,why:'Outdoor idea; confirm conditions, travel time and safe access.'},
+ {name:'Quiet rest or reading break',interest:'relaxation',duration:30,why:'Flexible downtime; choose a suitable place yourself.'}
+].map(Object.freeze));
+const planName=t=>String(t||'').trim().toLowerCase().replace(/\s+/g,' ');
+function planIdentityActivity(a){const g=activityGuide(a);return g?'guide:'+g.key:'title:'+planName(a.title);}
+function planIdentityIdea(p){const g=guideForIndex(p.key);return g?'guide:'+g.key:'title:'+planName(p.name);}
+function planActive(a){return !['Skipped','Postponed'].includes(a.status);}
+function planValidDuration(n){return Number.isInteger(Number(n))&&Number(n)>=15&&Number(n)<=600;}
+function planMins(t){return t&&validClock(t)?Number(t.slice(0,2))*60+Number(t.slice(3,5)):null;}
+function planClock(n){return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+function planFits(day,start,duration,d,rows,ignoreId=null){
+ if(!Number.isInteger(start)||start<0||!planValidDuration(duration)||start+duration>1440)return false;
+ if(d.visit&&duration>Number(d.visit))return false;
+ const gap=Number(d.buffer||30),items=rows.filter(a=>a.dayDate===day&&planActive(a)&&(ignoreId===null||a.id!==ignoreId));
+ if(items.some(a=>planMins(a.startTime)===null||!planValidDuration(a.durationMinutes)||planMins(a.startTime)+Number(a.durationMinutes)>1440))return false;
+ if(d.daily&&items.reduce((n,a)=>n+Number(a.durationMinutes),0)+duration+items.length*gap>Number(d.daily))return false;
+ return !items.some(a=>{const t=planMins(a.startTime);return start<t+Number(a.durationMinutes)+gap&&start+duration+gap>t;});
+}
+function planSlot(day,earliest,duration,d,rows,ignoreId=null){
+ // Bounded 30-minute daytime grid (09:00–18:00, finish by 19:00).
+ if(!Number.isFinite(earliest)||!planValidDuration(duration))return null;
+ for(let t=Math.max(540,Math.ceil(earliest/30)*30);t<=1080&&t+duration<=1140;t+=30)
+  if(planFits(day,t,duration,d,rows,ignoreId))return planClock(t);
+ return null;
+}
+function shortPlanIdeas(d=effectiveDna()){
+ return SHORT_IDEAS.map(p=>({...p,kind:'generic',score:(chosenInterests().includes(p.interest)?3:0)+dnaFit(p,d).boost,reason:dnaReason(p,p.why)}));
+}
+function planIdeaCandidates(d=effectiveDna()){
+ // Curated places only for confirmed Goa context. Short ideas are generic, not venues.
+ const ranked=recommendPlaces().filter(p=>!guideForIndex(p.key)||isGoaContext());
+ const ordinary=ranked.map(p=>({...p,kind:'catalogue'}));
+ const short=shortPlanIdeas(d);
+ return [...ordinary,...short];
+}
+let planBContext=null,planBPreview=null,planBSerial=0;
+function resetPlanB(){planBContext=null;planBPreview=null;}
+function planBTargets(){
+ // A legacy duplicate or missing ID is not safe to mutate via a proposed decision.
+ const counts=new Map();state.activities.forEach(a=>{if(typeof a.id==='string'&&a.id)counts.set(a.id,(counts.get(a.id)||0)+1);});
+ return state.activities.map((a,i)=>({a,i})).filter(({a})=>a.status==='Planned'&&counts.get(a.id)===1);
+}
+function planBInit(index=null,open=false){
+ const dates=dateRange().map(dateKey),day=dates.includes(focusedDay())?focusedDay():dates[0]||'';
+ const targets=planBTargets(),target=!open?(targets.find(t=>t.i===index)||targets.find(t=>t.a.dayDate===day)||targets[0]):null;
+ return {tripId:state.trip.id,targetId:target?.a.id||'',day,reason:'change'};
+}
+function planBTarget(ctx=planBContext){
+ if(!ctx||ctx.tripId!==state.trip.id||!ctx.targetId)return null;
+ return planBTargets().find(t=>t.a.id===ctx.targetId)?.a||null;
+}
+function openPlanB(index=null,open=false){
+ if(entryPending||accountBusy())return false;
+ if(index!==null&&!planBTargets().some(t=>t.i===index))return false;
+ const next=planBInit(index,open),old=planBContext;
+ planBContext=next;planBPreview=null;
+ if(!go('planb',false,false,true)){planBContext=old;return false;}
+ return true;
+}
+function openPlanBSlot(){return openPlanB(null,true);}
+function setPlanBField(field,value){
+ if(entryPending||current!=='planb'||!planBContext||accountBusy()||typeof value!=='string')return false;
+ if(field==='reason'){if(!Object.hasOwn(PLAN_B_REASONS,value))return false;planBContext.reason=value;}
+ else if(field==='target'){
+  if(value==='open'){planBContext.targetId='';}
+  else{if(!indexArg(value))return false;const target=planBTargets().find(t=>t.i===Number(value));if(!target)return false;planBContext.targetId=target.a.id;}
+ }else if(field==='day'){if(!dateRange().map(dateKey).includes(value)||planBContext.targetId)return false;planBContext.day=value;}
+ else return false;
+ planBPreview=null;go('planb',false,true);return true;
+}
+function planBChoices(ctx){
+ const target=planBTarget(ctx),days=dateRange().map(dateKey),d=effectiveDna();
+ if(!ctx||ctx.tripId!==state.trip.id||!Object.hasOwn(PLAN_B_REASONS,ctx.reason)||(ctx.targetId&&!target))return [];
+ const day=target?target.dayDate:ctx.day,reason=ctx.reason,delay=reason.startsWith('delay')?Number(reason.slice(5)):0;
+ const targetStart=target?planMins(target.startTime):540,exclude=target?.id??null;
+ const choices=[];
+ // Keep the original record if the traveller chooses to leave time free.
+ if(target)choices.push({type:'postpone',title:'Leave the time free',description:'Postpone this activity; keep its original record. No new activity or booking.',day:target.dayDate||''});
+ // A missing or out-of-range date/time prevents timed choices. No guessed interval.
+ if(!days.includes(day)||targetStart===null)return choices;
+ const earliest=targetStart+delay;
+ const laterDay=days.slice(days.indexOf(day)+1);
+ // Weather/closure/access/comfort/budget: no assumption that waiting resolves it.
+ // Reschedule is a conditional option on a later day; delay/change may move today.
+ if(target&&planValidDuration(target.durationMinutes)){
+  const moveDays=['change','delay30','delay60','delay120'].includes(reason)?[day,...laterDay]:laterDay;
+  for(const moveDay of moveDays){
+   const start=planSlot(moveDay,moveDay===day?Math.max(earliest,targetStart+30):540,Number(target.durationMinutes),d,state.activities,exclude);
+   if(start){choices.push({type:'move',title:'Move the existing activity',description:'Keep the same activity; verify it will be possible at the proposed time. No booking is changed.',day:moveDay,time:start,duration:Number(target.durationMinutes)});break;}
+  }
+ }
+ // Weather, comfort, access and cost concerns use only flexible, non-verified ideas.
+ // No guarantee of indoor space, step-free access, low cost or transport.
+ const usedIds=new Set(state.activities.map(planIdentityActivity)),usedNames=new Set(state.activities.map(a=>planName(a.title)));
+ let candidates=planIdeaCandidates(d).filter(p=>!usedIds.has(planIdentityIdea(p))&&!usedNames.has(planName(p.name))&&(!target||planName(p.name)!==planName(target.title)));
+ if(['weather','comfort','access','budget'].includes(reason))candidates=candidates.filter(p=>p.kind==='generic'&&['food','relaxation','shopping'].includes(p.interest));
+ if(['comfort','access'].includes(reason))candidates=candidates.filter(p=>p.duration<=60&&['food','relaxation'].includes(p.interest));
+ if(reason==='weather')candidates=candidates.filter(p=>['food','relaxation'].includes(p.interest));
+ if(reason==='budget')candidates=candidates.filter(p=>p.interest==='relaxation'||p.interest==='food');
+ const ranked=candidates.sort((a,b)=>b.score-a.score||a.duration-b.duration||a.name.localeCompare(b.name));
+ const seen=new Set();const suggestions=[];
+ for(const p of ranked){
+  if(seen.has(p.interest))continue;
+  const time=planSlot(day,earliest,p.duration,d,state.activities,exclude);if(!time)continue;
+  seen.add(p.interest);
+  suggestions.push({type:target?'replace':'add',title:p.name,description:p.reason||'Matches your trip interests',day,time,duration:p.duration,category:p.interest,guideKey:guideForIndex(p.key)?.key||'',generic:p.kind==='generic',name:p.name});
+  if(suggestions.length>=3)break;
+ }
+ // Prefer distinct categories; if only one category fits, never invent more.
+ return [...suggestions,...choices];
+}
+function planBSignature(ctx){return JSON.stringify({trip:state.trip,activities:state.activities,dna:effectiveDna(),ctx,consent:personalisationEnabled()});}
+function pagePlanB(){
+ if(!planBContext||planBContext.tripId!==state.trip.id)planBContext=planBInit();
+ const ctx=planBContext,targets=planBTargets(),target=planBTarget(ctx),days=dateRange().map(dateKey);
+ if(ctx.targetId&&!target){planBContext=planBInit(null,true);return pagePlanB();}
+ const options=planBChoices(ctx);planBPreview={serial:String(++planBSerial),signature:planBSignature(ctx),options};
+ const day=target?target.dayDate:ctx.day;
+ return `<section class="panel planb-panel"><h2>Plan B · Change your plan</h2><p class="muted">Compare alternatives before changing your itinerary. Nothing changes until you confirm a choice.</p>
+ <div class="card"><label><b>What needs to change?</b><select class="field" id="planBTarget" data-change="planBField" data-arg="target"><option value="open" ${!ctx.targetId?'selected':''}>Fill an open slot</option>${targets.map(({a,i})=>`<option value="${i}" ${ctx.targetId===a.id?'selected':''}>${esc(a.title||'Activity')} · ${esc(a.dayDate||'Unscheduled')} ${esc(a.startTime||'')}</option>`).join('')}</select></label>
+ ${target?`<p class="muted">Current plan: ${esc(target.dayDate||'Unscheduled')} · ${esc(target.startTime||'Time not set')} · ${esc(target.durationMinutes||'Unknown')} min.</p>`:`<label><b>Day to plan</b><select class="field" id="planBDay" data-change="planBField" data-arg="day" ${days.length?'':'disabled'}>${days.length?days.map(k=>`<option value="${esc(k)}" ${ctx.day===k?'selected':''}>${esc(displayDate(k))}</option>`).join(''):'<option value="">Set trip dates first</option>'}</select></label>`}
+ <label><b>Why are you changing it?</b><select class="field" id="planBReason" data-change="planBField" data-arg="reason">${Object.entries(PLAN_B_REASONS).map(([v,l])=>`<option value="${v}" ${ctx.reason===v?'selected':''}>${esc(l)}</option>`).join('')}</select></label></div>
+ <div class="callout">${ctx.reason==='weather'?'For weather disruption, only consider a verified sheltered option if safe. ':ctx.reason==='budget'?'Prices are not known; check actual charges before choosing. ':ctx.reason==='access'?'Access and transport are not verified; confirm suitability before choosing. ':ctx.reason.startsWith('delay')?'Delay starts from the planned activity time (or 09:00 for an open slot), not live traffic. ':''}Estimated activity intervals only. Check actual time, weather, opening hours, bookings, costs, travel, terrain and accessibility yourself. If conditions are unsafe, do not travel.</div>
+ <h3>Compare options</h3>${!days.includes(day)?'<p class="muted">Set travel dates and assign the activity to a day for timed alternatives.</p>':''}
+ ${options.length?options.map((o,i)=>`<article class="card planb-option"><div class="row"><h3>${esc(o.title)}</h3><span class="tag">${o.type==='postpone'?'Free time':o.type==='move'?'Move':o.generic?'Generic idea':o.type==='add'?'Add':'Alternative'}</span></div><p class="muted">${esc(o.description)}</p>${o.time?`<p><b>${esc(displayDate(o.day))} · ${esc(o.time)} · ${o.duration} min</b></p><p class="muted">Fits the checked intervals and declared limits; live travel time is unknown.</p>`:''}<button class="btn ${o.type==='postpone'?'':'primary'}" data-action="applyPlanB" data-arg="${i}" data-arg2="${planBPreview.serial}">${o.type==='postpone'?'Postpone activity':o.type==='move'?'Review move':o.type==='replace'?'Review replacement':'Review addition'}</button></article>`).join(''):'<div class="card"><b>No estimated option fits yet.</b><p>Keep the slot open, review timings and limits, or add a manual activity after checking conditions.</p></div>'}
+ ${options.length&&options.every(o=>['move','postpone'].includes(o.type))?'<p class="muted">No distinct replacement fits the available time and choices. You can keep time free or review preferences.</p>':''}
+ <div class="row planb-actions"><button class="btn" data-action="go" data-arg="trip">Keep my plan / My trip</button><button class="btn" data-action="go" data-arg="dna">Review Travel DNA</button></div><p class="footer">Local rule-based suggestions. No automatic travel changes, booking actions, or new data sharing.</p></section>`;
+}
+function applyPlanB(index,serial){
+ if(entryPending||current!=='planb'||accountBusy()||!planBContext||!planBPreview||serial!==planBPreview.serial||!Number.isInteger(index)||index<0)return false;
+ const ctx=planBContext,preview=planBPreview;
+ if(preview.signature!==planBSignature(ctx)){alert('Your plan or preferences changed. Review updated options before applying.');go('planb',false,true);return false;}
+ const fresh=planBChoices(ctx),choice=fresh[index];
+ if(!choice||JSON.stringify(choice)!==JSON.stringify(preview.options[index])){alert('This option is no longer available. Review updated options.');go('planb',false,true);return false;}
+ const target=planBTarget(ctx);
+ if(choice.type!=='add'&&!target)return false;
+ const summary=choice.type==='postpone'?'Postpone '+target.title+' and leave this time free?':choice.type==='move'?'Move '+target.title+' to '+choice.day+' at '+choice.time+'?':choice.type==='replace'?'Postpone '+target.title+' and add '+choice.title+' on '+choice.day+' at '+choice.time+'?':'Add '+choice.title+' on '+choice.day+' at '+choice.time+'?';
+ if(!confirm(summary+' This only updates your itinerary; it does not change bookings.'))return false;
+ // Recheck after confirmation; the existing persist guard also rejects stale local writes.
+ if(preview.signature!==planBSignature(ctx)||JSON.stringify(planBChoices(ctx)[index])!==JSON.stringify(choice)){alert('The plan changed. Open Plan B again to review.');go('planb',false,true);return false;}
+ const label=PLAN_B_REASONS[ctx.reason],now=new Date().toISOString();
+ if(!commitRecordChange(()=>{
+  if(choice.type==='move'){
+   target.dayDate=choice.day;target.startTime=choice.time;target.timing=choice.time+' · '+(target.category||'activity');target.statusChangedAt=now;target.recommendationReason='Plan B: moved after '+label+'. Verify venue and route.';
+  }else{
+   if(target){target.status='Postponed';target.statusReason='Plan B: '+label+(choice.type==='replace'?' · alternative selected.':' · time left free.');target.completionConfirmed=false;target.statusChangedAt=now;}
+   if(choice.type==='replace'||choice.type==='add')state.activities.push({id:id('act'),title:choice.name,guideKey:choice.guideKey||undefined,category:choice.category,dayDate:choice.day,startTime:choice.time,durationMinutes:choice.duration,timing:choice.time+' · Plan B',status:'Planned',recommendationReason:'Plan B: '+label+'. '+choice.description,generated:true});
+  }
+ })){alert('The change was not saved. Your previous plan is unchanged.');go('planb',false,true);return false;}
+ // Existing focused-day and persistence mechanisms handle workspace isolation.
+ const goDay=choice.day||(!dateRange().length?'':'__unassigned__');
+ if(dayGroups().some(x=>x.key===goDay))rememberDay(goDay);
+ tripView='day';tripDirty=false;tripNotice=choice.type==='move'?'Activity moved. Confirm current conditions before travelling.':choice.type==='postpone'?'Activity postponed. Time left free.':choice.type==='replace'?'Alternative added; original activity kept as postponed.':'Alternative added to your plan.';
+ resetPlanB();go('trip',false,true,true);return true;
 }
 
 /* PR-010B: pilot reports. Explicit, editable, memory-only handoff; no owner inbox,
    telemetry, automatic uploads, live data or private travel-record export. */
-const APP_RELEASE='PR-011';
+const APP_RELEASE='PR-012';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -1498,7 +1666,7 @@ function downloadPilotReport(){
  catch{pilotMessage('Download unavailable. Copy the preview text instead.');}
 }
 
-const pages = { dna:pageDna, entry: pageEntry, journeys: pageJourneys, home: pageHome, trip: pageTrip, explore: pageExplore, help: pageHelp, review: pageReview, memory: pageMemory, feedback: pageFeedback, pilot: pagePilot, privacy: pagePrivacy, account:()=>typeof tcAccount==='undefined'?'<section class="panel"><h2>My account</h2><p>Account connection is unavailable.</p></section>':tcAccount.page() };
+const pages = { planb:pagePlanB, dna:pageDna, entry: pageEntry, journeys: pageJourneys, home: pageHome, trip: pageTrip, explore: pageExplore, help: pageHelp, review: pageReview, memory: pageMemory, feedback: pageFeedback, pilot: pagePilot, privacy: pagePrivacy, account:()=>typeof tcAccount==='undefined'?'<section class="panel"><h2>My account</h2><p>Account connection is unavailable.</p></section>':tcAccount.page() };
 /* PR-010B.1: same-document navigation. Only an opaque document marker and
    integer cursor are put in browser history. Route metadata is memory-only;
    no workspace, record, credential, draft or URL/query is stored there. */
@@ -1604,6 +1772,7 @@ function navApply(s){
   const active=activeRecordForm();if(active){forms[active]={edit:null,notice:''};recordErrorField[active]=null;if(active==='review')reviewStep=0;else feedbackStep=0;}
   if(current==='pilot'){clearPilotSession();}
   if(current==='dna')resetDnaDraft();
+  if(current==='planb')resetPlanB();
   tripDirty=false;
   if(entryPending){
    if(typeof tcAccount!=='undefined')tcAccount.resetEntry();
@@ -1704,9 +1873,10 @@ function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   if(['review','feedback'].includes(p)&&current!==p){recordTabs[p]='form';if(p==='review')reviewStep=0;else feedbackStep=0;}
   if(!entryPending&&p!=='home'&&p!=='privacy'&&!ui.welcomeDone)saveWelcome();
   if(current==='dna'&&p!=='dna')resetDnaDraft();
+  if(current==='planb'&&p!=='planb')resetPlanB();
   const priorRoute=renderedRoute;current=p;renderedRoute=routeKey(p);if(document.documentElement?.dataset)document.documentElement.dataset.entryMode=entryPending?'yes':'no'; renderMarkup(content,(storageReadFailed&&!entryPending&&!temporaryMode&&!demoMode?'<div class="callout" role="alert">Saved data could not be read. Saving is disabled to protect existing browser storage. Do not clear site data until you have backed it up.</div>':'')+(demoMode?'<div class="sample-banner" role="status"><div><b>Sample trip · practice mode</b><small>Changes are temporary and never affect your real trips.</small></div><button class="btn" data-action="exitSample">Exit sample</button></div>':temporaryMode?temporaryBanner():'')+(inAccountMode()?tcAccount.banner():'')+'<div id="tourRegion">'+tourCoach()+'</div>'+pages[p]()+'<p class="pilot-release">Travel Companion · Pilot release '+APP_RELEASE+'</p>');
   document.querySelectorAll('[data-page]').forEach(b=>{
-    const active=b.dataset.page===p||((p==='pilot'&&b.dataset.page==='feedback')||(p==='dna'&&b.dataset.page==='memory')); b.classList.toggle('active',active);
+    const active=b.dataset.page===p||(p==='planb'&&b.dataset.page==='trip')||((p==='pilot'&&b.dataset.page==='feedback')||(p==='dna'&&b.dataset.page==='memory')); b.classList.toggle('active',active);
     if(b.setAttribute)b.setAttribute('aria-current',active?'page':'false');
   });
   const localNote=document.getElementById('localNote');if(localNote)localNote.textContent=demoMode||temporaryMode?'Temporary session · not saved':inAccountMode()?'Account workspace · save explicitly':'Saved on this device';
@@ -1748,25 +1918,12 @@ function generateItinerary() {
   const count=dateRangeCount(start,end);if(count>14){alert('The first planner version supports automatic itinerary generation for trips of up to 14 days.');return;}
   if(!savePlannerProfile())return;
   if(!confirm('Generate a new suggested itinerary? Existing activities will be kept and the generated suggestions will be added.'))return;
-  const originalCount=state.activities.length;
-  if(hasDna()){
-   const suggestions=buildDnaPlan(dateRange().slice(0,count).map(dateKey),recommendPlaces(),effectiveDna());
-   if(suggestions.activities.length&&!commitRecordChange(()=>state.activities.push(...suggestions.activities)))return;
-   tripView='day';tripDirty=false;tripNotice=suggestions.activities.length?'Added '+suggestions.activities.length+' suggestions. '+(suggestions.shortfall?'Some slots were left open to respect your limits or existing plan. ':'')+'Review estimated timings, transport and venue conditions.':'No additional activities fit the available slots and declared limits. Your existing activities are unchanged.';
-   go('trip',false,false,true);return;
-  }
-  const recs=recommendPlaces();
-  const perDay=state.trip.pace==='relaxed'?2:state.trip.pace==='packed'?3:2;
-  const times=perDay===3?['09:30','13:30','17:00']:['10:00','15:00'];
-  const selected=recs.length?recs:[placeSeed[2],placeSeed[3]];
-  for(let day=0;day<count;day++){
-    const date=new Date(start+'T12:00:00');date.setDate(date.getDate()+day);const key=dateKey(date);
-    for(let slot=0;slot<perDay;slot++){
-      const p=selected[(day*perDay+slot)%selected.length];
-      state.activities.push({id:id('act'),title:p.name,guideKey:guideForIndex(p.key)?.key||undefined,category:p.interest||'sightseeing',dayDate:key,startTime:times[slot],durationMinutes:p.duration||90,timing:(slot===0?'Morning':slot===1?'Afternoon':'Evening')+' · Suggested',status:'Planned',recommendationReason:p.reason||'Suggested from your trip profile',generated:true});
-    }
-  }
-  if(!persist()){state.activities.splice(originalCount);return;}tripView='day';tripDirty=false;tripNotice='Your suggested itinerary is ready. Review each day and adjust activities before travelling.';go('trip',false,false,true);
+  const suggestions=buildDnaPlan(dateRange().slice(0,count).map(dateKey),recommendPlaces(),effectiveDna());
+  if(suggestions.activities.length&&!commitRecordChange(()=>state.activities.push(...suggestions.activities)))return;
+  tripView='day';tripDirty=false;
+  tripNotice=suggestions.activities.length?'Added '+suggestions.activities.length+' distinct suggestions. '+(suggestions.shortfall?'Some slots were left open to avoid repeats or respect estimated timings and limits. Use Plan B on a day to explore flexible short ideas. ':'')+'Review estimated timings, transport and venue conditions.':'No new distinct activity fits the available slots and estimated limits. Your existing activities are unchanged. Use Plan B to compare flexible short ideas, or keep time free.';
+  go('trip',false,false,true);
+
 }
 function addPlannedActivity(){const title=document.getElementById('newActivity').value.trim();if(!title){alert('Enter an activity name first.');return;}const dayDate=document.getElementById('newDayDate').value;const startTime=document.getElementById('newStartTime').value;const durationMinutes=Number(document.getElementById('newDuration').value);const category=document.getElementById('newCategory').value;if(!validClock(startTime)||!Number.isFinite(durationMinutes)||durationMinutes<15||durationMinutes>600||!interestOptions.some(x=>x[0]===category)){alert('Choose a valid time, duration of 15–600 minutes and category.');return;}if(dayDate&&!dateRange().some(d=>dateKey(d)===dayDate)){alert('Choose a valid trip day.');return;}if(title.length>200){alert('Activity name must be no more than 200 characters.');return;}state.activities.push({id:id('act'),title,dayDate,startTime,durationMinutes,category,timing:(startTime||'Time not set')+' · '+category,status:'Planned'});if(!persist()){state.activities.pop();return;}tripDirty=false;rememberDay(dayDate||(dateRange().length?'__unassigned__':''));tripView='day';tripNotice='Activity added. You can edit or mark it done from your day view.';go('trip',false,false,true);}
 function addActivityForDay(dayDate){
@@ -1829,7 +1986,7 @@ const NO_ARG_ACTIONS=Object.freeze({
  enterSample,enterTemporary,eraseAllLocalData,exitSample,exitTemporary,exportLocalData,exportPlainBackup,
  generateItinerary,goToday,moreExplore,nextFeedbackStep,nextReviewStep,openGuidePlanner,openHelpCenter,
  openManualForDay,openToday,openUiSettings,resetUiSettings,savePlannerProfile,setupTrip,startNewTrip,visitTourStep,
- saveDna,clearDna,eraseAllDna,entryBrand,entryBack,entryGuest,entryLogin,entryRecover:recoverGuest,entryWelcome,reportGuide,clearPilotDraft,copyPilotReport,sharePilotReport,downloadPilotReport,openJourneys,backJourneys,journeyMore,journeyMoreActivities,homeNewTrip,
+ openPlanB,openPlanBSlot,saveDna,clearDna,eraseAllDna,entryBrand,entryBack,entryGuest,entryLogin,entryRecover:recoverGuest,entryWelcome,reportGuide,clearPilotDraft,copyPilotReport,sharePilotReport,downloadPilotReport,openJourneys,backJourneys,journeyMore,journeyMoreActivities,homeNewTrip,
  helpAppearance:()=>{closeHelpCenter();openUiSettings();}
 });
 const INDEX_ACTIONS=Object.freeze({pilotFromFeedback,addRecommendation,deleteActivityByIndex,editActivityByIndex,jumpToDay,openDayIndex,removePlaceByIndex,rescheduleActivity,savePlace,setActivityDone});
@@ -1842,6 +1999,8 @@ function dispatchAction(name,arg='',arg2=''){
  if(Object.hasOwn(NO_ARG_ACTIONS,name)&&arg===''&&arg2===''){NO_ARG_ACTIONS[name]();return true;}
  if(Object.hasOwn(INDEX_ACTIONS,name)&&indexArg(arg)&&arg2===''){INDEX_ACTIONS[name](Number(arg));return true;}
  switch(name){
+  case 'openPlanBForActivity':if(indexArg(arg)&&!arg2){return openPlanB(Number(arg));}break;
+  case 'applyPlanB':if(indexArg(arg)&&/^[1-9][0-9]{0,12}$/.test(arg2)){return applyPlanB(Number(arg),arg2);}break;
   case 'dnaScope':if(['trip','profile'].includes(arg)&&!arg2){setDnaScope(arg);return true;}break;
   case 'openPilot':if(Object.hasOwn(PILOT_KINDS,arg)&&!arg2){openPilot(arg);return true;}break;
   case 'go':case 'helpGo':if(Object.hasOwn(pages,arg)&&!arg2){(name==='go'?go:helpGo)(arg);return true;}break;
@@ -1881,6 +2040,7 @@ if(document.addEventListener){
  document.addEventListener('change',e=>{
   const target=e.target;if(!target?.dataset||target.disabled||entryPending)return;
   if(current==='pilot')updatePilotField(target);clearCorrectedField(target);
+  if(current==='planb'&&target.dataset.change==='planBField')setPlanBField(target.dataset.arg,target.value);
   if(current==='dna'&&target.dataset.change==='dnaField')updateDnaField(target.dataset.arg,target.value);
   switch(target.dataset.change){
    case 'uiSetting':if(['mode','theme','text','density','motion'].includes(target.dataset.arg))changeUiSetting(target.dataset.arg,target.dataset.arg==='motion'?target.checked:target.value);break;
