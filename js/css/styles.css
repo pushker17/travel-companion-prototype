@@ -352,3 +352,18 @@ html[data-entry-mode="yes"] body{padding-bottom:16px}
 .app-back[hidden]{display:none!important}.app-back:disabled{opacity:.6}
 .app-back:focus-visible{outline:3px solid #b8e8d4;outline-offset:2px}
 @media(max-width:480px){.header-leading{gap:7px}.header-leading:has(.app-back:not([hidden])) .brand-mark{display:none}.header-leading:has(.app-back:not([hidden])) .brand small{display:none}.header-leading .brand{min-width:0}.header-leading .brand>span:last-child{overflow-wrap:anywhere}}
+
+/* PR-011 — scoped Travel DNA, using the existing theme and components. */
+.dna-entry{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px;margin:12px 0;border:1px solid currentColor;border-radius:12px;border-color:var(--line,#b8c8c8);}
+.dna-entry>div{flex:1 1 170px;min-width:0}
+.dna-entry small{display:block;margin-top:4px;overflow-wrap:anywhere}
+.dna-entry .btn{flex-shrink:0}
+.dna-panel .dna-fields{align-items:start}
+.dna-panel .dna-fields label{min-width:0;display:block}
+.dna-panel .dna-fields select{width:100%;max-width:100%}
+.dna-day{margin:12px 0;padding:10px 12px;border:1px solid var(--line,#b8c8c8);border-radius:12px;}
+.dna-day summary{cursor:pointer;font-weight:700}
+.dna-fit{display:inline-block;width:max-content;max-width:100%;white-space:normal}
+.dna-warn{border:1px solid currentColor}
+.dna-actions{flex-wrap:wrap}
+@media(max-width:480px){.dna-panel .dna-fields{grid-template-columns:minmax(0,1fr)}}
