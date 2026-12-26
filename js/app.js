@@ -1,4 +1,4 @@
-/* PR-008: Intelligent Destination Discovery, built on PR-007.
+/* PR-009: Stabilisation, activity tracking and data-entry lifecycle, built on PR-008.
    Keeps the existing HTML shell, navigation, storage key and PR-004 feature flows. */
 const content = document.getElementById('content');
 const STORAGE_KEY = 'travelCompanion.pr004.v1';
@@ -15,6 +15,7 @@ const seed = {
   feedback: [], tripArchive: []
 };
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
+let storageReadFailed=false;
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -32,6 +33,7 @@ function loadState() {
       tripArchive: Array.isArray(parsed.tripArchive) ? parsed.tripArchive : []
     };
   } catch (err) {
+    storageReadFailed=true;
     console.warn('Travel Companion: saved data could not be read; starting with demo data.', err);
     return clone(seed);
   }
@@ -39,7 +41,6 @@ function loadState() {
 let state = loadState();
 let current = 'home';
 let issue = '';
-let selectedRating = '';
 const placeSeed = [
   { name: 'Fort Aguada', category: 'Historic attraction', icon: '🏛️', interest: 'sightseeing', duration: 120, family: true, solo: true },
   { name: 'Candolim Beach', category: 'Beach and leisure', icon: '🏖️', interest: 'leisure', duration: 120, family: true, solo: true },
@@ -59,6 +60,7 @@ const interestOptions = [
   ['food','Food'],['shopping','Shopping'],['leisure','Beaches and leisure'],['relaxation','Relaxation']
 ];
 function persist() {
+  if(storageReadFailed){alert('Existing browser data could not be read. Changes are not saved to avoid overwriting it. Back up the existing site storage before recovery.');return false;}
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); return true; }
   catch (err) { console.error('Unable to save Travel Companion data.', err); alert('Your browser could not save this change. Check available site storage.'); return false; }
 }
@@ -202,7 +204,7 @@ function recommendPlaces() {
   }).filter(p=>p.score>0 && (!guideForIndex(p.key)||isGoaContext())).sort((a,b)=>b.score-a.score);
 }
 function feasibilityForDay(dayDate) {
-  const dayActivities = state.activities.filter(a => (a.dayDate || '') === dayDate);
+  const dayActivities = state.activities.filter(a => (a.dayDate || '') === dayDate && !['Skipped','Postponed'].includes(a.status));
   const timed = dayActivities.filter(a=>/^([01]\d|2[0-3]):[0-5]\d$/.test(a.startTime||''))
     .map(a=>({...a,startMins:Number(a.startTime.slice(0,2))*60+Number(a.startTime.slice(3,5)),duration:Number(a.durationMinutes)||60}))
     .sort((a,b)=>a.startMins-b.startMins);
@@ -217,11 +219,11 @@ function feasibilityForDay(dayDate) {
 }
 function pageHome() {
   const count=completedCount(), total=state.activities.length, percent=total?Math.round(count/total*100):0;
-  const next=state.activities.filter(a=>a.status!=='Completed').slice().sort((a,b)=>(a.dayDate||'9999').localeCompare(b.dayDate||'9999')||(a.startTime||'99:99').localeCompare(b.startTime||'99:99')).slice(0,3);
+  const next=state.activities.filter(a=>a.status==='Planned').slice().sort((a,b)=>(a.dayDate||'9999').localeCompare(b.dayDate||'9999')||(a.startTime||'99:99').localeCompare(b.startTime||'99:99')).slice(0,3);
   const memory=state.memories.find(m=>m.approved);
   return `<div class="home-heading"><h2>Where to next?</h2><p class="muted">Plan your journey, explore ideas and get help along the way.</p></div>
   <section class="panel trip-hero"><div><div class="eyebrow">YOUR ACTIVE TRIP</div><h2>${esc(state.trip.name||'Your next trip')}</h2><p class="muted">${esc(state.trip.destination||'Choose a destination')} · ${esc(state.trip.dates||'Set travel dates')} · ${esc(state.trip.type||'Family trip')}</p>
-  <span class="tag">${esc(state.trip.pace||'balanced')} pace · ${Number(state.trip.travellerCount)||1} traveller(s)</span><div class="hero-progress"><div class="row"><b>Trip progress</b><span id="progressLabel">${count} of ${total} activities</span></div><div class="progress" style="margin-top:9px"><span id="progressBar" style="width:${percent}%"></span></div></div><div class="hero-actions"><button class="btn primary" onclick="go('trip')">Open trip planner →</button><button class="btn" onclick="go('help')">Ask assistant</button></div></div><div class="trip-art" aria-hidden="true"><div class="orb"><span>🧭</span></div><small>Made for your journey</small></div></section>
+  <span class="tag">${esc(state.trip.pace||'balanced')} pace · ${Number(state.trip.travellerCount)||1} traveller(s)</span><div class="hero-progress"><div class="row"><b>Trip progress</b><span id="progressLabel">${count} of ${total} activities</span></div><div class="progress" style="margin-top:9px"><span id="progressBar" style="width:${percent}%"></span></div></div><p class="muted form-hint">${state.activities.filter(a=>a.status==="Skipped").length} skipped · ${state.activities.filter(a=>a.status==="Postponed").length} postponed</p><div class="hero-actions"><button class="btn primary" onclick="go('trip')">Open trip planner →</button><button class="btn" onclick="go('help')">Ask assistant</button></div></div><div class="trip-art" aria-hidden="true"><div class="orb"><span>🧭</span></div><small>Made for your journey</small></div></section>
   <div class="quick-grid"><button class="quick-card" onclick="go('trip')"><span class="quick-icon">▣</span><strong>Plan your days</strong><small>Build and edit your itinerary</small></button><button class="quick-card" onclick="go('explore')"><span class="quick-icon peach">⌖</span><strong>Discover places</strong><small>Ideas matched to your interests</small></button><button class="quick-card" onclick="go('help')"><span class="quick-icon lilac">✦</span><strong>Get trip help</strong><small>Review plans and alternatives</small></button></div>
   <div class="home-bottom"><section class="card"><div class="row"><h3>Coming up in your plan</h3><button class="btn" onclick="go('trip')">View itinerary</button></div>${next.length?next.map(a=>`<div class="next-item"><div class="time-chip">${esc(a.startTime||'TBD')}</div><div><b>${esc(a.title)}</b><div class="muted" style="font-size:12px">${esc(a.dayDate?displayDate(a.dayDate):a.timing||'Not scheduled')} · ${Number(a.durationMinutes)||60} min</div></div></div>`).join(''):'<p class="muted">No pending activities. Add something to your itinerary.</p>'}</section><section class="card memory-preview"><div class="row"><span class="quick-icon">♡</span><span class="tag">${state.memories.filter(m=>m.approved).length} approved</span></div><h3 style="margin-top:14px">Travel memory</h3><p class="muted">${esc(memory?memory.text:'Keep the lessons from your past trips and approve those you want to use in future.')}</p><button class="btn" onclick="go('memory')">View travel memories</button><button class="btn" onclick="go('review')">Reflect on trip</button></section></div>
   <p class="footer">Data stays in this browser. Destination guides are curated; recommendations and assistant responses are not live travel information.</p>`;
@@ -239,8 +241,26 @@ function pageTrip() {
   return `<section class="panel"><div class="eyebrow">INTELLIGENT TRIP PLANNER</div><h2>Plan your journey</h2><p class="muted">Set your trip preferences, generate a suggested schedule, then adjust it to suit you.</p><div class="card"><div class="row"><h3>1. Trip profile</h3><button class="btn" type="button" onclick="startNewTrip()">+ New trip</button></div><label><b>Trip name</b><input class="field" id="tripName" value="${esc(state.trip.name)}"></label><label><b>Destination</b><input class="field" id="tripDestination" value="${esc(state.trip.destination||'')}" placeholder="e.g. Goa"></label><div class="grid"><label><b>Start date</b><input class="field" id="tripStartDate" type="date" value="${esc(state.trip.startDate||'')}"></label><label><b>End date</b><input class="field" id="tripEndDate" type="date" value="${esc(state.trip.endDate||'')}"></label></div><div class="grid"><label><b>Traveller type</b><select class="field" id="tripType"><option value="family" ${(state.trip.travellerType||'family')==='family'?'selected':''}>Family</option><option value="solo" ${state.trip.travellerType==='solo'?'selected':''}>Solo</option></select></label><label><b>Number of travellers</b><input class="field" id="travellerCount" type="number" min="1" max="20" value="${Number(state.trip.travellerCount)||1}"></label></div><div class="grid"><label><b>Travel pace</b><select class="field" id="tripPace"><option value="relaxed" ${state.trip.pace==='relaxed'?'selected':''}>Relaxed</option><option value="balanced" ${(state.trip.pace||'balanced')==='balanced'?'selected':''}>Balanced</option><option value="packed" ${state.trip.pace==='packed'?'selected':''}>Packed</option></select></label><label><b>Budget preference</b><select class="field" id="tripBudget"><option value="budget" ${state.trip.budgetRange==='budget'?'selected':''}>Budget-conscious</option><option value="moderate" ${(state.trip.budgetRange||'moderate')==='moderate'?'selected':''}>Moderate</option><option value="premium" ${state.trip.budgetRange==='premium'?'selected':''}>Premium</option></select></label></div><label><b>What do you enjoy?</b><div style="margin:5px 0 12px">${interestChecks}</div></label><button class="btn" onclick="savePlannerProfile()">Save trip preferences</button></div><div class="card" style="margin-top:12px"><div class="row"><h3>2. Build your itinerary</h3><span class="tag">Suggested plan</span></div><p class="muted" style="font-size:13px">Generate a draft from your interests and travel pace. You remain in control of every activity.</p><button class="btn primary" onclick="generateItinerary()">Generate day-wise itinerary</button> <button class="btn" onclick="go('explore')">Browse recommendations</button></div><div style="margin-top:16px"><div class="row"><h3>3. Your itinerary</h3><span class="tag">${state.activities.length} activities</span></div>${dates.length?daySections:`<div class="callout" style="margin-top:10px">Add valid start and end dates, then save your trip preferences to organise activities by day. Your existing activities are preserved below.</div>${daySections}`}<div class="card" style="margin-top:12px"><b>Add an activity manually</b><label><span class="muted" style="font-size:12px">Activity name</span><input class="field" id="newActivity" placeholder="e.g. Visit a local market"></label><div class="grid"><label><span class="muted" style="font-size:12px">Start time</span><input class="field" id="newStartTime" type="time" value="10:00"></label><label><span class="muted" style="font-size:12px">Duration (minutes)</span><input class="field" id="newDuration" type="number" min="15" max="600" value="90"></label></div><label><span class="muted" style="font-size:12px">Day</span><select class="field" id="newDayDate">${dates.map((d,i)=>`<option value="${dateKey(d)}">Day ${i+1} · ${displayDate(dateKey(d))}</option>`).join('')||'<option value="">Unscheduled</option>'}</select></label><label><span class="muted" style="font-size:12px">Category</span><select class="field" id="newCategory">${interestOptions.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></label><button class="btn primary" onclick="addPlannedActivity()">Add activity</button></div></div><div class="row" style="margin-top:14px"><button class="btn" onclick="go('explore')">Explore recommendations</button><button class="btn primary" onclick="go('review')">Review trip →</button></div><p class="footer">Feasibility checks use planned activity durations and a configurable planning buffer, not live route or traffic data.</p></section>`;
 }
 function activityMarkup(a) {
-  const guide=activityGuide(a);
-  return `<div class="activity" style="flex-wrap:wrap"><span style="flex:1;min-width:130px"><b>${esc(a.title)}</b><br><small class="muted">${esc(a.startTime||'Time not set')} · ${Number(a.durationMinutes)||60} min · ${esc(a.category||'activity')}</small></span><span class="tag">${esc(a.status)}</span>${guide?`<button class="btn" onclick="openGuide('${guide.key}')">View guide</button>`:''}<button class="btn" type="button" onclick="toggleActivity('${esc(a.id)}',${a.status!=='Completed'})">${a.status==='Completed'?'Reopen':'Done'}</button><button class="btn" type="button" onclick="editActivity('${esc(a.id)}')">Edit</button><button class="btn" type="button" onclick="deleteActivity('${esc(a.id)}')">Delete</button></div>`;
+  const guide=activityGuide(a),i=state.activities.indexOf(a),outcome=['Skipped','Postponed'].includes(a.status);
+  return `<div class="activity"><span style="flex:1;min-width:130px"><b>${esc(a.title)}</b><br><small class="muted">${esc(a.startTime||'Time not set')} · ${Number(a.durationMinutes)||60} min · ${esc(a.category||'activity')}</small>${outcome&&a.statusReason?`<br><small class="muted">${esc(a.statusReason)}</small>`:''}</span><span class="tag">${esc(a.status)}</span>${guide?`<button class="btn" onclick="openGuide('${guide.key}')">View guide</button>`:''}<button class="btn" type="button" onclick="setActivityDone(${i})">${a.status==='Planned'?'Done':'Reopen'}</button>${a.status==='Planned'?`<button class="btn" type="button" onclick="changeActivityOutcome(${i},'Skipped')">Skip</button><button class="btn" type="button" onclick="changeActivityOutcome(${i},'Postponed')">Postpone</button>`:''}${a.status==='Postponed'?`<button class="btn" type="button" onclick="rescheduleActivity(${i})">Reschedule</button>`:''}<button class="btn" type="button" onclick="editActivity('${esc(a.id)}')">Edit</button><button class="btn" type="button" onclick="deleteActivity('${esc(a.id)}')">Delete</button></div>`;
+}
+function setActivityDone(index){const a=state.activities[index];if(a)toggleActivity(a.id,a.status==='Planned');}
+function changeActivityOutcome(index,status){
+ const a=state.activities[index];if(!a||a.status!=='Planned'||!['Skipped','Postponed'].includes(status))return;
+ const reason=prompt(status==='Skipped'?'Why are you skipping this activity?':'Why are you postponing this activity?');
+ if(reason===null)return;
+ if(!reason.trim()||reason.trim().length>500){alert('Enter a reason between 1 and 500 characters.');return;}
+ if(commitRecordChange(()=>{a.status=status;a.statusReason=reason.trim();a.completionConfirmed=false;a.statusChangedAt=new Date().toISOString();}))go('trip');
+}
+function rescheduleActivity(index){
+ const a=state.activities[index];if(!a||a.status!=='Postponed')return;
+ const days=dateRange().map(dateKey);
+ if(!days.length){alert('Set and save your trip dates first.');return;}
+ const day=prompt('New date (YYYY-MM-DD):',days.includes(a.dayDate)?a.dayDate:days[0]);
+ if(day===null)return;if(!days.includes(day)){alert('Choose a date within your trip.');return;}
+ const time=prompt('New start time (HH:MM):',a.startTime||'10:00');
+ if(time===null)return;if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){alert('Enter a valid 24-hour time.');return;}
+ if(commitRecordChange(()=>{a.dayDate=day;a.startTime=time;a.status='Planned';a.statusReason='';a.statusChangedAt=new Date().toISOString();a.completionConfirmed=false;}))go('trip');
 }
 let selectedGuideKey='';
 let nearbyMode='new';
@@ -322,7 +342,7 @@ function assistantResponse(question) {
   const q=String(question||'').toLowerCase();
   const trip=state.trip;
   const activities=state.activities||[];
-  const pending=activities.filter(a=>a.status!=='Completed');
+  const pending=activities.filter(a=>a.status==='Planned');
   const approved=(state.memories||[]).filter(m=>m.approved);
   if(/itinerary|schedule|plan|day/.test(q) && !/alternative|rain|weather|cancel|closed|change|delay|late|memory|memories|remember|learn/.test(q)) {
     const days=dateRange();
@@ -358,15 +378,141 @@ function pageHelp() {
 function issueMarkup() {
   return `<div class="card"><b>Suggested steps for: ${esc(issue)}</b><div class="step">1. Confirm the latest status with the service provider or an official source.</div><div class="step">2. Keep your booking reference, contact details and trip information ready.</div><div class="step">3. Compare safe alternatives before changing your plan.</div><div class="step">4. Record what happened and whether the issue was resolved.</div><label><b>Notes (optional)</b><textarea class="field" id="issueNotes" placeholder="Add a short note about this issue..."></textarea></label><button class="btn primary" onclick="recordIssue('Resolved')">Resolved</button> <button class="btn" onclick="recordIssue('Partially resolved')">Partially resolved</button> <button class="btn" onclick="recordIssue('Unresolved')">Unresolved</button><p class="muted" style="font-size:12px;margin-top:10px">Sample guidance only. This prototype does not contact providers or verify live information.</p></div>`;
 }
-function pageReview() {
-  const latest = state.retrospectives[state.retrospectives.length-1] || {};
-  return `<section class="panel"><div class="eyebrow">AFTER THE JOURNEY</div><h2>How did your trip go?</h2><p class="muted">Save a retrospective and propose a lesson. A lesson is not reused unless you approve it.</p><div class="card"><b>Overall experience</b><div class="row" style="justify-content:flex-start;margin-top:12px;gap:8px">${['😕','🙂','😍'].map(x=>`<button class="btn" onclick="selectRating('${x}')">${x}</button>`).join('')}</div><p class="muted" id="rating" style="font-size:13px">${latest.rating?'Selected: '+esc(latest.rating):'Choose a rating.'}</p></div><div class="card" style="margin-top:12px"><label><b>What went well?</b><textarea class="field" id="wentWell" placeholder="e.g. The beach visit was a highlight...">${esc(latest.wentWell||'')}</textarea></label><label><b>What could be improved?</b><textarea class="field" id="improve" placeholder="e.g. We needed more time between activities...">${esc(latest.improve||'')}</textarea></label><label><b>Propose a lesson for next time</b><textarea class="field" id="lesson" placeholder="A useful lesson for next time...">${esc(latest.lesson||'')}</textarea></label><button class="btn primary" onclick="saveRetrospective()">Save trip retrospective</button> <button class="btn" onclick="go('memory')">Review travel memories →</button></div><div class="card" style="margin-top:12px"><b>Past retrospectives (${state.retrospectives.length})</b>${state.retrospectives.slice().reverse().map(r=>`<div class="step"><b>${esc(r.rating||'No rating')}</b><div class="muted" style="font-size:12px">${esc(r.createdAt)}</div><div>${esc(r.wentWell||'')}</div></div>`).join('') || '<p class="muted">Your saved reflections will appear here.</p>'}</div></section>`;
+/* PR-009: data-entry lifecycle. Saved records and unsaved form values are separate. */
+const feedbackOptions={
+ traveller:['Family traveller','Solo traveller','Senior traveller','Business traveller','Student / group traveller','Other'],
+ feature:['Trip planning and itinerary','Map and place discovery','Travel problem-solving assistant','Activity tracking','Trip retrospective and travel memory','Meeting other travellers / community'],
+ category:['User experience','Trip planning','Recommendations','Smart assistant','Activity tracking','Retrospective and travel memory','Other'],
+ use:['Definitely','Maybe','Probably not']
+};
+const recordFields={feedback:{rating:'fbRating',category:'fbCategory',traveller:'fbTraveller',feature:'fbFeature',missing:'fbMissing',use:'fbUse',other:'fbOther'},review:{tripId:'retroTrip',rating:'retroRating',wentWell:'wentWell',improve:'improve',lesson:'lesson'}};
+const forms={feedback:{edit:null,notice:''},review:{edit:null,notice:''}};
+const listFor=kind=>kind==='feedback'?'feedback':'retrospectives';
+const blankRecord=kind=>Object.fromEntries(Object.keys(recordFields[kind]).map(k=>[k,'']));
+function legacyRating(value){return ({'😕':'2','🙂':'3','😍':'5'})[value]||(/^[1-5]$/.test(String(value))?String(value):'');}
+function ratingText(value){const r=String(value??'');return /^[1-5]$/.test(r)?r+'/5':r||'Not recorded';}
+function tripChoices(){
+ const all=[state.trip,...state.tripArchive.map(a=>a.trip)].filter(t=>t&&t.id);
+ return all.filter((t,i)=>all.findIndex(x=>x.id===t.id)===i);
+}
+function tripLabel(tripId){const t=tripChoices().find(t=>t.id===tripId);return t?t.name||'Unnamed trip':'Older trip (not in archive)';}
+function recordValue(kind){
+ const edit=forms[kind].edit;
+ const record=edit===null?null:state[listFor(kind)][edit];
+ const values=blankRecord(kind);
+ if(record)for(const k of Object.keys(values))values[k]=String(record[k]??'');
+ if(kind==='review')values.rating=legacyRating(values.rating);
+ return values;
+}
+function formValues(kind){
+ const values=blankRecord(kind);
+ for(const [key,element] of Object.entries(recordFields[kind]))values[key]=String(document.getElementById(element)?.value??'');
+ return values;
+}
+function formDirty(kind){return JSON.stringify(formValues(kind))!==JSON.stringify(recordValue(kind));}
+function activeRecordForm(){return ['feedback','review'].includes(current)?current:null;}
+function canDiscard(kind){return !formDirty(kind)||confirm('Discard unsaved changes? Saved records and travel memories will not be affected.');}
+function resetRecordForm(kind){if(!canDiscard(kind))return;forms[kind]={edit:null,notice:''};renderRecordPage(kind);}
+function editRecord(kind,index){if(!state[listFor(kind)][index]||!canDiscard(kind))return;forms[kind]={edit:index,notice:''};renderRecordPage(kind);}
+function renderRecordPage(kind){go(kind,false,true);}
+function showRecordMessage(kind,message,error=false){
+ const el=document.getElementById(kind+'Message');
+ if(el){el.textContent=message;el.hidden=!message;el.classList.toggle('record-error',error);el.setAttribute('role',error?'alert':'status');if(error&&el.focus)el.focus();}
+}
+function clearFieldErrors(kind){for(const elId of Object.values(recordFields[kind])){const el=document.getElementById(elId);el?.removeAttribute?.('aria-invalid');}}
+function fieldError(kind,key,message){const el=document.getElementById(recordFields[kind][key]);el?.setAttribute?.('aria-invalid','true');showRecordMessage(kind,message,true);el?.focus?.();return false;}
+function optionMarkup(options,value){return '<option value="">Choose one</option>'+options.map(o=>{const item=Array.isArray(o)?o:[o,o];return '<option value="'+esc(item[0])+'" '+(String(item[0])===value?'selected':'')+'>'+esc(item[1])+'</option>';}).join('');}
+function feedbackSelect(k,label,v){return '<label for="'+recordFields.feedback[k]+'">'+esc(label)+' *</label><select class="field" id="'+recordFields.feedback[k]+'" required>'+optionMarkup(feedbackOptions[k],v[k])+'</select>';}
+function ratingMarkup(kind,v){
+ const name=recordFields[kind].rating;
+ return '<label for="'+name+'">Overall experience *</label><select class="field" id="'+name+'" required>'+optionMarkup([['1','1 — Very poor'],['2','2 — Poor'],['3','3 — Okay'],['4','4 — Good'],['5','5 — Excellent']],v.rating)+'</select>';
+}
+function textareaMarkup(kind,key,label,value,limit,placeholder,required=false){
+ const name=recordFields[kind][key];
+ return '<label for="'+name+'">'+esc(label)+(required?' *':'')+'</label><textarea class="field" id="'+name+'" maxlength="'+limit+'" '+(required?'required':'')+' placeholder="'+esc(placeholder)+'">'+esc(value)+'</textarea>';
+}
+function recordActions(kind){
+ const edit=forms[kind].edit!==null;
+ return '<div class="record-actions"><button class="btn primary" type="submit">'+(edit?'Save changes':kind==='review'?'Save trip retrospective':'Save feedback on this device')+'</button><button class="btn" type="button" onclick="resetRecordForm(\''+kind+'\')">'+(edit?'Cancel edit':'Clear form')+'</button></div>';
+}
+function recordHistory(kind){
+ const rows=state[listFor(kind)];
+ return '<div class="card record-history"><div class="row"><h3>'+ (kind==='review'?'Past retrospectives':'Saved feedback')+' ('+rows.length+')</h3></div>'+ (rows.length?rows.map((r,i)=>({r,i})).reverse().map(({r,i})=>{
+  const title=kind==='review'?(r.tripName||tripLabel(r.tripId)):(r.category||r.feature||'Earlier feedback');
+  const label=kind==='review'?'What went well':'Feedback';
+  const detail=kind==='review'?r.wentWell:r.missing;
+  return '<article class="record-item"><div class="row"><div><h3>'+esc(title)+'</h3><small class="muted">'+esc(r.updatedAt||r.createdAt||'Date not recorded')+'</small></div><span class="tag">'+esc(ratingText(r.rating))+'</span></div><dl><dt>'+label+'</dt><dd>'+esc(detail||'Not entered')+'</dd>'+ (kind==='review'?'<dt>Could improve</dt><dd>'+esc(r.improve||'Not entered')+'</dd><dt>Lesson</dt><dd>'+esc(r.lesson||'Not entered')+'</dd>':'<dt>Traveller / feature</dt><dd>'+esc([r.traveller,r.feature].filter(Boolean).join(' · ')||'Not recorded')+'</dd><dt>Would use again</dt><dd>'+esc(r.use||'Not recorded')+'</dd>'+(r.other?'<dt>Other comments</dt><dd>'+esc(r.other)+'</dd>':''))+'</dl><div class="record-actions"><button type="button" class="btn" onclick="editRecord(\''+kind+'\','+i+')">Edit</button><button type="button" class="btn danger" onclick="deleteRecord(\''+kind+'\','+i+')">Delete</button></div></article>';
+ }).join(''):'<p class="muted">Saved records will appear here after submission.</p>')+'</div>';
+}
+function reviewIssues(tripId){
+ if(!tripId)return '<p class="muted">Select a trip to see its recorded issues and outcomes.</p>';
+ const matches=state.issues.filter(x=>x.tripId===tripId);
+ return matches.length?matches.map(x=>'<div class="step"><b>'+esc(x.category||'Issue')+'</b> <span class="tag">'+esc(x.status||'Not recorded')+'</span><p>'+esc(x.notes||'No notes')+'</p></div>').join(''):'<p class="muted">No issue outcomes recorded for this trip.</p>';
+}
+function reviewTripChanged(){const x=document.getElementById('retroTrip')?.value;const target=document.getElementById('reviewIssues');if(target)target.innerHTML=reviewIssues(x);}
+function pageReview(){
+ const v=recordValue('review'),editing=forms.review.edit!==null;
+ const trips=tripChoices().map(t=>[t.id,(t.name||'Unnamed trip')+(t.id===state.trip.id?' · Current trip':' · Archived trip')]);
+ if(v.tripId&&!trips.some(t=>t[0]===v.tripId))trips.push([v.tripId,'Older trip (not in archive)']);
+ return '<section class="panel record-panel"><div class="eyebrow">AFTER THE JOURNEY</div><h2>How did your trip go?</h2><p class="muted">Reflect on a selected trip. New reflections start empty; proposed lessons require your approval.</p><div class="card record-form"><div class="row"><h3>'+(editing?'Edit retrospective':'New retrospective')+'</h3><button class="btn" type="button" onclick="resetRecordForm(\'review\')">+ New</button></div><div id="reviewMessage" class="record-message" role="status" tabindex="-1" '+(forms.review.notice?'':'hidden')+'>'+esc(forms.review.notice)+'</div><form id="reviewForm" novalidate onsubmit="saveRetrospective(event)"><label for="retroTrip">Trip *</label><select id="retroTrip" class="field" required onchange="reviewTripChanged()">'+optionMarkup(trips,v.tripId)+'</select>'+ratingMarkup('review',v)+textareaMarkup('review','wentWell','What went well?',v.wentWell,2000,'e.g. The beach visit was a highlight...')+textareaMarkup('review','improve','What could be improved?',v.improve,2000,'e.g. More time between activities...')+textareaMarkup('review','lesson','Propose a lesson for next time',v.lesson,2000,'A useful lesson for next time...')+'<p class="muted form-hint">Enter at least one reflection or lesson. Maximum 2,000 characters per field.</p>'+recordActions('review')+'</form></div><div class="card record-history"><h3>Recorded issue outcomes</h3><div id="reviewIssues">'+reviewIssues(v.tripId)+'</div></div>'+recordHistory('review')+'<p class="footer">Editing or deleting a reflection does not change approved memories. Manage them separately in Travel Memory.</p><button class="btn" onclick="go(\'memory\')">Review travel memories →</button></section>';
+}
+function pageFeedback(){
+ const v=recordValue('feedback'),editing=forms.feedback.edit!==null;
+ return '<section class="panel record-panel"><div class="eyebrow">HELP SHAPE THE PRODUCT</div><h2>Tell us what you think</h2><p class="muted">Try the prototype, then share honest feedback. Your entries stay on this device.</p><div class="card record-form"><div class="row"><h3>'+(editing?'Edit feedback':'New feedback')+'</h3><button class="btn" type="button" onclick="resetRecordForm(\'feedback\')">+ New</button></div><div id="feedbackMessage" class="record-message" role="status" tabindex="-1" '+(forms.feedback.notice?'':'hidden')+'>'+esc(forms.feedback.notice)+'</div><form id="feedbackForm" novalidate onsubmit="submitFeedback(event)">'+ratingMarkup('feedback',v)+feedbackSelect('category','Feedback category',v)+feedbackSelect('traveller','Which best describes you?',v)+feedbackSelect('feature','Which feature would you use most?',v)+textareaMarkup('feedback','missing','What is confusing or missing?',v.missing,1000,'Tell us what you would change...',true)+'<p class="muted form-hint">10–1,000 characters.</p>'+feedbackSelect('use','Would you use this on your next trip?',v)+textareaMarkup('feedback','other','Any other comments? (optional)',v.other,1000,'Optional')+recordActions('feedback')+'</form></div>'+recordHistory('feedback')+'<div class="card record-history"><h3>Keep a backup</h3><p class="muted">Download a local JSON copy of trips, feedback, memories and other saved records. It may contain private details; store it safely. This is a backup for your records, not an import feature.</p><button type="button" class="btn" onclick="exportLocalData()">Export local data</button></div><p class="footer">Do not enter sensitive personal information. Feedback is not transmitted to the product owner.</p></section>';
+}
+function commitRecordChange(mutate){
+ const before=clone(state);
+ mutate();
+ if(persist())return true;
+ state=before;return false;
+}
+function deleteRecord(kind,index){
+ if(!state[listFor(kind)][index]||!canDiscard(kind))return;
+ if(!confirm('Delete this saved record? Travel memories will not be deleted.'))return;
+ if(!commitRecordChange(()=>state[listFor(kind)].splice(index,1))){showRecordMessage(kind,'Could not delete the record. Your saved data and form are unchanged.',true);return;}
+ forms[kind]={edit:null,notice:'Record deleted.'};renderRecordPage(kind);
+}
+function normalizeRecord(v){return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,String(x??'').trim()]));}
+function saveRecord(kind,event){
+ event?.preventDefault();clearFieldErrors(kind);
+ const v=normalizeRecord(formValues(kind)),edit=forms[kind].edit,rows=state[listFor(kind)];
+ const old=edit===null?null:rows[edit];
+ if(edit!==null&&!old){showRecordMessage(kind,'This record is no longer available. Start a new form.',true);return false;}
+ if(kind==='review'&&(!v.tripId||(!tripChoices().some(t=>t.id===v.tripId)&&old?.tripId!==v.tripId)))return fieldError(kind,'tripId','Select a trip.');
+ if(!/^[1-5]$/.test(v.rating))return fieldError(kind,'rating','Choose a rating from 1 to 5.');
+ if(kind==='feedback'){
+  for(const k of ['category','traveller','feature','use'])if(!feedbackOptions[k].includes(v[k]))return fieldError(kind,k,'Select a valid '+({category:'feedback category',traveller:'traveller type',feature:'feature',use:'future-use answer'})[k]+'.');
+  if(v.missing.length<10||v.missing.length>1000)return fieldError(kind,'missing','Enter feedback between 10 and 1,000 characters.');
+  if(v.other.length>1000)return fieldError(kind,'other','Other comments must be at most 1,000 characters.');
+  if(rows.some((r,i)=>i!==edit&&Object.keys(v).every(k=>String(r[k]??'').trim()===v[k]))){showRecordMessage(kind,'Identical feedback is already saved. Edit it in Saved feedback or enter different feedback.',true);return false;}
+ }else{
+  if(!v.wentWell&&!v.improve&&!v.lesson)return fieldError(kind,'wentWell','Enter at least one reflection or lesson.');
+  for(const k of ['wentWell','improve','lesson'])if(v[k].length>2000)return fieldError(kind,k,'Each reflection or lesson must be no longer than 2,000 characters.');
+  if((!old||old.tripId!==v.tripId)&&rows.some(r=>r.tripId===v.tripId)){showRecordMessage(kind,'This trip already has a retrospective. Edit the existing record below instead.',true);return false;}
+ }
+ const now=new Date().toISOString(),rec={...old,...v,id:old?.id||id(kind==='review'?'retro':'feedback'),createdAt:old?.createdAt||now,...(old?{updatedAt:now}:{})};
+ let newLesson=false;
+ if(kind==='review'){
+  rec.tripName=tripChoices().find(t=>t.id===v.tripId)?.name||old?.tripName||tripLabel(v.tripId);
+  newLesson=!!v.lesson&&v.lesson!==String(old?.lesson??'').trim()&&!state.memories.some(m=>m.retrospectiveId===rec.id&&m.text===v.lesson);
+ }
+ if(!commitRecordChange(()=>{if(old)rows[edit]=rec;else rows.push(rec);if(newLesson)state.memories.push({id:id('mem'),text:v.lesson,source:rec.tripName+' retrospective · '+now,retrospectiveId:rec.id,approved:false,demo:false});})){
+  showRecordMessage(kind,'Could not save. Your inputs are retained; check browser storage and try again.',true);return false;
+ }
+ forms[kind]={edit:null,notice:kind==='feedback'?'Feedback saved on this device.':newLesson?'Retrospective saved. Your proposed lesson is awaiting approval.':'Retrospective saved.'};
+ renderRecordPage(kind);return true;
+}
+function saveRetrospective(event){return saveRecord('review',event);}
+function submitFeedback(event){return saveRecord('feedback',event);}
+function exportLocalData(){
+ if(!confirm('Download a local backup? It includes private travel records, feedback and memories.'))return;
+ if(storageReadFailed){alert('The saved data could not be read. Use your browser developer tools to copy the existing storage value before recovering it.');return;}
+ const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='travel-companion-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function pageMemory() {
   return `<section class="panel"><div class="eyebrow">USER-CONTROLLED TRAVEL LEARNINGS</div><h2>Your travel memory ♡</h2><p class="muted">Only lessons you approve can be used for future suggestions. You can edit or delete them.</p><div class="card">${state.memories.map(m=>`<div class="step"><span class="tag">${m.approved?'Approved':'Awaiting approval'}${m.demo?' · Example':''}</span><h3 style="margin-top:10px">${esc(m.text)}</h3><p class="muted" style="font-size:12px">Source: ${esc(m.source)}</p><div class="row" style="flex-wrap:wrap"><button class="btn ${m.approved?'':'primary'}" onclick="toggleMemory('${esc(m.id)}')">${m.approved?'Revoke approval':'Approve lesson'}</button><button class="btn" onclick="editMemory('${esc(m.id)}')">Edit</button><button class="btn" onclick="deleteMemory('${esc(m.id)}')">Delete</button></div></div>`).join('') || '<p class="muted">No travel memories saved yet. Add one from your retrospective.</p>'}</div><div class="callout" style="margin-top:12px;font-size:13px">Memory is stored locally in this browser only. It is not shared across devices or accounts.</div></section>`;
-}
-function pageFeedback() {
-  return `<section class="panel"><div class="eyebrow">HELP SHAPE THE PRODUCT</div><h2>Tell us what you think</h2><p class="muted">Please try the prototype first, then share honest feedback.</p><form id="feedbackForm" onsubmit="submitFeedback(event)"><label><b>Which best describes you?</b><select class="field" id="fbTraveller" required><option value="">Choose one</option><option>Family traveller</option><option>Solo traveller</option><option>Senior traveller</option><option>Business traveller</option><option>Student / group traveller</option><option>Other</option></select></label><label><b>Which feature would you use most?</b><select class="field" id="fbFeature" required><option value="">Choose one</option><option>Trip planning and itinerary</option><option>Map and place discovery</option><option>Travel problem-solving assistant</option><option>Activity tracking</option><option>Trip retrospective and travel memory</option><option>Meeting other travellers / community</option></select></label><label><b>What is confusing or missing?</b><textarea class="field" id="fbMissing" required placeholder="Tell us what you would change..."></textarea></label><label><b>Would you use this on your next trip?</b><select class="field" id="fbUse" required><option value="">Choose one</option><option>Definitely</option><option>Maybe</option><option>Probably not</option></select></label><label><b>Any other comments?</b><textarea class="field" id="fbOther" placeholder="Optional"></textarea></label><button class="btn primary" type="submit">Save feedback on this device</button></form><div id="feedbackThanks" class="feedback">Thank you! Your feedback is saved only in this browser and is not sent to the product owner.</div><p class="footer">Do not enter sensitive personal information. This demo does not transmit responses to a server.</p></section>`;
 }
 let assistantMessages = [];
 function quickAssistant(promptText) {
@@ -378,7 +524,8 @@ function sendAssistantMessage(event) {
   event.preventDefault();
   const input=document.getElementById('assistantInput');
   const question=(input?.value||'').trim();
-  if(!question)return;
+  if(!question){alert('Enter a question first.');return;}
+  if(question.length>1000){alert('Keep your question within 1,000 characters.');return;}
   assistantMessages.push({role:'user',text:question});
   assistantMessages.push({role:'assistant',text:assistantResponse(question)});
   go('help');
@@ -393,10 +540,12 @@ function toggleMore(force) {
   menu.hidden=!show;
   if(button.setAttribute)button.setAttribute('aria-expanded',String(show));
 }
-function go(p,preserveGuide=false) {
+function go(p,preserveGuide=false,forceRecordRender=false) {
   if(!pages[p])return;
+  const active=activeRecordForm();
+  if(active&&!forceRecordRender){if(!canDiscard(active))return;forms[active]={edit:null,notice:''};}
   if(p==='explore'&&current!=='explore'&&!preserveGuide)selectedGuideKey='';
-  current=p; content.innerHTML=pages[p]();
+  current=p; content.innerHTML=(storageReadFailed?'<div class="callout" role="alert">Saved data could not be read. Saving is disabled to protect existing browser storage. Do not clear site data until you have backed it up.</div>':'')+pages[p]();
   document.querySelectorAll('[data-page]').forEach(b=>{
     const active=b.dataset.page===p; b.classList.toggle('active',active);
     if(b.setAttribute)b.setAttribute('aria-current',active?'page':'false');
@@ -411,13 +560,15 @@ function savePlannerProfile() {
   const destination=document.getElementById('tripDestination').value.trim();
   const startDate=document.getElementById('tripStartDate').value;
   const endDate=document.getElementById('tripEndDate').value;
-  const travellerCount=Math.max(1,Math.min(20,Number(document.getElementById('travellerCount').value)||1));
-  if(startDate && endDate && endDate<startDate){alert('End date must be on or after the start date.');return;}
-  if(startDate && endDate && dateRangeCount(startDate,endDate)>31){alert('For this prototype, a trip can be up to 31 days.');return;}
+  const travellerCount=Number(document.getElementById('travellerCount').value);
+  if(!Number.isInteger(travellerCount)||travellerCount<1||travellerCount>20){alert('Enter a whole number of travellers from 1 to 20.');return false;}
+  if(name.length>120||destination.length>120){alert('Trip name and destination must be at most 120 characters.');return false;}
+  if(startDate && endDate && endDate<startDate){alert('End date must be on or after the start date.');return false;}
+  if(startDate && endDate && dateRangeCount(startDate,endDate)>31){alert('For this prototype, a trip can be up to 31 days.');return false;}
   const interests=Array.from(document.querySelectorAll('input[name="tripInterest"]:checked')).map(x=>x.value);
-  state.trip={...state.trip,name:name||'My trip',destination:destination||'Destination to be confirmed',startDate,endDate,dates:startDate&&endDate?displayDate(startDate)+' – '+displayDate(endDate):state.trip.dates,type:document.getElementById('tripType').value==='family'?'Family trip':'Solo trip',travellerType:document.getElementById('tripType').value,travellerCount,pace:document.getElementById('tripPace').value,budgetRange:document.getElementById('tripBudget').value,interests};
+  if(!commitRecordChange(()=>{state.trip={...state.trip,name:name||'My trip',destination:destination||'Destination to be confirmed',startDate,endDate,dates:startDate&&endDate?displayDate(startDate)+' – '+displayDate(endDate):state.trip.dates,type:document.getElementById('tripType').value==='family'?'Family trip':'Solo trip',travellerType:document.getElementById('tripType').value,travellerCount,pace:document.getElementById('tripPace').value,budgetRange:document.getElementById('tripBudget').value,interests};
   if(startDate && endDate) state.activities.forEach(a=>{if(!a.dayDate)a.dayDate=startDate;});
-  persist();go('trip');
+  }))return false;go('trip');return true;
 }
 function dateRangeCount(start,end){return Math.floor((new Date(end+'T12:00:00')-new Date(start+'T12:00:00'))/86400000)+1;}
 function startNewTrip(){if(!confirm('Start a new trip? Your current trip and activities will be archived in this browser.'))return;state.tripArchive=state.tripArchive||[];state.tripArchive.push({trip:clone(state.trip),activities:clone(state.activities),archivedAt:new Date().toISOString()});state.trip={id:id('trip'),name:'My new trip',destination:'',dates:'',type:'Family trip',travellerType:'family',pace:'balanced',interests:['sightseeing','food','leisure'],budgetRange:'moderate',travellerCount:1,startDate:'',endDate:''};state.activities=[];assistantMessages=[];selectedGuideKey='';exploreFilter='all';persist();go('trip');}
@@ -426,7 +577,7 @@ function generateItinerary() {
   if(!start||!end){alert('Add both trip dates and save your trip preferences before generating an itinerary.');return;}
   if(end<start){alert('End date must be on or after the start date.');return;}
   const count=dateRangeCount(start,end);if(count>14){alert('The first planner version supports automatic itinerary generation for trips of up to 14 days.');return;}
-  savePlannerProfile();
+  if(!savePlannerProfile())return;
   if(!confirm('Generate a new suggested itinerary? Existing activities will be kept and the generated suggestions will be added.'))return;
   const recs=recommendPlaces();
   const perDay=state.trip.pace==='relaxed'?2:state.trip.pace==='packed'?3:2;
@@ -444,7 +595,7 @@ function generateItinerary() {
 function addPlannedActivity(){const title=document.getElementById('newActivity').value.trim();if(!title){alert('Enter an activity name first.');return;}const dayDate=document.getElementById('newDayDate').value;const startTime=document.getElementById('newStartTime').value;const durationMinutes=Math.max(15,Math.min(600,Number(document.getElementById('newDuration').value)||90));const category=document.getElementById('newCategory').value;state.activities.push({id:id('act'),title,dayDate,startTime,durationMinutes,category,timing:(startTime||'Time not set')+' · '+category,status:'Planned'});persist();go('trip');}
 function addActivityForDay(dayDate){const title=prompt('Activity name:');if(!title||!title.trim())return;const time=prompt('Start time (24-hour HH:MM):','10:00')||'';const duration=Number(prompt('Estimated duration in minutes:','90'))||90;if(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){alert('Please use HH:MM format.');return;}state.activities.push({id:id('act'),title:title.trim(),dayDate,startTime:time,durationMinutes:Math.max(15,Math.min(600,duration)),category:'activity',timing:time+' · activity',status:'Planned'});persist();go('trip');}
 function addRecommendation(index){const p=placeSeed[index];if(!p)return;const dates=dateRange();const dayDate=dates.length?dateKey(dates[0]):'';state.activities.push({id:id('act'),title:p.name,guideKey:guideForIndex(index)?.key||undefined,dayDate,startTime:'10:00',durationMinutes:p.duration||90,category:p.interest,timing:'10:00 · Suggested',status:'Planned',recommendationReason:p.reason||'Added from Explore'});persist();alert('Added to your trip itinerary.');go('trip');}
-function toggleActivity(activityId, checked) { const a=state.activities.find(x=>x.id===activityId); if(a){a.status=checked?'Completed':'Planned';a.completionConfirmed=!!checked;persist();go('trip');} }
+function toggleActivity(activityId, checked) { const a=state.activities.find(x=>x.id===activityId); if(a&&commitRecordChange(()=>{a.status=checked?'Completed':'Planned';a.completionConfirmed=!!checked;a.statusReason='';a.statusChangedAt=new Date().toISOString();}))go('trip'); }
 function saveTripDetails() { state.trip.name=document.getElementById('tripName').value.trim()||'My trip'; state.trip.dates=document.getElementById('tripDates').value.trim(); state.trip.type=document.getElementById('tripType').value; persist(); go('trip'); }
 function addActivity() { const title=document.getElementById('newActivity').value.trim(); if(!title){alert('Enter an activity name first.');return;} state.activities.push({id:id('act'),title,timing:document.getElementById('newTiming').value.trim(),status:'Planned'});persist();go('trip'); }
 function editActivity(activityId) { const a=state.activities.find(x=>x.id===activityId); if(!a)return; const title=prompt('Edit activity name:',a.title); if(title===null)return; if(!title.trim()){alert('Activity name cannot be empty.');return;} a.title=title.trim(); const timing=prompt('Edit activity timing:',a.startTime||a.timing||''); if(timing!==null){if(/^([01]\d|2[0-3]):[0-5]\d$/.test(timing.trim()))a.startTime=timing.trim();else a.timing=timing.trim();} const duration=prompt('Duration in minutes:',String(a.durationMinutes||90));if(duration!==null&&Number(duration)>0)a.durationMinutes=Math.min(600,Number(duration));persist();go('trip'); }
@@ -452,15 +603,13 @@ function deleteActivity(activityId) { if(!confirm('Delete this activity?'))retur
 function savePlace(i) { const p=placeSeed[i]; if(!p || state.savedPlaces.some(x=>x.name===p.name))return;state.savedPlaces.push({id:id('place'),name:p.name,category:p.category,guideKey:guideForIndex(i)?.key||undefined});persist();go('explore'); }
 function removePlace(placeId) { state.savedPlaces=state.savedPlaces.filter(x=>x.id!==placeId);persist();go('explore'); }
 function showIssue(v) { issue=v; const el=document.getElementById('issueResult'); if(el)el.innerHTML=issueMarkup(); }
-function recordIssue(status) { const notes=document.getElementById('issueNotes')?.value.trim()||'';state.issues.push({id:id('issue'),category:issue,status,notes,createdAt:new Date().toLocaleString(),tripId:state.trip.id});persist();issue='';go('help'); }
-function selectRating(value) { selectedRating=value;const el=document.getElementById('rating');if(el)el.textContent='Selected: '+value; }
-function saveRetrospective() { const lesson=document.getElementById('lesson').value.trim();const record={id:id('retro'),tripId:state.trip.id,rating:selectedRating||document.getElementById('rating').textContent.replace('Selected: ','')||'',wentWell:document.getElementById('wentWell').value.trim(),improve:document.getElementById('improve').value.trim(),lesson,createdAt:new Date().toLocaleString()};state.retrospectives.push(record);if(lesson)state.memories.push({id:id('mem'),text:lesson,source:state.trip.name+' retrospective · '+record.createdAt,approved:false,demo:false});persist();selectedRating='';alert(lesson?'Retrospective saved. Your proposed lesson is awaiting approval in Travel Memory.':'Retrospective saved.');go('review'); }
-function toggleMemory(memoryId) { const m=state.memories.find(x=>x.id===memoryId);if(m){m.approved=!m.approved;persist();go('memory');} }
-function editMemory(memoryId) { const m=state.memories.find(x=>x.id===memoryId);if(!m)return;const value=prompt('Edit this travel lesson:',m.text);if(value===null)return;if(!value.trim()){alert('A memory cannot be blank.');return;}m.text=value.trim();persist();go('memory'); }
-function deleteMemory(memoryId) { if(!confirm('Delete this travel memory?'))return;state.memories=state.memories.filter(x=>x.id!==memoryId);persist();go('memory'); }
-function submitFeedback(e) { e.preventDefault();const form=e.currentTarget;state.feedback.push({id:id('feedback'),traveller:document.getElementById('fbTraveller').value,feature:document.getElementById('fbFeature').value,missing:document.getElementById('fbMissing').value,use:document.getElementById('fbUse').value,other:document.getElementById('fbOther').value,createdAt:new Date().toLocaleString()});persist();form.reset();document.getElementById('feedbackThanks').style.display='block'; }
+function recordIssue(status) { if(!issue||!['Resolved','Partially resolved','Unresolved'].includes(status))return;const notes=document.getElementById('issueNotes')?.value.trim()||'';if(notes.length>2000){alert('Issue notes must be at most 2,000 characters.');return;}if(commitRecordChange(()=>state.issues.push({id:id('issue'),category:issue,status,notes,createdAt:new Date().toLocaleString(),tripId:state.trip.id}))){issue='';go('help');} }
+function toggleMemory(memoryId) { const m=state.memories.find(x=>x.id===memoryId);if(m&&commitRecordChange(()=>{m.approved=!m.approved;}))go('memory'); }
+function editMemory(memoryId) { const m=state.memories.find(x=>x.id===memoryId);if(!m)return;const value=prompt('Edit this travel lesson:',m.text);if(value===null)return;if(!value.trim()||value.trim().length>2000){alert('A memory must contain 1–2,000 characters.');return;}if(commitRecordChange(()=>{m.text=value.trim();}))go('memory'); }
+function deleteMemory(memoryId) { if(!confirm('Delete this travel memory?'))return;if(commitRecordChange(()=>{state.memories=state.memories.filter(x=>x.id!==memoryId);}))go('memory'); }
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.page==='explore')selectedGuideKey='';go(b.dataset.page)}));
 const moreButton=document.getElementById('moreButton');
 if(moreButton && moreButton.addEventListener)moreButton.addEventListener('click',()=>toggleMore());
 if(document.addEventListener)document.addEventListener('keydown',e=>{if(e.key==='Escape')toggleMore(false);});
+if(window.addEventListener)window.addEventListener('beforeunload',e=>{const active=activeRecordForm();if(active&&formDirty(active)){e.preventDefault();e.returnValue='';}});
 go('home');
