@@ -1,4 +1,4 @@
-/* PR-010A: Entry choice and personal journeys, built on consolidated PR-010.
+/* PR-010A.1: Explicit guest recovery, built on consolidated PR-010A.
    Keeps the existing HTML shell, navigation, storage key and PR-004 feature flows. */
 const content = document.getElementById('content');
 const STORAGE_KEY = 'travelCompanion.pr004.v1';
@@ -63,7 +63,7 @@ function storeMatches(){if(inAccountMode())return true;try{return (localStorage.
 let state = blankState();
 let current = 'entry';
 let issue = '';
-/* PR-010A | Entry choice is deliberately per tab load. It is not an auth boundary:
+/* PR-010A.1 | Entry choice is deliberately per tab load. It is not an auth boundary:
    actual guest records remain browser-local; account auth/RLS are unchanged. */
 let entryPending=true,entryStage='choose',entryNotice='',entryScratch=false;
 function entryAppearance(){
@@ -73,19 +73,17 @@ function entryAppearance(){
 function localTripAvailable(){
  try{return localStorage.getItem(STORAGE_KEY)!==null?'present':'absent';}catch{return 'unavailable';}
 }
+function recoveryLabel(){return '<button class="btn entry-back" data-action="entryRecover">Recover saved guest trips</button>';}
 function pageEntry(){
- const returning=entryStage==='guest-return';
- const storageStatus=localTripAvailable();
+ const storageStatus=localTripAvailable(),hasPrevious=storageStatus!=='absent';
  return `<section class="panel entry-panel">
- <div class="welcome-hero entry-hero"><span class="welcome-compass" aria-hidden="true">✦</span><h2>${returning?'Choose your guest session':'Your journey starts here.'}</h2><p>${returning?'Choose whether to continue your saved local records or begin with an empty temporary experience.':'Plan smarter, discover worthwhile places and make the most of every journey.'}</p></div>
+ <div class="welcome-hero entry-hero"><span class="welcome-compass" aria-hidden="true">✦</span><h2>Your journey starts here.</h2><p>Plan smarter, discover worthwhile places and make the most of every journey.</p></div>
  ${entryNotice?`<p class="callout" role="status">${esc(entryNotice)}</p>`:''}
  <div class="entry-options">
- ${returning?`<button class="entry-choice primary" data-action="entryResume"><span class="entry-icon" aria-hidden="true">▣</span><span><b>${storageStatus==='unavailable'?'Try to open device records':'Continue saved guest records'}</b><small>Open the trips and travel preferences already stored on this browser.</small></span><span aria-hidden="true">›</span></button>
- <button class="entry-choice" data-action="entryFresh"><span class="entry-icon" aria-hidden="true">✦</span><span><b>Start a fresh temporary session</b><small>Begin blank without deleting or exposing saved device records. New changes disappear when you exit or reload.</small></span><span aria-hidden="true">›</span></button>
- <button class="btn entry-back" data-action="entryBack">← Back to welcome</button>`:
- `<button class="entry-choice primary" data-action="entryGuest"><span class="entry-icon" aria-hidden="true">⌖</span><span><b>Continue as guest</b><small>Plan and explore without creating an account.</small></span><span aria-hidden="true">›</span></button>
+ <button class="entry-choice primary" data-action="entryGuest"><span class="entry-icon" aria-hidden="true">⌖</span><span><b>Continue as guest</b><small>Start with a blank Home. No account needed.${hasPrevious?(storageStatus==='unavailable'?' Browser storage is unavailable, so changes are temporary.':' This session will be temporary to protect previously saved records.'):''}</small></span><span aria-hidden="true">›</span></button>
  <button class="entry-choice" data-action="entryLogin"><span class="entry-icon" aria-hidden="true">◎</span><span><b>Sign in / Create account</b><small>Access your own journeys and approved preferences with an email code.</small></span><span aria-hidden="true">›</span></button>
- ${typeof tcAccount==='undefined'||!tcAccount.enabled()?'<p class="muted entry-note">Online accounts are not connected yet. All guest tools still work.</p>':''}`}
+ ${hasPrevious?`<div class="entry-recovery"><p class="muted">${storageStatus==='unavailable'?'Browser storage is unavailable. Try recovery only if you previously saved records.':'Previously saved guest records are not opened automatically.'}</p>${recoveryLabel()}</div>`:''}
+ ${typeof tcAccount==='undefined'||!tcAccount.enabled()?'<p class="muted entry-note">Online accounts are not connected yet. All guest tools still work.</p>':''}
  </div><p class="muted entry-note">You choose how to continue. Saved guest records are local to this browser; sign-in never uploads them automatically.</p>
  </section>`;
 }
@@ -102,21 +100,35 @@ function entryLogin(){
 function entryGuest(){
  if(!entryPending||accountBusy()||inAccountMode())return;
  if(typeof tcAccount!=='undefined')tcAccount.resetEntry();
- entryNotice='';entryStage='guest-return';
- if(localTripAvailable()==='absent'){entryResumeGuest();return;}
- go('entry',false,true,true);
+ // A guest NEVER activates a previous workspace implicitly. An absent key permits
+ // normal local saving; a present/unreadable key gets a protected memory-only session.
+ // Never call loadState here; a concurrent write after the presence check is caught
+ // by the existing lastKnownRaw/storeMatches guard before any local save.
+ const isolated=localTripAvailable()!=='absent';
+ activateGuest({recover:false,isolated});
 }
-function openGuestWorkspace(fresh=false){
- if(!entryPending||entryStage!=='guest-return'||accountBusy()||inAccountMode())return;
- // Always reload only at explicit entry, including records another tab saved.
- storageReadFailed=false;hadSavedData=false;lastKnownRaw=null;
- if(fresh){temporarySession=null;temporaryMode=true;entryScratch=true;state=blankState();ui=entryAppearance();}
- else {temporaryMode=false;temporarySession=null;entryScratch=false;state=loadState();ui=readUi();}
+function activateGuest({recover,isolated}){
+ closeBackup();closeHelpCenter();closeUiSettings();
+ storageReadFailed=false;hadSavedData=false;lastKnownRaw=null;temporarySession=null;
+ demoMode=false;realSession=null;temporaryMode=isolated;entryScratch=isolated;
+ if(recover){state=loadState();ui=readUi();}
+ else {state=blankState();ui=isolated?entryAppearance():readUi(false);}
  resetJourneySession();tourActive=false;tourIndex=ui.tourStep;
+ uiStorageFailed=false;consentUnsaved=false;privacyNotice='';
  entryPending=false;entryStage='choose';entryNotice='';go('home',false,true,true);
 }
-function entryResumeGuest(){openGuestWorkspace(false);}
-function entryFreshGuest(){openGuestWorkspace(true);}
+function recoverGuest(){
+ // Only an explicit recovery on welcome or in the isolated, fresh guest can
+ // reveal saved records. Never cross an active account or a sample boundary.
+ if(accountBusy()||inAccountMode()||demoMode)return;
+ const fromEntry=entryPending&&current==='entry'&&entryStage==='choose';
+ const fromFresh=!entryPending&&temporaryMode&&entryScratch;
+ if(!fromEntry&&!fromFresh)return;
+ if(localTripAvailable()==='absent'){alert('There are no saved guest trips on this browser. Your current session has not changed.');return;}
+ if(fromFresh&&!confirm('Recover saved guest trips? Your current temporary session, including its unsaved changes, will be discarded. Previously saved records will be opened without changing them.'))return;
+ if(typeof tcAccount!=='undefined')tcAccount.resetEntry();
+ activateGuest({recover:true,isolated:false});
+}
 function enterSignedInHome(){
  if(!inAccountMode())return false;
  entryPending=false;entryStage='choose';entryNotice='';entryScratch=false;
@@ -523,7 +535,7 @@ function resetJourneySession(){
 }
 function enterSample(){
  if(accountBusy()){alert('Wait for the account operation to finish first.');return;}
- if(temporaryMode){alert('Exit your temporary session before trying the sample trip.');return;}
+ if(temporaryMode&&!entryScratch){alert('Exit your temporary session before trying the sample trip.');return;}
  if(demoMode){closeHelpCenter();go('home');return;}
  if(activeRecordForm()&&!canDiscard(activeRecordForm()))return;
  if(current==='trip'&&!tripCanLeave())return;
@@ -664,9 +676,9 @@ function pageJourneys(){
 
 function pageHome(){
  if(!tripHasContent(state.trip,state.activities)&&!demoMode){
-  const choices=[['plan','▣','Create a new trip','Plan a new trip with dates and a day-by-day plan'],['travel','⌖','I’m already travelling','Set your current trip and find practical help'],['explore','✦','Explore destinations','Get ideas and learn about places'],...(!temporaryMode?[['sample','▷','Try a sample trip','Practise without touching your own data']]:[['help','?','Ask Companion','Get practical help with travel plans']])];
+  const choices=[['plan','▣','Create a new trip','Plan a new trip with dates and a day-by-day plan'],['travel','⌖','I’m already travelling','Set your current trip and find practical help'],['explore','✦','Explore destinations','Get ideas and learn about places'],...(!temporaryMode||entryScratch?[['sample','▷','Try a sample trip','Practise without touching your own data']]:[['help','?','Ask Companion','Get practical help with travel plans']])];
   return `<section class="panel welcome-panel" data-tour="home-start"><div class="welcome-hero"><span class="welcome-compass" aria-hidden="true">✦</span><h2>${journeyEntries().length?'Welcome back, traveller!':'Welcome, traveller!'}</h2><p>Your journey, made easier. Plan, discover and get help at every stage of your trip.</p></div><h3>${journeyEntries().length?'Plan your next adventure':'Let’s plan your first adventure'}</h3>
- ${journeyEntries().length?journeyPanel():'<p class="muted">No trips planned yet. Your real workspace starts empty.</p>'}
+ ${journeyEntries().length?journeyPanel():'<p class="muted">No trips planned yet. Start planning a new trip.</p>'}
  ${inAccountMode()&&!temporaryMode&&tcAccount.canCopyLocal()?'<section class="card"><h3>Already planned a trip on this device?</h3><p>Optionally copy your guest records into this empty account. Nothing is uploaded automatically.</p><button class="btn" data-action="go" data-arg="account">Manage guest record copy</button></section>':''}<div class="intent-grid">${choices.map(([key,icon,name,description])=>`<button class="intent-card" data-action="chooseIntent" data-arg="${key}"><span class="quick-icon" aria-hidden="true">${icon}</span><span><b>${name}</b><small>${description}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div><div class="row welcome-actions">${tourButton()}<button class="text-control" data-action="go" data-arg="privacy">Privacy &amp; Security</button></div><p class="footer">${inAccountMode()?'Account changes are kept in this session until you choose Save to account.':temporaryMode?'Temporary changes are discarded on exit or reload.':'Guest records stay on this browser; no account needed.'} Do not enter sensitive personal information.</p>${!inAccountMode()&&!temporaryMode?'<button class="text-control" data-action="entryWelcome">Return to welcome</button>':''}</section>`;
  }
  const count=completedCount(),total=state.activities.length,percent=total?Math.round(count/total*100):0,stage=tripStage(),suggestion=nextAction();
@@ -677,7 +689,7 @@ function pageHome(){
  ${next.length?`<section class="card compact-upcoming"><div class="row"><h3>${stage==='during'?'Today’s upcoming activities':'Coming up in your plan'}</h3><button class="btn" data-action="setTripView" data-arg="day">View plan</button></div>${next.map(a=>`<div class="next-item"><div class="time-chip">${esc(a.startTime||'TBD')}</div><div><b>${esc(a.title)}</b><div class="muted">${esc(a.dayDate?displayDate(a.dayDate):a.timing||'Not scheduled')}</div></div></div>`).join('')}</section>`:''}
  ${!demoMode&&!temporaryMode?journeyPanel():''}${homeRecommendations()}
  <div class="quick-grid"><button class="quick-card" data-action="go" data-arg="explore"><span class="quick-icon peach">⌖</span><strong>Explore places</strong><small>Stories and ideas</small></button><button class="quick-card" data-action="go" data-arg="help"><span class="quick-icon lilac">✦</span><strong>Ask Companion</strong><small>Help with your plans</small></button><button class="quick-card" data-action="openHelpCenter"><span class="quick-icon">?</span><strong>How to use the app</strong><small>Help and guided tour</small></button></div>
- <div class="row welcome-actions">${demoMode||temporaryMode?'':`<button class="btn" data-action="enterSample">Try a sample trip</button>`}${tourButton()}</div><p class="footer">${inAccountMode()?'Account records stay in this session until you choose Save to account.':'Your data stays in this browser.'} No live travel information is fetched.</p>`;
+ <div class="row welcome-actions">${demoMode||(temporaryMode&&!entryScratch)?'':`<button class="btn" data-action="enterSample">Try a sample trip</button>`}${tourButton()}</div><p class="footer">${inAccountMode()?'Account records stay in this session until you choose Save to account.':'Your data stays in this browser.'} No live travel information is fetched.</p>`;
 }
 function pageTrip(){
  const dates=dateRange(),validDayKeys=dates.map(dateKey),grouped=dayGroups(),key=focusedDay(grouped),selected=grouped.findIndex(d=>d.key===key);
@@ -1031,7 +1043,7 @@ function enterTemporary(){
  closeHelpCenter();saveWelcome();temporarySession={state,assistantMessages,issue};temporaryMode=true;state=blankState();resetJourneySession();go('home',false,true,true);
 }
 function exitTemporary(){
- if(!temporaryMode||!confirm(entryScratch?'Exit this fresh temporary session? Its changes will be discarded and you will return to the welcome page.':'Exit temporary session and discard its unsaved records? Your previously saved trips will return.'))return;
+ if(demoMode||!temporaryMode||!confirm(entryScratch?'Exit this fresh temporary session? Its changes will be discarded and you will return to the welcome page.':'Exit temporary session and discard its unsaved records? Your previously saved trips will return.'))return;
  if(entryScratch){returnToLanding('Temporary session ended. Your saved guest records were not changed.');return;}
  const stored=temporarySession;temporarySession=null;temporaryMode=false;state=stored.state;resetJourneySession();assistantMessages=stored.assistantMessages;issue=stored.issue;go('home',false,true,true);
 }
@@ -1167,6 +1179,10 @@ function toggleMore(force) {
   menu.hidden=!show;
   if(button.setAttribute)button.setAttribute('aria-expanded',String(show));
 }
+function temporaryBanner(){
+ if(entryScratch)return '<div class="sample-banner fresh-guest-banner" role="status"><div><b>Fresh guest · Temporary session</b><small>You have started blank. Changes disappear on exit or reload; existing device records are not overwritten. To save a new trip, recover your records first, then create a new trip.</small></div><div class="fresh-guest-actions">'+(localTripAvailable()!=='absent'?recoveryLabel():'')+'<button class="btn" data-action="exitTemporary">Exit temporary session</button></div></div>';
+ return '<div class="sample-banner" role="status"><div><b>Temporary session</b><small>No travel records will be saved. Exit or reload discards this session.</small></div><button class="btn" data-action="exitTemporary">Exit temporary session</button></div>';
+}
 function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   if(!Object.hasOwn(pages,p))return false;
   if(entryPending&&p!=='entry'&&!(p==='account'&&entryStage==='login'))return false;
@@ -1181,7 +1197,7 @@ function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   if(p!=='explore')guideBackStack=[];
   if(['review','feedback'].includes(p)&&current!==p){recordTabs[p]='form';if(p==='review')reviewStep=0;else feedbackStep=0;}
   if(!entryPending&&p!=='home'&&p!=='privacy'&&!ui.welcomeDone)saveWelcome();
-  const priorRoute=renderedRoute;current=p;renderedRoute=routeKey(p);if(document.documentElement?.dataset)document.documentElement.dataset.entryMode=entryPending?'yes':'no'; renderMarkup(content,(storageReadFailed&&!entryPending&&!temporaryMode&&!demoMode?'<div class="callout" role="alert">Saved data could not be read. Saving is disabled to protect existing browser storage. Do not clear site data until you have backed it up.</div>':'')+(demoMode?'<div class="sample-banner" role="status"><div><b>Sample trip · practice mode</b><small>Changes are temporary and never affect your real trips.</small></div><button class="btn" data-action="exitSample">Exit sample</button></div>':temporaryMode?'<div class="sample-banner" role="status"><div><b>Temporary session</b><small>No travel records will be saved. Exit or reload discards this session.</small></div><button class="btn" data-action="exitTemporary">Exit temporary session</button></div>':'')+(inAccountMode()?tcAccount.banner():'')+'<div id="tourRegion">'+tourCoach()+'</div>'+pages[p]());
+  const priorRoute=renderedRoute;current=p;renderedRoute=routeKey(p);if(document.documentElement?.dataset)document.documentElement.dataset.entryMode=entryPending?'yes':'no'; renderMarkup(content,(storageReadFailed&&!entryPending&&!temporaryMode&&!demoMode?'<div class="callout" role="alert">Saved data could not be read. Saving is disabled to protect existing browser storage. Do not clear site data until you have backed it up.</div>':'')+(demoMode?'<div class="sample-banner" role="status"><div><b>Sample trip · practice mode</b><small>Changes are temporary and never affect your real trips.</small></div><button class="btn" data-action="exitSample">Exit sample</button></div>':temporaryMode?temporaryBanner():'')+(inAccountMode()?tcAccount.banner():'')+'<div id="tourRegion">'+tourCoach()+'</div>'+pages[p]());
   document.querySelectorAll('[data-page]').forEach(b=>{
     const active=b.dataset.page===p; b.classList.toggle('active',active);
     if(b.setAttribute)b.setAttribute('aria-current',active?'page':'false');
@@ -1299,7 +1315,7 @@ const NO_ARG_ACTIONS=Object.freeze({
  enterSample,enterTemporary,eraseAllLocalData,exitSample,exitTemporary,exportLocalData,exportPlainBackup,
  generateItinerary,goToday,moreExplore,nextFeedbackStep,nextReviewStep,openGuidePlanner,openHelpCenter,
  openManualForDay,openToday,openUiSettings,resetUiSettings,savePlannerProfile,setupTrip,startNewTrip,visitTourStep,
- entryBrand,entryBack,entryGuest,entryLogin,entryResume:entryResumeGuest,entryFresh:entryFreshGuest,entryWelcome,openJourneys,backJourneys,journeyMore,journeyMoreActivities,homeNewTrip,
+ entryBrand,entryBack,entryGuest,entryLogin,entryRecover:recoverGuest,entryWelcome,openJourneys,backJourneys,journeyMore,journeyMoreActivities,homeNewTrip,
  helpAppearance:()=>{closeHelpCenter();openUiSettings();}
 });
 const INDEX_ACTIONS=Object.freeze({addRecommendation,deleteActivityByIndex,editActivityByIndex,jumpToDay,openDayIndex,removePlaceByIndex,rescheduleActivity,savePlace,setActivityDone});
@@ -1307,7 +1323,7 @@ const recordKind=v=>['review','feedback'].includes(v);
 const indexArg=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,3})$/.test(v)&&Number(v)<=5000;
 function dispatchAction(name,arg='',arg2=''){
  if(typeof name!=='string'||typeof arg!=='string'||typeof arg2!=='string')return false;
- if(entryPending&&!['entryBrand','entryBack','entryGuest','entryLogin','entryResume','entryFresh','entryWelcome','accountChangeEmail'].includes(name))return false;
+ if(entryPending&&!['entryBrand','entryBack','entryGuest','entryLogin','entryRecover','entryWelcome','accountChangeEmail'].includes(name))return false;
  if(!arg&&!arg2&&typeof tcAccount!=='undefined'&&tcAccount.dispatch(name))return true;
  if(Object.hasOwn(NO_ARG_ACTIONS,name)&&arg===''&&arg2===''){NO_ARG_ACTIONS[name]();return true;}
  if(Object.hasOwn(INDEX_ACTIONS,name)&&indexArg(arg)&&arg2===''){INDEX_ACTIONS[name](Number(arg));return true;}
