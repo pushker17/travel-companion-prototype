@@ -1,4 +1,4 @@
-/* PR-009C: Security and privacy hardening, built on consolidated PR-009B.
+/* PR-010: Account foundation, built on consolidated PR-009C.
    Keeps the existing HTML shell, navigation, storage key and PR-004 feature flows. */
 const content = document.getElementById('content');
 const STORAGE_KEY = 'travelCompanion.pr004.v1';
@@ -57,7 +57,9 @@ function loadState(){
   return {...base,...parsed,trip:{...base.trip,...(parsed.trip||{})}};
  }catch(e){storageReadFailed=true;console.warn('Travel Companion: local records require recovery. Original storage was not changed.');return blankState();}
 }
-function storeMatches(){try{return (localStorage.getItem(STORAGE_KEY)??null)===lastKnownRaw;}catch(e){return false;}}
+function inAccountMode(){return typeof tcAccount!=='undefined'&&tcAccount.active();}
+function accountBusy(){return typeof tcAccount!=='undefined'&&tcAccount.busy();}
+function storeMatches(){if(inAccountMode())return true;try{return (localStorage.getItem(STORAGE_KEY)??null)===lastKnownRaw;}catch(e){return false;}}
 let state = loadState();
 let current = 'home';
 let issue = '';
@@ -83,6 +85,7 @@ function persist(){
  try{
   const raw=JSON.stringify(state);parseTravelData(raw);
   if(demoMode||temporaryMode)return true; // isolated memory only
+  if(inAccountMode())return tcAccount.stage(); // no localStorage write for signed-in records
   if(storageReadFailed){alert('Existing browser data could not be read. Saving is disabled until you recover or explicitly delete it in Privacy & Security.');return false;}
   if(!storeMatches()){alert('Saved data has changed in another tab or is unavailable. Reload before saving; nothing was overwritten.');return false;}
   localStorage.setItem(STORAGE_KEY,raw);lastKnownRaw=raw;hadSavedData=true;return true;
@@ -247,8 +250,8 @@ const UI_KEY='travelCompanion.ui.v1';
 const UI_DEFAULTS={mode:'classic',theme:'light',text:'standard',density:'standard',motion:false};
 const UI_CHOICES={mode:['classic','auto','family','solo','comfort','adventure'],theme:['light','dark','system'],text:['standard','large'],density:['standard','comfortable','compact']};
 const MODE_NAMES={classic:'Classic teal',family:'Family experience',solo:'Solo experience',comfort:'Comfort experience',adventure:'Adventure experience'};
-function readUi(){
- const result={...UI_DEFAULTS,sections:Object.create(null),focusedDays:Object.create(null),welcomeDone:hadSavedData,tourStep:0,tourStatus:'new',personalisationConsent:false};
+function readUi(savedData=hadSavedData){
+ const result={...UI_DEFAULTS,sections:Object.create(null),focusedDays:Object.create(null),welcomeDone:savedData,tourStep:0,tourStatus:'new',personalisationConsent:false};
  try{
   const raw=localStorage.getItem(UI_KEY)||'null';if(raw.length>250000)return result;const data=JSON.parse(raw);
   if(data&&typeof data==='object'){
@@ -266,6 +269,7 @@ function readUi(){
 }
 let ui=readUi(),uiStorageFailed=false,consentUnsaved=false;
 function saveUi(explicitConsent=false){
+ if(inAccountMode()){if(explicitConsent)tcAccount.consentChanged();uiStorageFailed=false;return;} // account preferences stay in memory, consent travels only with explicit cloud save
  try{
   // Ordinary appearance/navigation writes must not restore another tab's revoked consent.
   const consent=explicitConsent?ui.personalisationConsent:readUi().personalisationConsent;
@@ -273,6 +277,15 @@ function saveUi(explicitConsent=false){
   if(explicitConsent)consentUnsaved=false;
   else if(!consentUnsaved&&ui.personalisationConsent!==consent){ui.personalisationConsent=consent;assistantMessages=[];}
  }catch(e){uiStorageFailed=true;if(explicitConsent)consentUnsaved=true;}
+}
+function saveAppearanceSettings(){
+ if(!inAccountMode()){saveUi();return;}
+ // Appearance is explicitly device-wide; never copy account consent, records or navigation metadata.
+ try{
+  const guest=readUi(localStorage.getItem(STORAGE_KEY)!==null);
+  for(const key of Object.keys(UI_DEFAULTS))guest[key]=ui[key];
+  localStorage.setItem(UI_KEY,JSON.stringify(guest));uiStorageFailed=false;
+ }catch(e){uiStorageFailed=true;}
 }
 function effectiveMode(){return ui.mode==='auto'?(state.trip.travellerType==='solo'?'solo':'family'):ui.mode;}
 function effectiveTheme(){return ui.theme==='system'?(window.matchMedia?.('(prefers-color-scheme: dark)').matches?'dark':'light'):ui.theme;}
@@ -289,9 +302,9 @@ function syncUiInputs(){
 }
 function changeUiSetting(key,value){
  if(key==='motion'){if(typeof value!=='boolean')return;}else if(!UI_CHOICES[key]?.includes(value))return;
- ui[key]=value;if(key==='mode'&&value!=='auto'){ui.text=value==='comfort'?'large':'standard';ui.density=['comfort','family'].includes(value)?'comfortable':value==='solo'?'compact':'standard';syncUiInputs();}saveUi();applyUi();
+ ui[key]=value;if(key==='mode'&&value!=='auto'){ui.text=value==='comfort'?'large':'standard';ui.density=['comfort','family'].includes(value)?'comfortable':value==='solo'?'compact':'standard';syncUiInputs();}saveAppearanceSettings();applyUi();
 }
-function resetUiSettings(){Object.assign(ui,UI_DEFAULTS);saveUi();syncUiInputs();applyUi();}
+function resetUiSettings(){Object.assign(ui,UI_DEFAULTS);saveAppearanceSettings();syncUiInputs();applyUi();}
 function openUiSettings(){syncUiInputs();applyUi();const dialog=document.getElementById('uiSettings');if(dialog?.showModal&&!dialog.open)dialog.showModal();}
 function closeUiSettings(){const dialog=document.getElementById('uiSettings');if(dialog?.close&&dialog.open)dialog.close();}
 function sectionKey(scope,key){return scope+':'+encodeURIComponent(String(key??'')).slice(0,190);}
@@ -429,6 +442,7 @@ function resetJourneySession(){
  for(const k of ['review','feedback']){forms[k]={edit:null,notice:''};recordTabs[k]='form';}reviewStep=0;feedbackStep=0;
 }
 function enterSample(){
+ if(accountBusy()){alert('Wait for the account operation to finish first.');return;}
  if(temporaryMode){alert('Exit your temporary session before trying the sample trip.');return;}
  if(demoMode){closeHelpCenter();go('home');return;}
  if(activeRecordForm()&&!canDiscard(activeRecordForm()))return;
@@ -469,7 +483,7 @@ function pageHome(){
  <section class="card next-best"><h3>${esc(suggestion.title)}</h3><p>${esc(suggestion.text)}</p><button class="btn primary" data-action="${suggestion.action}" data-arg="${esc(suggestion.arg??'')}">${esc(suggestion.label)} →</button></section>
  ${next.length?`<section class="card compact-upcoming"><div class="row"><h3>${stage==='during'?'Today’s upcoming activities':'Coming up in your plan'}</h3><button class="btn" data-action="setTripView" data-arg="day">View plan</button></div>${next.map(a=>`<div class="next-item"><div class="time-chip">${esc(a.startTime||'TBD')}</div><div><b>${esc(a.title)}</b><div class="muted">${esc(a.dayDate?displayDate(a.dayDate):a.timing||'Not scheduled')}</div></div></div>`).join('')}</section>`:''}
  <div class="quick-grid"><button class="quick-card" data-action="go" data-arg="explore"><span class="quick-icon peach">⌖</span><strong>Explore places</strong><small>Stories and ideas</small></button><button class="quick-card" data-action="go" data-arg="help"><span class="quick-icon lilac">✦</span><strong>Ask Companion</strong><small>Help with your plans</small></button><button class="quick-card" data-action="openHelpCenter"><span class="quick-icon">?</span><strong>How to use the app</strong><small>Help and guided tour</small></button></div>
- <div class="row welcome-actions">${demoMode||temporaryMode?'':`<button class="btn" data-action="enterSample">Try a sample trip</button>`}${tourButton()}</div><p class="footer">Your data stays in this browser. No live travel information is fetched.</p>`;
+ <div class="row welcome-actions">${demoMode||temporaryMode?'':`<button class="btn" data-action="enterSample">Try a sample trip</button>`}${tourButton()}</div><p class="footer">${inAccountMode()?'Account records stay in this session until you choose Save to account.':'Your data stays in this browser.'} No live travel information is fetched.</p>`;
 }
 function pageTrip(){
  const dates=dateRange(),validDayKeys=dates.map(dateKey),grouped=dayGroups(),key=focusedDay(grouped),selected=grouped.findIndex(d=>d.key===key);
@@ -711,7 +725,7 @@ function textareaMarkup(kind,key,label,value,limit,placeholder,required=false){
 }
 function recordActions(kind){
  const edit=forms[kind].edit!==null;
- return '<div class="record-actions"><button class="btn primary" type="submit">'+(edit?'Save changes':kind==='review'?'Save trip review':'Save feedback on this device')+'</button></div>';
+ return '<div class="record-actions"><button class="btn primary" type="submit">'+(edit?'Save changes':kind==='review'?'Save trip review':inAccountMode()?'Save feedback to session':'Save feedback on this device')+'</button></div>';
 }
 const recordTabs={review:'form',feedback:'form'};
 let reviewStep=0,feedbackStep=0;
@@ -761,9 +775,9 @@ function pageReview(){
 }
 function pageFeedback(){
  const v=recordValue('feedback'),editing=forms.feedback.edit!==null;
- return `<section class="panel record-panel"><h2>Help improve this app</h2><p class="muted">${demoMode?'Practice feedback is discarded on exit. Exit the sample to save actual feedback.':temporaryMode?'Temporary feedback is discarded on exit.':'Share honest feedback in two short steps. Your entries stay on this device and are not sent to the owner.'}</p>${recordTabBar('feedback')}<div id="feedbackMessage" class="record-message" role="status" tabindex="-1" ${forms.feedback.notice?'':'hidden'}>${esc(forms.feedback.notice)}</div><div id="feedbackFormPanel" ${recordTabs.feedback==='history'?'hidden':''}><div class="card record-form"><div class="row"><h3>${editing?'Edit feedback':'New feedback'}</h3><button class="btn" type="button" data-action="resetRecordForm" data-arg="feedback">${editing?'Cancel edit':'Clear form'}</button></div><p class="tag" id="feedbackStepLabel">Step ${feedbackStep+1} of 2</p><form id="feedbackForm" novalidate data-submit="submitFeedback">
+ return `<section class="panel record-panel"><h2>Help improve this app</h2><p class="muted">${demoMode?'Practice feedback is discarded on exit. Exit the sample to save actual feedback.':temporaryMode?'Temporary feedback is discarded on exit.':inAccountMode()?'Share honest feedback in two short steps. Account feedback is staged in this session and saved privately only when you choose Save to account. No owner feedback inbox is connected.':'Share honest feedback in two short steps. Your entries stay on this device and are not sent to the owner.'}</p>${recordTabBar('feedback')}<div id="feedbackMessage" class="record-message" role="status" tabindex="-1" ${forms.feedback.notice?'':'hidden'}>${esc(forms.feedback.notice)}</div><div id="feedbackFormPanel" ${recordTabs.feedback==='history'?'hidden':''}><div class="card record-form"><div class="row"><h3>${editing?'Edit feedback':'New feedback'}</h3><button class="btn" type="button" data-action="resetRecordForm" data-arg="feedback">${editing?'Cancel edit':'Clear form'}</button></div><p class="tag" id="feedbackStepLabel">Step ${feedbackStep+1} of 2</p><form id="feedbackForm" novalidate data-submit="submitFeedback">
  <div id="feedbackStep0" ${feedbackStep===0?'':'hidden'}><h3>Tell us about your experience</h3>${ratingMarkup('feedback',v)}${feedbackSelect('category','Feedback category',v)}${feedbackSelect('traveller','Which best describes you?',v)}${feedbackSelect('feature','Which feature would you use most?',v)}<button class="btn primary" type="button" data-action="nextFeedbackStep">Next →</button></div>
- <div id="feedbackStep1" ${feedbackStep===1?'':'hidden'}><h3>What should we improve?</h3>${textareaMarkup('feedback','missing','What is confusing or missing?',v.missing,1000,'Tell us what you would change...',true)}<p class="muted form-hint">10–1,000 characters.</p>${feedbackSelect('use','Would you use this on your next trip?',v)}${textareaMarkup('feedback','other','Any other comments? (optional)',v.other,1000,'Optional')}<button class="btn" type="button" data-action="setFeedbackStep" data-arg="0">Back</button>${recordActions('feedback')}</div></form></div></div><div id="feedbackHistoryPanel" ${recordTabs.feedback==='form'?'hidden':''}>${recordHistory('feedback')}</div><details class="card record-history"><summary>Keep a backup of your data</summary><p class="muted">Download a local JSON copy of trips, feedback, memories and other saved records. It may contain private details; store it safely. This is a backup, not an import feature.</p><button type="button" class="btn" data-action="exportLocalData" ${demoMode||temporaryMode?'disabled':''}>Export local data</button></details><p class="footer">Do not enter sensitive personal information. Feedback is not transmitted to the product owner.</p></section>`;
+ <div id="feedbackStep1" ${feedbackStep===1?'':'hidden'}><h3>What should we improve?</h3>${textareaMarkup('feedback','missing','What is confusing or missing?',v.missing,1000,'Tell us what you would change...',true)}<p class="muted form-hint">10–1,000 characters.</p>${feedbackSelect('use','Would you use this on your next trip?',v)}${textareaMarkup('feedback','other','Any other comments? (optional)',v.other,1000,'Optional')}<button class="btn" type="button" data-action="setFeedbackStep" data-arg="0">Back</button>${recordActions('feedback')}</div></form></div></div><div id="feedbackHistoryPanel" ${recordTabs.feedback==='form'?'hidden':''}>${recordHistory('feedback')}</div><details class="card record-history"><summary>Keep a backup of your data</summary><p class="muted">Download a local JSON copy of trips, feedback, memories and other saved records. It may contain private details; store it safely. This is a backup, not an import feature.</p><button type="button" class="btn" data-action="exportLocalData" ${demoMode||temporaryMode?'disabled':''}>Export local data</button></details><p class="footer">Do not enter sensitive personal information. ${inAccountMode()?'No owner feedback inbox is connected. Authorised backend administrators may access cloud records.':'Feedback is not transmitted to the product owner.'}</p></section>`;
 }
 function commitRecordChange(mutate){
  const before=clone(state);
@@ -804,7 +818,7 @@ function saveRecord(kind,event){
  if(!commitRecordChange(()=>{if(old)rows[edit]=rec;else rows.push(rec);if(newLesson)state.memories.push({id:id('mem'),text:v.lesson,source:rec.tripName+' retrospective · '+now,retrospectiveId:rec.id,approved:false,demo:false});})){
   showRecordMessage(kind,'Could not save. Your inputs are retained; check browser storage and try again.',true);return false;
  }
- forms[kind]={edit:null,notice:(demoMode||temporaryMode)?(kind==='feedback'?'Temporary feedback recorded for this session. It will be discarded on exit.':newLesson?'Temporary trip review recorded. Your proposed lesson is awaiting approval for this session.':'Temporary trip review recorded for this session.'):(kind==='feedback'?'Feedback saved on this device.':newLesson?'Trip review saved. Your proposed lesson is awaiting approval.':'Trip review saved.')};
+ forms[kind]={edit:null,notice:(demoMode||temporaryMode)?(kind==='feedback'?'Temporary feedback recorded for this session. It will be discarded on exit.':newLesson?'Temporary trip review recorded. Your proposed lesson is awaiting approval for this session.':'Temporary trip review recorded for this session.'):inAccountMode()?(kind==='feedback'?'Feedback added to your account session. Choose Save to account to keep it.':newLesson?'Trip review added to your account session; the lesson is awaiting approval. Choose Save to account to keep it.':'Trip review added to your account session. Choose Save to account to keep it.'):(kind==='feedback'?'Feedback saved on this device.':newLesson?'Trip review saved. Your proposed lesson is awaiting approval.':'Trip review saved.')};
  renderRecordPage(kind);return true;
 }
 function saveRetrospective(event){return saveRecord('review',event);}
@@ -814,6 +828,7 @@ let privacyNotice='',backupEpoch=0,backupBusy=false;
 const LEGACY_STORAGE_KEY='travel-companion-v02';
 function privacyUsable(){return !demoMode&&!temporaryMode;}
 function enterTemporary(){
+ if(accountBusy()){alert('Wait for the account operation to finish first.');return;}
  if(demoMode){alert('Exit the sample trip first.');return;}
  if(temporaryMode)return;
  if(activeRecordForm()&&!canDiscard(activeRecordForm()))return;
@@ -828,7 +843,7 @@ function exitTemporary(){
 function setPersonalisation(enabled){
  if(!privacyUsable()||typeof enabled!=='boolean')return false;
  ui.personalisationConsent=enabled;saveUi(true);assistantMessages=[];
- privacyNotice=(enabled?'Past visits, saved places and approved lessons may now inform suggestions.':'History personalisation is off. Existing travel data and approved lessons were not deleted.')+(uiStorageFailed?' This preference could not be saved; it applies only to this session.':'');
+ privacyNotice=(enabled?'Past visits, saved places and approved lessons may now inform suggestions.':'History personalisation is off. Existing travel data and approved lessons were not deleted.')+(inAccountMode()?' Choose Save to account to update your cloud preference.':uiStorageFailed?' This preference could not be saved; it applies only to this session.':'');
  if(current==='privacy')go('privacy',false,false,true);return true;
 }
 const PRIVACY_CATEGORIES=Object.freeze({savedPlaces:'saved places',feedback:'feedback',issues:'recorded issues',retrospectives:'trip reviews',memories:'approved and pending lessons'});
@@ -836,12 +851,13 @@ function eraseCategory(category){
  if(!privacyUsable()||storageReadFailed||!Object.hasOwn(PRIVACY_CATEGORIES,category))return;
  const count=state[category].length;if(!count){privacyNotice='There are no '+PRIVACY_CATEGORIES[category]+' to delete.';go('privacy');return;}
  const extra=category==='retrospectives'?' Approved or pending lessons are separate; delete them separately if desired.':'';
- if(!confirm('Permanently delete '+count+' '+PRIVACY_CATEGORIES[category]+' stored in this browser?'+extra))return;
+ if(!confirm('Permanently delete '+count+' '+PRIVACY_CATEGORIES[category]+(inAccountMode()?' from this account session? Choose Save to account to apply the deletion to your saved workspace.':' stored in this browser?')+extra))return;
  if(!commitRecordChange(()=>{state[category]=[];})){privacyNotice='Deletion was blocked. Saved records are unchanged.';go('privacy');return;}
- ui.sections=Object.create(null);saveUi();assistantMessages=[];issue='';privacyNotice='Deleted '+PRIVACY_CATEGORIES[category]+' from the saved local records.';go('privacy',false,false,true);
+ ui.sections=Object.create(null);saveUi();assistantMessages=[];issue='';privacyNotice='Deleted '+PRIVACY_CATEGORIES[category]+(inAccountMode()?' from the account session. Choose Save to account to apply this change.':' from the saved local records.');go('privacy',false,false,true);
 }
 function eraseAllLocalData(){
  if(!privacyUsable())return;
+ if(inAccountMode()){go('account');return;} // never wipe guest records from the account context
  const confirmation=document.getElementById('eraseConfirm')?.value||'';
  if(confirmation!=='DELETE'){privacyNotice='Type DELETE exactly to confirm. No data was removed.';go('privacy');return;}
  if(!confirm('Permanently remove all Travel Companion data from this browser, including trips, history, reviews, lessons, feedback and preferences? This does not delete downloaded files or data on other devices.'))return;
@@ -858,17 +874,17 @@ function eraseAllLocalData(){
  go('privacy',false,true,true); // go() must not automatically rewrite cleared preferences
 }
 function pagePrivacy(){
- const isolated=!privacyUsable(),context=demoMode?'Sample trip':temporaryMode?'Temporary session':'Saved browser mode';
- const status=storageReadFailed&&!isolated?'Saved records require recovery. The original data has not been overwritten.':isolated?'You are using memory-only records; exit to manage real saved data.':'No account or server is connected. Your records are stored on this browser, not in an authenticated vault.';
+ const isolated=!privacyUsable(),context=demoMode?'Sample trip':temporaryMode?'Temporary session':inAccountMode()?'Account mode':'Saved browser mode';
+ const status=storageReadFailed&&!isolated?'Saved records require recovery. The original data has not been overwritten.':isolated?'You are using memory-only records; exit to manage real saved data.':inAccountMode()?'Your account records are held in this tab and saved to your authenticated cloud workspace only when you choose Save to account. Device-local guest records are separate.':'Guest records are stored on this browser, not in an authenticated vault. You can optionally sign in to use a private account workspace when the backend is configured.';
  const labels=[['savedPlaces','Saved places'],['feedback','Feedback'],['issues','Recorded issues'],['retrospectives','Trip reviews'],['memories','Travel lessons']];
- return `<section class="panel privacy-panel"><div class="row"><h2>Privacy &amp; Security</h2><span class="tag">${context}</span></div><p class="muted">Understand what stays on your device and choose how your information is used.</p>${privacyNotice?`<div class="record-message" role="status">${esc(privacyNotice)}</div>`:''}
- <section class="privacy-card"><h3>Where your data lives</h3><p>${esc(status)}</p><p class="muted">People with access to this browser profile or scripts on the same website origin may be able to read local records. Do not enter passwords, payment details, passport numbers, precise home addresses or sensitive family information.</p>
+ return `<section class="panel privacy-panel"><div class="row"><h2>Privacy &amp; Security</h2><span class="tag">${context}</span></div><p class="muted">Understand where your information is stored and choose how it is used.</p>${privacyNotice?`<div class="record-message" role="status">${esc(privacyNotice)}</div>`:''}
+ <section class="privacy-card"><h3>Where your data lives</h3><p>${esc(status)}</p><p class="muted">People with access to this browser profile, an active session, or scripts on the same website origin may be able to read records. Do not enter passwords, payment details, passport numbers, precise home addresses or sensitive family information.</p>
  ${isolated?'<div class="callout">Exit the '+(demoMode?'sample trip':'temporary session')+' to manage saved records.</div>':'<button class="btn primary" data-action="enterTemporary">Start a temporary session</button><p class="muted">Starts an empty session with no saved travel data. Changes disappear on exit or refresh; existing records remain unchanged.</p>'}</section>
  <section class="privacy-card"><h3>Personalisation &amp; consent</h3><p>Current trip details are always used to help plan your trip. Optional history personalisation uses past completed activities, saved places and only individually approved lessons.</p><label class="privacy-toggle"><input type="checkbox" id="historyConsent" data-change="historyConsent" ${personalisationEnabled()?'checked':''} ${isolated?'disabled':''}><span><b>Use my travel history and approved lessons</b><small>${personalisationEnabled()?'On · you can turn this off without deleting records.':'Off · your stored history is not used for recommendations.'}</small></span></label><button class="btn" data-action="go" data-arg="memory">Manage individual lessons</button><p class="muted">The sample demonstrates personalised suggestions with example data. No information is sent to an AI service.</p></section>
- <section class="privacy-card"><h3>Location &amp; account protection</h3><p><b>Precise location:</b> Not requested. External map and source links open only when you choose them; those sites have their own privacy policies.</p><p><b>Accounts &amp; family sharing:</b> Not available in this prototype. Secure sign-in and server-side permissions are planned for PR-010 and later.</p></section>
+ <section class="privacy-card"><h3>Location &amp; account protection</h3><p><b>Precise location:</b> Not requested. External map and source links open only when you choose them; those sites have their own privacy policies.</p><p><b>Accounts:</b> Optional email-code sign-in and owner-scoped cloud storage when configured. Family sharing remains a later release.</p><button class="btn" data-action="go" data-arg="account">My account</button></section>
  <section class="privacy-card"><h3>Download your data</h3><p>A password-protected backup is recommended. The backup may contain confidential trip information. It is downloaded on your device only.</p><button class="btn primary" data-action="exportLocalData" ${isolated||storageReadFailed?'disabled':''}>Download backup</button><p class="muted">No automatic upload or restore. Keep the password safely; we cannot recover it.</p></section>
- <section class="privacy-card"><h3>Delete selected records</h3><p class="muted">Only the chosen category is removed. Trip reviews and approved lessons are separate.</p><div class="privacy-categories">${labels.map(([k,label])=>`<div class="row"><span><b>${label}</b> · ${state[k].length}</span><button class="btn danger" data-action="eraseCategory" data-arg="${k}" ${isolated||storageReadFailed||!state[k].length?'disabled':''}>Delete ${label.toLowerCase()}</button></div>`).join('')}</div></section>
- <section class="privacy-card privacy-danger"><h3>Delete all app data</h3><p>Remove local travel records, saved preferences, and older Travel Companion storage on this browser. This cannot be undone. Download a backup first if you need it.</p><label for="eraseConfirm">Type DELETE to confirm</label><input class="field" id="eraseConfirm" autocomplete="off" placeholder="DELETE" ${isolated?'disabled':''}><button class="btn danger" data-action="eraseAllLocalData" ${isolated?'disabled':''}>Delete all local app data</button><p class="muted">Other websites, other devices and files already downloaded are not affected.</p></section></section>`;
+ <section class="privacy-card"><h3>Delete selected records</h3><p class="muted">Only the chosen category is removed. Trip reviews and approved lessons are separate. ${inAccountMode()?'Save to account to apply changes to cloud storage.':''}</p><div class="privacy-categories">${labels.map(([k,label])=>`<div class="row"><span><b>${label}</b> · ${state[k].length}</span><button class="btn danger" data-action="eraseCategory" data-arg="${k}" ${isolated||storageReadFailed||!state[k].length?'disabled':''}>Delete ${label.toLowerCase()}</button></div>`).join('')}</div></section>
+ ${inAccountMode()?'<section class="privacy-card privacy-danger"><h3>Delete all account travel records</h3><p>Manage complete cloud workspace deletion in My account. Guest records will not be affected.</p><button class="btn danger" data-action="go" data-arg="account">Manage account deletion</button></section>':` <section class="privacy-card privacy-danger"><h3>Delete all app data</h3><p>Remove local travel records, saved preferences, and older Travel Companion storage on this browser. This cannot be undone. Download a backup first if you need it.</p><label for="eraseConfirm">Type DELETE to confirm</label><input class="field" id="eraseConfirm" autocomplete="off" placeholder="DELETE" ${isolated?'disabled':''}><button class="btn danger" data-action="eraseAllLocalData" ${isolated?'disabled':''}>Delete all local app data</button><p class="muted">Other websites, other devices and files already downloaded are not affected.</p></section>`}</section>`;
 }
 function canExportReal(){
  if(demoMode){alert('Practice data is temporary. Exit the sample trip to export your real travel data.');return false;}
@@ -905,10 +921,10 @@ async function submitEncryptedBackup(event){
  event?.preventDefault();if(backupBusy||!canExportReal())return;
  const pass=document.getElementById('backupPassword')?.value||'',confirmation=document.getElementById('backupConfirm')?.value||'',msg=document.getElementById('backupStatus'),button=document.getElementById('backupEncryptButton');
  if(pass.length<12||pass.length>200||pass!==confirmation){if(msg)msg.textContent='Use matching passphrases of 12–200 characters.';return;}
- const token=++backupEpoch,original=lastKnownRaw;backupBusy=true;if(button)button.disabled=true;clearBackupFields();if(msg)msg.textContent='Encrypting on this device…';
+ const token=++backupEpoch,original=lastKnownRaw,originalState=JSON.stringify(state),originalAccount=inAccountMode();backupBusy=true;if(button)button.disabled=true;clearBackupFields();if(msg)msg.textContent='Encrypting on this device…';
  try{
   const payload=await encryptBackupPayload(JSON.stringify(state),pass);
-  if(token!==backupEpoch||!document.getElementById('backupDialog')?.open||!privacyUsable()||storageReadFailed||original!==lastKnownRaw||!storeMatches())return;
+  if(token!==backupEpoch||!document.getElementById('backupDialog')?.open||!privacyUsable()||storageReadFailed||original!==lastKnownRaw||originalState!==JSON.stringify(state)||originalAccount!==inAccountMode()||!storeMatches())return;
   downloadData(JSON.stringify(payload,null,2),'travel-companion-protected-'+new Date().toISOString().slice(0,10)+'.json');closeBackup();
  }catch(e){if(token===backupEpoch&&msg)msg.textContent='Could not create the encrypted backup. Use HTTPS and a supported browser, or cancel. No unencrypted copy was downloaded.';}
  finally{if(token===backupEpoch){backupBusy=false;if(button)button.disabled=false;}}
@@ -948,7 +964,7 @@ function sendAssistantMessage(event) {
   const box=document.getElementById('assistantMessages');
   if(box)box.scrollTop=box.scrollHeight;
 }
-const pages = { home: pageHome, trip: pageTrip, explore: pageExplore, help: pageHelp, review: pageReview, memory: pageMemory, feedback: pageFeedback, privacy: pagePrivacy };
+const pages = { home: pageHome, trip: pageTrip, explore: pageExplore, help: pageHelp, review: pageReview, memory: pageMemory, feedback: pageFeedback, privacy: pagePrivacy, account:()=>typeof tcAccount==='undefined'?'<section class="panel"><h2>My account</h2><p>Account connection is unavailable.</p></section>':tcAccount.page() };
 function toggleMore(force) {
   const menu=document.getElementById('mobileMore'), button=document.getElementById('moreButton');
   if (!menu || !button) return;
@@ -958,6 +974,7 @@ function toggleMore(force) {
 }
 function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   if(!Object.hasOwn(pages,p))return false;
+  if(current==='account'&&p!=='account'&&accountBusy()){alert('Wait for the account operation to finish first.');return false;}
   if(current==='trip'&&tripDirty&&!forceRecordRender&&!tripCanLeave())return false;
   tripDirty=false;
   const active=activeRecordForm();
@@ -967,15 +984,15 @@ function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   if(p!=='explore')guideBackStack=[];
   if(['review','feedback'].includes(p)&&current!==p){recordTabs[p]='form';if(p==='review')reviewStep=0;else feedbackStep=0;}
   if(p!=='home'&&p!=='privacy'&&!ui.welcomeDone)saveWelcome();
-  const priorRoute=renderedRoute;current=p;renderedRoute=routeKey(p); renderMarkup(content,(storageReadFailed?'<div class="callout" role="alert">Saved data could not be read. Saving is disabled to protect existing browser storage. Do not clear site data until you have backed it up.</div>':'')+(demoMode?'<div class="sample-banner" role="status"><div><b>Sample trip · practice mode</b><small>Changes are temporary and never affect your real trips.</small></div><button class="btn" data-action="exitSample">Exit sample</button></div>':temporaryMode?'<div class="sample-banner" role="status"><div><b>Temporary session</b><small>No travel records will be saved. Exit or reload discards this session.</small></div><button class="btn" data-action="exitTemporary">Exit temporary session</button></div>':'')+'<div id="tourRegion">'+tourCoach()+'</div>'+pages[p]());
+  const priorRoute=renderedRoute;current=p;renderedRoute=routeKey(p); renderMarkup(content,(storageReadFailed?'<div class="callout" role="alert">Saved data could not be read. Saving is disabled to protect existing browser storage. Do not clear site data until you have backed it up.</div>':'')+(demoMode?'<div class="sample-banner" role="status"><div><b>Sample trip · practice mode</b><small>Changes are temporary and never affect your real trips.</small></div><button class="btn" data-action="exitSample">Exit sample</button></div>':temporaryMode?'<div class="sample-banner" role="status"><div><b>Temporary session</b><small>No travel records will be saved. Exit or reload discards this session.</small></div><button class="btn" data-action="exitTemporary">Exit temporary session</button></div>':'')+(inAccountMode()?tcAccount.banner():'')+'<div id="tourRegion">'+tourCoach()+'</div>'+pages[p]());
   document.querySelectorAll('[data-page]').forEach(b=>{
     const active=b.dataset.page===p; b.classList.toggle('active',active);
     if(b.setAttribute)b.setAttribute('aria-current',active?'page':'false');
   });
-  const localNote=document.getElementById('localNote');if(localNote)localNote.textContent=demoMode||temporaryMode?'Temporary session · not saved':'Saved on this device';
-  const desktopMore=document.getElementById('desktopMore');if(desktopMore&&['review','memory','feedback','privacy'].includes(p))desktopMore.open=true;
+  const localNote=document.getElementById('localNote');if(localNote)localNote.textContent=demoMode||temporaryMode?'Temporary session · not saved':inAccountMode()?'Account workspace · save explicitly':'Saved on this device';
+  const desktopMore=document.getElementById('desktopMore');if(desktopMore&&['review','memory','feedback','privacy','account'].includes(p))desktopMore.open=true;
   const more=document.getElementById('moreButton');
-  if(more && more.classList)more.classList.toggle('active',['review','memory','feedback','privacy'].includes(p));
+  if(more && more.classList)more.classList.toggle('active',['review','memory','feedback','privacy','account'].includes(p));
   toggleMore(false);
   applyUi();refreshHeaderOffset();restoreRouteScroll(renderedRoute,forceTop);highlightTour();if(forceTop||priorRoute!==renderedRoute){const heading=document.querySelector?.('#content h2');heading?.setAttribute?.('tabindex','-1');heading?.focus?.({preventScroll:true});}return true;
 }
@@ -999,7 +1016,7 @@ function savePlannerProfile() {
 }
 function dateRangeCount(start,end){return Math.floor((new Date(end+'T12:00:00')-new Date(start+'T12:00:00'))/86400000)+1;}
 function startNewTrip(){
- if(!confirm('Start a new trip? Your current saved trip and activities will be archived on this device.'))return;
+ if(!confirm('Start a new trip? Your current trip and activities will be archived in your current workspace.'))return;
  if(!commitRecordChange(()=>{if(state.trip.destination||state.activities.length)state.tripArchive.push({trip:clone(state.trip),activities:clone(state.activities),archivedAt:new Date().toISOString()});state.trip=blankState().trip;state.activities=[];}))return;
  tripDirty=false;assistantMessages=[];selectedGuideKey='';exploreFilter='all';tripView='settings';tripSettingsTab='details';tripNotice='';go('trip',false,false,true);
 }
@@ -1056,7 +1073,7 @@ function deleteMemory(memoryId) { if(!confirm('Delete this travel memory?'))retu
    at interpolation, then reject unexpected DOM structure before insertion.
    This is a template assertion, NOT a general-purpose HTML sanitizer. */
 const VIEW_TAGS=new Set('A ARTICLE B BR BUTTON DD DETAILS DIV DL DT FORM H2 H3 H4 INPUT LABEL LI OPTION P SECTION SELECT SMALL SPAN STRONG SUMMARY TEXTAREA UL'.split(' '));
-const VIEW_ATTRS=new Set('class id style role tabindex hidden disabled type value selected checked name min max maxlength minlength placeholder for required novalidate autocomplete href target rel open rows data-action data-arg data-arg2 data-change data-submit data-tour data-section-key'.split(' '));
+const VIEW_ATTRS=new Set('class id style role tabindex hidden disabled type value selected checked name min max maxlength minlength placeholder for required novalidate autocomplete inputmode href target rel open rows data-action data-arg data-arg2 data-change data-submit data-tour data-section-key'.split(' '));
 const LINK_HOSTS=new Set(['www.google.com',...Object.values(guideSources).map(s=>new URL(s.url).hostname)]);
 function validateViewElement(el){
  if(!VIEW_TAGS.has(el.tagName)||el.namespaceURI!=='http://www.w3.org/1999/xhtml')return false;
@@ -1092,6 +1109,7 @@ const recordKind=v=>['review','feedback'].includes(v);
 const indexArg=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,3})$/.test(v)&&Number(v)<=5000;
 function dispatchAction(name,arg='',arg2=''){
  if(typeof name!=='string'||typeof arg!=='string'||typeof arg2!=='string')return false;
+ if(!arg&&!arg2&&typeof tcAccount!=='undefined'&&tcAccount.dispatch(name))return true;
  if(Object.hasOwn(NO_ARG_ACTIONS,name)&&arg===''&&arg2===''){NO_ARG_ACTIONS[name]();return true;}
  if(Object.hasOwn(INDEX_ACTIONS,name)&&indexArg(arg)&&arg2===''){INDEX_ACTIONS[name](Number(arg));return true;}
  switch(name){
@@ -1144,6 +1162,8 @@ if(document.addEventListener){
    case 'saveRetrospective':saveRetrospective(e);break;
    case 'submitFeedback':submitFeedback(e);break;
    case 'submitEncryptedBackup':void submitEncryptedBackup(e);break;
+   case 'accountSend':if(typeof tcAccount!=='undefined')void tcAccount.send();break;
+   case 'accountVerify':if(typeof tcAccount!=='undefined')void tcAccount.verify();break;
   }
  });
  const backup=document.getElementById('backupDialog');
@@ -1155,11 +1175,12 @@ document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',(
 const moreButton=document.getElementById('moreButton');
 if(moreButton && moreButton.addEventListener)moreButton.addEventListener('click',()=>toggleMore());
 if(document.addEventListener)document.addEventListener('keydown',e=>{if(e.key==='Escape')toggleMore(false);});
-if(window.addEventListener)window.addEventListener('beforeunload',e=>{const active=activeRecordForm();if((active&&formDirty(active))||(current==='trip'&&tripDirty)){e.preventDefault();e.returnValue='';}});
+if(window.addEventListener)window.addEventListener('beforeunload',e=>{const active=activeRecordForm();if((active&&formDirty(active))||(current==='trip'&&tripDirty)||(inAccountMode()&&tcAccount.dirty())){e.preventDefault();e.returnValue='';}});
 if(content?.addEventListener){content.addEventListener('toggle',rememberDisclosure,true);content.addEventListener('input',e=>{if(e.target?.closest?.('#tripSettingsView'))tripDirty=true;});}
 if(window.addEventListener){
  window.addEventListener('resize',refreshHeaderOffset);
  window.addEventListener('storage',event=>{
+  if(inAccountMode())return;
   if(event.key!==UI_KEY&&event.key!==null)return;
   if(consentUnsaved)return;
   const consent=readUi().personalisationConsent;
