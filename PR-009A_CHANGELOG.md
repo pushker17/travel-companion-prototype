@@ -1,0 +1,11 @@
+# PR-009A changelog — 26 December 2026
+- TC-917: compact day summaries, first/current day default, persisted collapsible state, profile/builder/manual form disclosures.
+- TC-918: sticky scrollable day chips; expand/collapse all; jump and focus selected day.
+- TC-919: destination status overview, expandable story/essentials/nearby/source sections, horizontal categories and saved places.
+- TC-920: origin-aware nested guide Back and in-session scroll restoration.
+- TC-921: separate New/Edit and History views of retrospective/feedback; expandable records; preserve drafts and validation.
+- TC-922: memory grouped by approval state; expandable lesson details; expandable issue history.
+- TC-923: user-selectable Classic / Family / Solo / Comfort / Adventure / auto-match; colours and spacing presets.
+- TC-924: independently configurable light/dark/device theme, text size, density and motion; accessible native settings dialog.
+- TC-925: separate preference storage, restore appearance only, malformed/failure fallback.
+- TC-926: smoke regression suite and browser checklist; device/browser, pilot and merge/deployment pending.
