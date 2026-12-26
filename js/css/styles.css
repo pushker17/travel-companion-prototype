@@ -345,3 +345,10 @@ html[data-entry-mode="yes"] body{padding-bottom:16px}
 #pilotPreviewText{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
 #pilotStatus:empty{display:none}
 @media(max-width:420px){.pilot-actions .btn,.pilot-shortcuts .btn{flex:1 1 140px}.pilot-panel,.pilot-form{padding:14px}}
+
+/* PR-010B.1: small, accessible Back affordance; existing shell unchanged. */
+.header-leading{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.app-back{display:grid;place-items:center;width:44px;height:44px;flex:0 0 44px;border:1px solid #ffffff55;border-radius:12px;background:#ffffff14;color:#fff;font-size:24px;line-height:1}
+.app-back[hidden]{display:none!important}.app-back:disabled{opacity:.6}
+.app-back:focus-visible{outline:3px solid #b8e8d4;outline-offset:2px}
+@media(max-width:480px){.header-leading{gap:7px}.header-leading:has(.app-back:not([hidden])) .brand-mark{display:none}.header-leading:has(.app-back:not([hidden])) .brand small{display:none}.header-leading .brand{min-width:0}.header-leading .brand>span:last-child{overflow-wrap:anywhere}}
