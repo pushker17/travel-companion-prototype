@@ -57,3 +57,20 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
 .guide-sources{border:1px solid var(--line);border-radius:13px;padding:13px}.guide-sources summary{cursor:pointer;font-weight:700;font-size:13px}.guide-sources ul{padding-left:20px}.guide-sources p{font-size:12px}
 @media(max-width:720px){.destination-hero{padding:20px;min-height:185px;grid-template-columns:1fr}.guide-hero-icon{display:none}.insight-grid{grid-template-columns:1fr}.guide-actions .btn{flex:1;min-width:110px}.guide-tabs{gap:6px}.guide-tabs button{font-size:12px}.guide-section-head h3{font-size:19px}.guide-visual{min-height:100px}}
 @media(max-width:400px){.essentials-grid{grid-template-columns:1fr}.guide-actions{flex-wrap:wrap}.guide-actions .btn{flex-basis:100%}.guide-breadcrumb{flex-wrap:wrap}.guide-section{margin:20px 0}}
+
+/* PR-009 - use the existing Travel Companion design tokens. */
+.record-panel .record-form,.record-panel .record-history{margin-top:14px}
+.record-form h3,.record-history h3{margin:0}
+.record-form form{margin-top:15px}
+.record-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.record-message{background:#e7f4ec;color:#205d4c;border:1px solid #b9dacc;border-radius:12px;padding:12px;margin-top:12px;overflow-wrap:anywhere}
+.record-message.record-error{background:#fff0ec;color:#9a3c30;border-color:#eebfb3}
+.record-message[hidden]{display:none}
+.field[aria-invalid="true"]{border:2px solid #b44e3d}
+.form-hint{font-size:12px;margin:-7px 0 12px}
+.record-item{padding:15px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.record-item:last-child{border-bottom:0;padding-bottom:0}
+.record-item dl{display:grid;grid-template-columns:minmax(0,115px) minmax(0,1fr);gap:6px 12px;margin:12px 0 0;font-size:13px}
+.record-item dt{color:var(--muted);font-weight:650}
+.record-item dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:400px){.record-item dl{grid-template-columns:1fr;gap:3px}.record-item dd{margin-bottom:6px}.record-actions .btn.primary{flex:1 1 100%}}
