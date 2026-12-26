@@ -16,7 +16,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  await page.locator('#pilotPreviewPanel').waitFor();
  assert.match(await page.locator('#pilotPreviewText').inputValue(),/<b>literal<\/b>/);
  const pending=page.waitForEvent('download');await page.locator('[data-action=downloadPilotReport]').click();const download=await pending;
- assert.match(fs.readFileSync(await download.path(),'utf8'),/PR-010B/);
+ assert.match(fs.readFileSync(await download.path(),'utf8'),/PR-012/);
  await page.locator('#pilotDetails').fill('Changed synthetic report, must preview again.');
  assert.equal(await page.locator('#pilotPreviewPanel').isVisible(),false);
  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:840});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'overflow '+width);}

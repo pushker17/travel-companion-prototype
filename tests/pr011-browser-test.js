@@ -31,7 +31,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await page.getByRole('button',{name:'Facilities & transport',exact:true}).click();await page.getByRole('heading',{name:'Travel essentials'}).waitFor();
   await go('trip');await page.getByRole('button',{name:'Trip settings',exact:true}).click();
   await page.locator('#tripName').fill('PR-011 synthetic trip');await page.locator('#tripDestination').fill('Goa');await page.locator('#tripStartDate').fill('2027-01-10');await page.locator('#tripEndDate').fill('2027-01-11');await page.getByRole('button',{name:/Save trip preferences/}).click();
-  await page.getByRole('button',{name:'Generate day-wise itinerary'}).click();await page.getByText(/Added \d+ suggestions/).waitFor();await page.getByText('Travel DNA planning check',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Generate day-wise itinerary'}).click();await page.getByText(/Added \d+ distinct suggestions/).waitFor();await page.getByText('Travel DNA planning check',{exact:true}).waitFor();
   const data=await page.evaluate(()=>JSON.parse(localStorage.getItem('travelCompanion.pr004.v1')));
   assert.equal(data.travelDNA.focus,'food');assert.equal(data.trip.dna.visit,'60');assert.ok(data.activities.length>=1);assert.ok(data.activities.every(a=>a.durationMinutes<=60));
   await page.reload();await page.locator('[data-action=entryGuest]').click();await text('Welcome, traveller!');

@@ -102,8 +102,29 @@ console.log('PR-010B.1 navigation smoke passed: entry/back/forward, blank guest 
  for(const x of a.listeners.submit)x({target:{tagName:'FORM',dataset:{submit:'accountVerify'}},preventDefault(){}});
  await settle();assert.equal(r('inAccountMode()'),true);assert.equal(r('current'),'home');assert.doesNotMatch(a.html,/Private old trip/);
  r("go('account')");a.history.go(-1);assert.equal(r('current'),'home');assert.equal(r('inAccountMode()'),true);
+ // PR-011: native history discard and account profile staging/recovery.
+ r("go('dna');updateDnaField('daily','240')");a.allow(false);a.history.go(-1);assert.equal(r('current'),'dna');assert.equal(r('dnaDraft.daily'),'240');a.allow(true);
+ r("saveDna();setDnaScope('profile');updateDnaField('focus','nature');saveDna()");
+ assert.equal(r('tcAccount.dirty()'),true);assert.equal(a.storage[K],saved);assert.equal(rows[users['first@example.test'].id],undefined);
+ // PR-012: a confirmed Plan B decision stages only in the current account until explicit save.
+ r("commitRecordChange(()=>state.activities.push({id:'qa-planb',title:'Synthetic account activity',status:'Planned',dayDate:'',startTime:'',durationMinutes:60}));go('trip');openPlanB(0)");
+ assert.equal(r('current'),'planb');assert.equal(r('planBPreview.options[0].type'),'postpone');
+ a.history.go(-1);assert.equal(r('current'),'trip');assert.equal(r('planBPreview'),null);a.history.go(1);assert.equal(r('current'),'planb');
+ assert.equal(r("applyPlanB(planBPreview.options.findIndex(o=>o.type==='postpone'),planBPreview.serial)"),true);
+ assert.equal(r('state.activities[0].status'),'Postponed');assert.equal(a.storage[K],saved);assert.equal(rows[users['first@example.test'].id],undefined);
+ r("dispatchAction('accountSave')");await settle();assert.equal(rows[users['first@example.test'].id].data.activities[0].status,'Postponed');assert.equal(rows[users['first@example.test'].id].data.travelDNA.focus,'nature');assert.equal(rows[users['first@example.test'].id].data.trip.dna.daily,'240');assert.equal(r('tcAccount.dirty()'),false);
  r("go('account');dispatchAction('accountLogout')");await settle();assert.equal(r('current'),'entry');assert.equal(r('inAccountMode()'),false);
  a.history.go(-1);assert.equal(r('current'),'entry');assert.equal(r('inAccountMode()'),false);assert.doesNotMatch(a.html,/first@example.test|Private old trip/);
  assert.equal(a.storage[K],saved);assert.doesNotMatch(JSON.stringify(a.historyEntries),/first@example.test|access-token|refresh-token|private-id/);
+ async function loginFresh(email){
+  const next=boot({[K]:saved},config,false);next.run('entryLogin()');next.field('accountEmail').value=email;
+  const wait=async()=>{for(let i=0;i<100&&next.run('tcAccount.busy()');i++)await new Promise(resolve=>setTimeout(resolve,2));assert.equal(next.run('tcAccount.busy()'),false);};
+  for(const x of next.listeners.submit)x({target:{tagName:'FORM',dataset:{submit:'accountSend'}},preventDefault(){}});
+  await wait();next.field('accountCode').value='123456';
+  for(const x of next.listeners.submit)x({target:{tagName:'FORM',dataset:{submit:'accountVerify'}},preventDefault(){}});
+  await wait();assert.equal(next.run('inAccountMode()'),true);return next;
+ }
+ const second=await loginFresh('second@example.test');assert.equal(second.run('hasDna()'),false);assert.equal(second.run('state.activities.length'),0);assert.equal(second.storage[K],saved);
+ const first=await loginFresh('first@example.test');assert.equal(first.run('effectiveDna().focus'),'nature');assert.equal(first.run('state.activities[0].status'),'Postponed');assert.equal(first.run('effectiveDna().daily'),'240');assert.equal(first.storage[K],saved);
  console.log('PR-010B.1 account navigation isolation passed (simulated auth transport; no live Supabase).');
 })().catch(e=>{console.error(e);process.exitCode=1});

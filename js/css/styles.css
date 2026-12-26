@@ -367,3 +367,13 @@ html[data-entry-mode="yes"] body{padding-bottom:16px}
 .dna-warn{border:1px solid currentColor}
 .dna-actions{flex-wrap:wrap}
 @media(max-width:480px){.dna-panel .dna-fields{grid-template-columns:minmax(0,1fr)}}
+
+/* PR-012 — compact Plan B entry and comparison cards; uses existing themes. */
+.planb-entry{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px;margin:12px 0;border:1px solid var(--line,#b8c8c8);border-radius:12px}
+.planb-entry>div{flex:1 1 170px;min-width:0}
+.planb-entry small{display:block;margin-top:4px;overflow-wrap:anywhere}
+.planb-panel label{display:block;min-width:0}
+.planb-panel select{width:100%;max-width:100%}
+.planb-option h3{margin:0;overflow-wrap:anywhere;min-width:0}
+.planb-option .row,.planb-actions{flex-wrap:wrap}
+.planb-panel .card p{overflow-wrap:anywhere}

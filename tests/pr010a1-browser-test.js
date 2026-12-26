@@ -17,7 +17,7 @@ async function continueGuest(page){
   const K='travelCompanion.pr004.v1',cfg={url:origin,publishableKey:'sb_publishable_browser_test_key',allowNewAccounts:false};
   let row=null;
   await page.route(base,route=>route.fulfill({contentType:'text/html',body:src.replace("connect-src 'none';",'connect-src '+origin+';')}));
-  await page.route('**/js/account-config.js?v=010b',route=>route.fulfill({contentType:'application/javascript',body:'const TC_ACCOUNT_CONFIG='+JSON.stringify(cfg)+';'}));
+  await page.route('**/js/account-config.js?v=012',route=>route.fulfill({contentType:'application/javascript',body:'const TC_ACCOUNT_CONFIG='+JSON.stringify(cfg)+';'}));
   await page.route(origin+'/**',async route=>{
    const req=route.request(),path=req.url().slice(origin.length),body=req.postDataJSON()||{},headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET, POST, OPTIONS','access-control-allow-headers':'apikey, authorization, content-type'};
    if(req.method()==='OPTIONS'){await route.fulfill({status:204,headers});return;}
