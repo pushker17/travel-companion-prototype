@@ -322,3 +322,10 @@ html[data-entry-mode="yes"] body{padding-bottom:16px}
 .journey-row>div{min-width:0}
 .journey-row:last-of-type{border-bottom:0}
 @media(max-width:420px){.entry-choice{grid-template-columns:36px minmax(0,1fr) auto;gap:8px;padding:13px}.entry-icon{width:36px;height:36px}.journey-grid{grid-template-columns:minmax(0,1fr)}.journey-library .btn{max-width:100%;white-space:normal}.journey-row{flex-wrap:wrap}}
+
+/* PR-010A.1: separate, secondary recovery action and responsive temporary notice. */
+.entry-recovery{display:grid;justify-items:start;gap:8px;padding-top:6px;border-top:1px solid var(--line)}
+.entry-recovery p{margin:4px 0 0}
+.fresh-guest-banner>div:first-child{flex:1 1 230px;min-width:0;overflow-wrap:anywhere}
+.fresh-guest-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.fresh-guest-actions .btn{max-width:100%;white-space:normal}
