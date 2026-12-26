@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#103d47">
 <title>Travel Companion — Your journey, connected</title>
-<link rel="stylesheet" href="js/css/styles.css?v=009">
+<link rel="stylesheet" href="js/css/styles.css?v=009a">
 </head>
 <body>
 <header class="app-header">
@@ -13,7 +13,10 @@
     <a class="brand" href="#home" onclick="go('home');return false" aria-label="Travel Companion home">
       <span class="brand-mark" aria-hidden="true">✦</span><span>Travel <strong>Companion</strong><small>Your journey, connected</small></span>
     </a>
-    <button class="header-action" type="button" onclick="go('help')"><span aria-hidden="true">✦</span> <span>Ask your assistant</span></button>
+    <div class="header-tools">
+      <button class="header-action appearance-button" type="button" onclick="openUiSettings()" aria-label="Appearance and accessibility"><span aria-hidden="true">⚙</span> <span>Appearance</span></button>
+      <button class="header-action" type="button" onclick="go('help')" aria-label="Ask your assistant"><span aria-hidden="true">✦</span> <span>Ask your assistant</span></button>
+    </div>
   </div>
 </header>
 <div class="app-shell">
@@ -46,6 +49,22 @@
   <button data-page="help"><span aria-hidden="true">✦</span>Assistant</button>
   <button id="moreButton" type="button" aria-controls="mobileMore" aria-expanded="false"><span aria-hidden="true">···</span>More</button>
 </nav>
-<script src="js/app.js?v=009"></script>
+<dialog id="uiSettings" class="ui-settings" aria-labelledby="uiSettingsTitle">
+  <div class="row"><h2 id="uiSettingsTitle">Make it yours</h2><button type="button" class="btn" onclick="closeUiSettings()" aria-label="Close appearance settings">Close</button></div>
+  <p class="muted">Choose how Travel Companion looks and feels. These choices do not change your trip or travel history.</p>
+  <label for="uiMode">Experience style</label>
+  <select class="field" id="uiMode" onchange="changeUiSetting('mode',this.value)">
+    <option value="classic">Classic · original teal</option><option value="auto">Match my trip (family or solo)</option>
+    <option value="family">Family · green</option><option value="solo">Solo · blue</option><option value="comfort">Comfort · warm amber</option><option value="adventure">Adventure · purple</option>
+  </select>
+  <label for="uiTheme">Appearance</label><select class="field" id="uiTheme" onchange="changeUiSetting('theme',this.value)"><option value="light">Light</option><option value="dark">Dark</option><option value="system">Use device setting</option></select>
+  <label for="uiText">Text size</label><select class="field" id="uiText" onchange="changeUiSetting('text',this.value)"><option value="standard">Standard</option><option value="large">Larger</option></select>
+  <label for="uiDensity">Information density</label><select class="field" id="uiDensity" onchange="changeUiSetting('density',this.value)"><option value="standard">Standard</option><option value="comfortable">Comfortable spacing</option><option value="compact">Compact</option></select>
+  <label class="ui-check"><input type="checkbox" id="uiMotion" onchange="changeUiSetting('motion',this.checked)"> Reduce motion</label>
+  <div id="uiPreview" class="ui-preview"><span class="tag">Preview</span><h3 id="uiPreviewTitle">Travel Companion</h3><p>Plan, explore and enjoy your journey.</p><span class="ui-preview-action">Your selected accent colour</span></div>
+  <div id="uiSaveStatus" class="muted" role="status"></div>
+  <div class="row"><button class="btn" type="button" onclick="resetUiSettings()">Restore original appearance</button><button class="btn primary" type="button" onclick="closeUiSettings()">Done</button></div>
+</dialog>
+<script src="js/app.js?v=009a"></script>
 </body>
 </html>
