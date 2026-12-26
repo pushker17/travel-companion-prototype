@@ -1,4 +1,4 @@
-/* PR-010A.1: Explicit guest recovery, built on consolidated PR-010A.
+/* PR-010B: Pilot readiness and private, explicit feedback handoff on PR-010A.1.
    Keeps the existing HTML shell, navigation, storage key and PR-004 feature flows. */
 const content = document.getElementById('content');
 const STORAGE_KEY = 'travelCompanion.pr004.v1';
@@ -142,6 +142,7 @@ function returnToLanding(message=''){
  entryPending=true;entryStage='choose';entryNotice=String(message||'');go('entry',false,true,true);
 }
 function entryWelcome(){
+ if(!pilotCanLeave())return;
  if(entryPending){entryBack();return;}
  if(inAccountMode()){go('account');return;}
  if(demoMode||temporaryMode||accountBusy()){alert('Exit the sample or temporary session first and wait for account operations to finish.');return;}
@@ -529,11 +530,13 @@ function sampleState(){
  return sample;
 }
 function resetJourneySession(){
+ clearPilotSession();
  journeyCategory='active';journeyLimit=8;journeyDetail=null;journeyActivityLimit=12;
  selectedGuideKey='';guideBackStack=[];nearbyMode='new';guideView='overview';exploreFilter='all';exploreMode='all';exploreList='ideas';assistantMessages=[];issue='';tripView='day';tripSettingsTab='details';tripNotice='';tripDirty=false;sampleDay='';routeScroll={};
  for(const k of ['review','feedback']){forms[k]={edit:null,notice:''};recordTabs[k]='form';}reviewStep=0;feedbackStep=0;
 }
 function enterSample(){
+ if(!pilotCanLeave())return;
  if(accountBusy()){alert('Wait for the account operation to finish first.');return;}
  if(temporaryMode&&!entryScratch){alert('Exit your temporary session before trying the sample trip.');return;}
  if(demoMode){closeHelpCenter();go('home');return;}
@@ -804,7 +807,7 @@ function pageDestinationGuide(g){
 
   <div class="guide-status-overview"><h3>Visit at a glance</h3><div class="status-summary">${statusList.map(([name,status])=>`<div><b>${esc(name)}</b><span class="status-pill ${status==='Documented'?'documented':'unverified'}">${esc(status)}</span></div>`).join('')}</div><p class="muted">Documented does not mean open now. Opening hours, charges and current conditions are not verified. ${esc(g.visit)}</p></div>
   <div class="view-tabs" aria-label="Destination information">${[['overview','Overview'],['nearby','Nearby'],['facilities','Facilities & transport'],['sources','Sources']].map(([v,l])=>`<button class="filter-btn ${guideView===v?'active':''}" aria-pressed="${guideView===v}" data-action="setGuideView" data-arg="${v}">${l}</button>`).join('')}</div>
-  <section class="guide-tab-content">${guideView==='overview'?`<h3>Know before you go</h3>${history}`:guideView==='nearby'?`<h3>Explore nearby</h3>${nearby}`:guideView==='facilities'?`<h3>Travel essentials</h3>${essentials}`:`<h3>Information sources and limitations</h3><ul>${availableSources.map(k=>`<li>${sourceLink(k)}</li>`).join('')}</ul><p class="muted">Curated source review: 25 December 2026. Publication dates vary. The app does not fetch current availability or transport data. Suggested visit durations are editable estimates. Maps open externally.</p>`}</section>
+  <section class="guide-tab-content">${guideView==='overview'?`<h3>Know before you go</h3>${history}`:guideView==='nearby'?`<h3>Explore nearby</h3>${nearby}`:guideView==='facilities'?`<h3>Travel essentials</h3>${essentials}`:`<h3>Information sources and limitations</h3><ul>${availableSources.map(k=>`<li>${sourceLink(k)}</li>`).join('')}</ul><p class="muted">Curated source review: 25 December 2026. Publication dates vary. The app does not fetch current availability or transport data. Suggested visit durations are editable estimates. Maps open externally.</p><button class="btn" data-action="reportGuide">Report outdated information</button>`}</section>
  </section>`;
 }
 function openGuidePlanner(){const el=document.getElementById('guidePlanner');if(el){el.hidden=false;if(el.scrollIntoView)el.scrollIntoView({block:'nearest',behavior:'smooth'});}}
@@ -931,7 +934,7 @@ function textareaMarkup(kind,key,label,value,limit,placeholder,required=false){
 }
 function recordActions(kind){
  const edit=forms[kind].edit!==null;
- return '<div class="record-actions"><button class="btn primary" type="submit">'+(edit?'Save changes':kind==='review'?'Save trip review':inAccountMode()?'Save feedback to session':'Save feedback on this device')+'</button></div>';
+ return '<div class="record-actions"><button class="btn primary" type="submit">'+(edit?'Save changes':kind==='review'?'Save trip review':demoMode||temporaryMode||inAccountMode()?'Save feedback to session':'Save feedback on this device')+'</button></div>';
 }
 const recordTabs={review:'form',feedback:'form'};
 let reviewStep=0,feedbackStep=0;
@@ -958,7 +961,7 @@ function recordHistory(kind){
   const title=kind==='review'?(r.tripName||tripLabel(r.tripId)):(r.category||r.feature||'Earlier feedback');
   const label=kind==='review'?'What went well':'Feedback';
   const detail=kind==='review'?r.wentWell:r.missing;
-  const body='<dl><dt>'+label+'</dt><dd>'+esc(detail||'Not entered')+'</dd>'+ (kind==='review'?'<dt>Could improve</dt><dd>'+esc(r.improve||'Not entered')+'</dd><dt>Lesson</dt><dd>'+esc(r.lesson||'Not entered')+'</dd>':'<dt>Traveller / feature</dt><dd>'+esc([r.traveller,r.feature].filter(Boolean).join(' · ')||'Not recorded')+'</dd><dt>Would use again</dt><dd>'+esc(r.use||'Not recorded')+'</dd>'+(r.other?'<dt>Other comments</dt><dd>'+esc(r.other)+'</dd>':''))+'</dl><div class="record-actions"><button type="button" class="btn" data-action="editRecord" data-arg="'+kind+'" data-arg2="'+i+'">Edit</button><button type="button" class="btn danger" data-action="deleteRecord" data-arg="'+kind+'" data-arg2="'+i+'">Delete</button></div>';
+  const body='<dl><dt>'+label+'</dt><dd>'+esc(detail||'Not entered')+'</dd>'+ (kind==='review'?'<dt>Could improve</dt><dd>'+esc(r.improve||'Not entered')+'</dd><dt>Lesson</dt><dd>'+esc(r.lesson||'Not entered')+'</dd>':'<dt>Traveller / feature</dt><dd>'+esc([r.traveller,r.feature].filter(Boolean).join(' · ')||'Not recorded')+'</dd><dt>Would use again</dt><dd>'+esc(r.use||'Not recorded')+'</dd>'+(r.other?'<dt>Other comments</dt><dd>'+esc(r.other)+'</dd>':''))+'</dl><div class="record-actions"><button type="button" class="btn" data-action="editRecord" data-arg="'+kind+'" data-arg2="'+i+'">Edit</button><button type="button" class="btn danger" data-action="deleteRecord" data-arg="'+kind+'" data-arg2="'+i+'">Delete</button>'+(kind==='feedback'?'<button type="button" class="btn" data-action="pilotFromFeedback" data-arg="'+i+'">Prepare shareable report</button>':'')+'</div>';
   const summary=esc((r.updatedAt||r.createdAt||'Date not recorded')+' · '+ratingText(r.rating));
   return disclosure(sectionKey(kind+'-record',r.id||i),esc(title),body,false,'record-item',summary);
  }).join('');
@@ -981,9 +984,9 @@ function pageReview(){
 }
 function pageFeedback(){
  const v=recordValue('feedback'),editing=forms.feedback.edit!==null;
- return `<section class="panel record-panel"><h2>Help improve this app</h2><p class="muted">${demoMode?'Practice feedback is discarded on exit. Exit the sample to save actual feedback.':temporaryMode?'Temporary feedback is discarded on exit.':inAccountMode()?'Share honest feedback in two short steps. Account feedback is staged in this session and saved privately only when you choose Save to account. No owner feedback inbox is connected.':'Share honest feedback in two short steps. Your entries stay on this device and are not sent to the owner.'}</p>${recordTabBar('feedback')}<div id="feedbackMessage" class="record-message" role="status" tabindex="-1" ${forms.feedback.notice?'':'hidden'}>${esc(forms.feedback.notice)}</div><div id="feedbackFormPanel" ${recordTabs.feedback==='history'?'hidden':''}><div class="card record-form"><div class="row"><h3>${editing?'Edit feedback':'New feedback'}</h3><button class="btn" type="button" data-action="resetRecordForm" data-arg="feedback">${editing?'Cancel edit':'Clear form'}</button></div><p class="tag" id="feedbackStepLabel">Step ${feedbackStep+1} of 2</p><form id="feedbackForm" novalidate data-submit="submitFeedback">
+ return `<section class="panel record-panel"><h2>Help improve this app</h2><p class="muted">${demoMode?'Practice feedback is discarded on exit. Exit the sample to save actual feedback.':temporaryMode?'Temporary feedback is discarded on exit. You can prepare a shareable report first.':inAccountMode()?'Share honest feedback in two short steps. Account feedback is staged in this session and saved privately only when you choose Save to account. No owner feedback inbox is connected.':'Share honest feedback in two short steps. Your entries stay on this device. Prepare a report to send feedback manually.'}</p><div class="pilot-shortcuts"><button class="btn" data-action="openPilot" data-arg="issue">Report an issue</button><button class="btn" data-action="openPilot" data-arg="suggestion">Suggest a feature</button><button class="btn" data-action="openPilot" data-arg="feedback">Share pilot feedback</button></div>${recordTabBar('feedback')}<div id="feedbackMessage" class="record-message" role="status" tabindex="-1" ${forms.feedback.notice?'':'hidden'}>${esc(forms.feedback.notice)}</div><div id="feedbackFormPanel" ${recordTabs.feedback==='history'?'hidden':''}><div class="card record-form"><div class="row"><h3>${editing?'Edit feedback':'New feedback'}</h3><button class="btn" type="button" data-action="resetRecordForm" data-arg="feedback">${editing?'Cancel edit':'Clear form'}</button></div><p class="tag" id="feedbackStepLabel">Step ${feedbackStep+1} of 2</p><form id="feedbackForm" novalidate data-submit="submitFeedback">
  <div id="feedbackStep0" ${feedbackStep===0?'':'hidden'}><h3>Tell us about your experience</h3>${ratingMarkup('feedback',v)}${feedbackSelect('category','Feedback category',v)}${feedbackSelect('traveller','Which best describes you?',v)}${feedbackSelect('feature','Which feature would you use most?',v)}<button class="btn primary" type="button" data-action="nextFeedbackStep">Next →</button></div>
- <div id="feedbackStep1" ${feedbackStep===1?'':'hidden'}><h3>What should we improve?</h3>${textareaMarkup('feedback','missing','What is confusing or missing?',v.missing,1000,'Tell us what you would change...',true)}<p class="muted form-hint">10–1,000 characters.</p>${feedbackSelect('use','Would you use this on your next trip?',v)}${textareaMarkup('feedback','other','Any other comments? (optional)',v.other,1000,'Optional')}<button class="btn" type="button" data-action="setFeedbackStep" data-arg="0">Back</button>${recordActions('feedback')}</div></form></div></div><div id="feedbackHistoryPanel" ${recordTabs.feedback==='form'?'hidden':''}>${recordHistory('feedback')}</div><details class="card record-history"><summary>Keep a backup of your data</summary><p class="muted">Download a local JSON copy of trips, feedback, memories and other saved records. It may contain private details; store it safely. This is a backup, not an import feature.</p><button type="button" class="btn" data-action="exportLocalData" ${demoMode||temporaryMode?'disabled':''}>Export local data</button></details><p class="footer">Do not enter sensitive personal information. ${inAccountMode()?'No owner feedback inbox is connected. Authorised backend administrators may access cloud records.':'Feedback is not transmitted to the product owner.'}</p></section>`;
+ <div id="feedbackStep1" ${feedbackStep===1?'':'hidden'}><h3>What should we improve?</h3>${textareaMarkup('feedback','missing','What is confusing or missing?',v.missing,1000,'Tell us what you would change...',true)}<p class="muted form-hint">10–1,000 characters.</p>${feedbackSelect('use','Would you use this on your next trip?',v)}${textareaMarkup('feedback','other','Any other comments? (optional)',v.other,1000,'Optional')}<button class="btn" type="button" data-action="setFeedbackStep" data-arg="0">Back</button>${recordActions('feedback')}</div></form></div></div><div id="feedbackHistoryPanel" ${recordTabs.feedback==='form'?'hidden':''}>${recordHistory('feedback')}</div><details class="card record-history"><summary>Keep a backup of your data</summary><p class="muted">Download a local JSON copy of trips, feedback, memories and other saved records. It may contain private details; store it safely. This is a backup, not an import feature.</p><button type="button" class="btn" data-action="exportLocalData" ${demoMode||temporaryMode?'disabled':''}>Export local data</button></details><p class="footer">Do not enter sensitive personal information. ${inAccountMode()?'No owner feedback inbox is connected. Authorised backend administrators may access cloud records.':'Feedback is not transmitted automatically. Open History to prepare a shareable report.'}</p></section>`;
 }
 function commitRecordChange(mutate){
  const before=clone(state);
@@ -1034,6 +1037,7 @@ let privacyNotice='',backupEpoch=0,backupBusy=false;
 const LEGACY_STORAGE_KEY='travel-companion-v02';
 function privacyUsable(){return !demoMode&&!temporaryMode;}
 function enterTemporary(){
+ if(!pilotCanLeave())return;
  if(accountBusy()){alert('Wait for the account operation to finish first.');return;}
  if(demoMode){alert('Exit the sample trip first.');return;}
  if(temporaryMode)return;
@@ -1120,8 +1124,8 @@ async function encryptBackupPayload(raw,password){
  const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encoder.encode(BACKUP_AAD),tagLength:128},key,encoder.encode(raw));
  return {format:'travel-companion.encrypted-backup',version:1,kdf:{name:'PBKDF2',hash:'SHA-256',iterations:BACKUP_ITERATIONS,salt:bytesToBase64(salt)},cipher:{name:'AES-GCM',iv:bytesToBase64(iv),tagLength:128},ciphertext:bytesToBase64(new Uint8Array(encrypted))};
 }
-function downloadData(text,name){
- const blob=new Blob([text],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+function downloadData(text,name,mime='application/json'){
+ const blob=new Blob([text],{type:mime}),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 async function submitEncryptedBackup(event){
@@ -1171,7 +1175,159 @@ function sendAssistantMessage(event) {
   const box=document.getElementById('assistantMessages');
   if(box)box.scrollTop=box.scrollHeight;
 }
-const pages = { entry: pageEntry, journeys: pageJourneys, home: pageHome, trip: pageTrip, explore: pageExplore, help: pageHelp, review: pageReview, memory: pageMemory, feedback: pageFeedback, privacy: pagePrivacy, account:()=>typeof tcAccount==='undefined'?'<section class="panel"><h2>My account</h2><p>Account connection is unavailable.</p></section>':tcAccount.page() };
+/* PR-010B: pilot reports. Explicit, editable, memory-only handoff; no owner inbox,
+   telemetry, automatic uploads, live data or private travel-record export. */
+const APP_RELEASE='PR-010B';
+const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
+const PILOT_SCREENS=Object.freeze({home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
+const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
+const PILOT_SEVERITY=Object.freeze({'':'Not sure',blocked:'Cannot complete a task',major:'Task difficult or incorrect',minor:'Small improvement'});
+const PILOT_FIELDS=Object.freeze({kind:'pilotKind',screen:'pilotScreen',device:'pilotDevice',severity:'pilotSeverity',summary:'pilotSummary',details:'pilotDetails',expected:'pilotExpected',place:'pilotPlace',evidence:'pilotEvidence'});
+const PILOT_LIMITS=Object.freeze({summary:120,details:3000,expected:800,place:120,evidence:350});
+let pilotDraft=null,pilotPreview='',pilotStatus='',pilotEpoch=0;
+function makePilotDraft(kind='issue',screen='other'){
+ return {kind:Object.hasOwn(PILOT_KINDS,kind)?kind:'issue',screen:Object.hasOwn(PILOT_SCREENS,screen)?screen:'other',device:'',severity:'',summary:'',details:'',expected:'',place:'',evidence:''};
+}
+function clearPilotSession(){pilotDraft=null;pilotPreview='';pilotStatus='';pilotEpoch++;}
+function pilotCanLeave(){if(current!=='pilot')return true;readPilotFields();return !pilotHasContent()||confirm('Leave this unsent pilot report? Its draft will be discarded.');}
+function pilotHasContent(d=pilotDraft){return !!d&&Object.keys(PILOT_LIMITS).some(k=>String(d[k]||'').trim());}
+function pilotMessage(msg){pilotStatus=msg;const el=document.getElementById('pilotStatus');if(current==='pilot'&&el)el.textContent=msg;}
+function pilotHidePreview(){
+ pilotPreview='';pilotEpoch++;const p=document.getElementById('pilotPreviewPanel');if(p)p.hidden=true;
+ const t=document.getElementById('pilotPreviewText');if(t)t.value='';
+}
+function readPilotFields(){
+ const d=pilotDraft||makePilotDraft();
+ for(const [k,id] of Object.entries(PILOT_FIELDS)){const el=document.getElementById(id);if(el&&typeof el.value==='string')d[k]=el.value;}
+ pilotDraft=d;return d;
+}
+function updatePilotField(target){
+ if(current!=='pilot'||entryPending||!pilotDraft||!target)return;
+ const k=Object.keys(PILOT_FIELDS).find(k=>PILOT_FIELDS[k]===target.id);
+ if(!k||!['INPUT','SELECT','TEXTAREA'].includes(target.tagName)||typeof target.value!=='string')return;
+ pilotDraft[k]=target.value;
+ pilotHidePreview();pilotMessage('');
+ const correction=document.getElementById('pilotCorrectionFields'),issue=document.getElementById('pilotIssueFields');
+ if(correction)correction.hidden=pilotDraft.kind!=='correction';if(issue)issue.hidden=pilotDraft.kind!=='issue';
+}
+function openPilotDraft(next){
+ if(entryPending||accountBusy())return false;
+ if(current==='pilot')readPilotFields();
+ if(pilotHasContent()&&!confirm('Replace the current unsent pilot report? Its draft will be discarded.'))return false;
+ const old=[pilotDraft,pilotPreview,pilotStatus];
+ pilotDraft=next;pilotPreview='';pilotStatus='';pilotEpoch++;
+ closeHelpCenter();
+ if(!go('pilot',false,false,true)){[pilotDraft,pilotPreview,pilotStatus]=old;return false;}
+ return true;
+}
+function openPilot(kind){return openPilotDraft(makePilotDraft(kind,current));}
+function reportGuide(){
+ if(current!=='explore'||!selectedGuideKey)return;
+ const g=guideByKey(selectedGuideKey);if(!g)return;
+ const form=document.getElementById('guidePlanner');
+ if(form&&!form.hidden&&!confirm('Leave the unsaved add-to-itinerary form?'))return;
+ const d=makePilotDraft('correction','explore');d.place=g.name;openPilotDraft(d);
+}
+function pilotFromFeedback(index){
+ if(current!=='feedback'||entryPending||!Number.isInteger(index))return;
+ const r=state.feedback[index];if(!r)return;
+ const d=makePilotDraft('feedback','feedback');
+ // Explicitly chosen record only: no IDs, timestamps, account email, trip data or other records.
+ d.summary='Feedback on '+String(r.category||'Travel Companion').slice(0,90);
+ d.details=[['Rating',ratingText(r.rating)],['Traveller',r.traveller],['Feature',r.feature],['Feedback',r.missing],['Use again',r.use],['Other comments',r.other]].filter(([,v])=>v!=null&&String(v).trim()).map(([k,v])=>k+': '+String(v)).join('\n').slice(0,PILOT_LIMITS.details);
+ return openPilotDraft(d);
+}
+function pilotSelect(key,label,options,value){
+ return '<label for="'+PILOT_FIELDS[key]+'">'+esc(label)+'</label><select class="field" id="'+PILOT_FIELDS[key]+'">'+Object.entries(options).map(([k,v])=>'<option value="'+esc(k)+'" '+(value===k?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select>';
+}
+function pilotText(key,label,value,area=false,placeholder=''){
+ const id=PILOT_FIELDS[key],max=PILOT_LIMITS[key];
+ return '<label for="'+id+'">'+esc(label)+'</label>'+(area?'<textarea class="field" id="'+id+'" maxlength="'+max+'" rows="4" placeholder="'+esc(placeholder)+'">'+esc(value)+'</textarea>':'<input class="field" id="'+id+'" type="text" maxlength="'+max+'" autocomplete="off" placeholder="'+esc(placeholder)+'" value="'+esc(value)+'">');
+}
+function pagePilot(){
+ if(!pilotDraft)pilotDraft=makePilotDraft();
+ const d=pilotDraft;
+ const nativeShare=typeof navigator!=='undefined'&&typeof navigator.share==='function';
+ return `<section class="panel pilot-panel"><div class="row"><div><h2>Pilot help &amp; reports</h2><p class="muted">Help us improve your travel experience.</p></div><span class="tag">${APP_RELEASE}</span></div>
+ <details class="card pilot-faq"><summary>Quick guide &amp; common questions</summary>
+ <details><summary>How do I begin a trip?</summary><p>Home → Create a new trip. Add dates and preferences, then build a day-wise plan. Try a sample trip if you want to practise.</p></details>
+ <details><summary>Where did my saved guest trip go?</summary><p>Continue as guest always opens a blank Home. If this browser has earlier records, the new session is temporary. Choose Recover saved guest trips to access the earlier workspace. To keep a new trip on this device, recover first and then create a new trip. The previous trip is archived. Do not clear browser data.</p></details>
+ <details><summary>Is feedback sent automatically?</summary><p>No. Your feedback form saves locally or in your current account/session. To send feedback to the pilot owner, prepare a report, review the text, then use Copy, Share or Download and send it through your agreed contact channel. There is no connected feedback inbox.</p></details>
+ <details><summary>Are facilities and travel times live?</summary><p>No. The initial guides cover selected North Goa places. Documented amenities are not a guarantee of current availability. Route durations and current conditions are not verified; confirm with official sources or a suitable provider.</p></details>
+ <details><summary>Can I access my records on other devices?</summary><p>Guest records belong to this browser profile only. Temporary or sample records disappear on exit. Account sign-in and cloud storage are optional and may not be connected in this pilot. A protected data backup is available in Privacy &amp; Security for saved workspaces, but automatic restore is not yet available.</p></details>
+ <details><summary>What if I lose internet access?</summary><p>An open page may continue to operate with its local data, but reopening offline is not guaranteed. Live maps and external sources require connectivity. Full offline support is planned, not yet implemented.</p></details>
+ </details>
+ <section class="card pilot-form"><div class="row"><div><h3>Prepare a report</h3><p class="muted">Share only information you choose. Do not include passwords, booking references, identity documents, contact details, private trip data or payment details.</p></div><button class="btn" type="button" data-action="clearPilotDraft">New / clear</button></div>
+ <form id="pilotForm" novalidate data-submit="previewPilot">
+ ${pilotSelect('kind','Report type',PILOT_KINDS,d.kind)}
+ ${pilotSelect('screen','Where in the app?',PILOT_SCREENS,d.screen)}
+ ${pilotText('summary','Short title *',d.summary,false,'e.g. Cannot open day plan')}
+ <div id="pilotCorrectionFields" ${d.kind==='correction'?'':'hidden'}>${pilotText('place','Place or guide name *',d.place,false,'e.g. Candolim Beach')}${pilotText('evidence','Source or observation (optional)',d.evidence,true,'Public source, date, or non-personal observation')}</div>
+ ${pilotText('details','What happened or what would help? *',d.details,true,'Describe the problem, steps to reproduce, or your suggestion.')}
+ <details class="card pilot-extra"><summary>More details (optional)</summary><div id="pilotIssueFields" ${d.kind==='issue'?'':'hidden'}>${pilotSelect('severity','How much does this affect you?',PILOT_SEVERITY,d.severity)}</div>${pilotSelect('device','Device (optional)',PILOT_DEVICES,d.device)}${pilotText('expected','What should happen instead?',d.expected,true,'What did you expect?')}</details>
+ <button class="btn primary" type="submit">Review report</button>
+ </form><p class="record-message" id="pilotStatus" role="status" tabindex="-1">${esc(pilotStatus)}</p>
+ <section class="card pilot-preview" id="pilotPreviewPanel" ${pilotPreview?'':'hidden'}><h3>Review before sharing</h3><p class="muted">Only this text will be copied, shared or downloaded. Remove anything private by editing the form and reviewing again.</p><label for="pilotPreviewText">Report text (select to copy manually if needed)</label><textarea class="field" readonly rows="9" id="pilotPreviewText">${esc(pilotPreview)}</textarea><div class="pilot-actions"><button class="btn primary" data-action="copyPilotReport">Copy report</button>${nativeShare?'<button class="btn" data-action="sharePilotReport">Share via device</button>':''}<button class="btn" data-action="downloadPilotReport">Download text</button></div><p class="muted">Send the report to your pilot owner using the contact method they provided. Copying or downloading does not send it. No automatic delivery or submission tracking.</p></section>
+ <p class="muted">Drafts exist only in this session. They are cleared when you leave, switch workspaces, reload or choose New / clear.</p>
+ </section><button class="btn" data-action="go" data-arg="feedback">Back to feedback</button></section>`;
+}
+function validatePilotDraft(d){
+ if(!Object.hasOwn(PILOT_KINDS,d.kind))return 'Select a valid report type.';
+ if(!Object.hasOwn(PILOT_SCREENS,d.screen)||!Object.hasOwn(PILOT_DEVICES,d.device)||!Object.hasOwn(PILOT_SEVERITY,d.severity))return 'Select valid report options.';
+ for(const [k,max] of Object.entries(PILOT_LIMITS)){
+  if(typeof d[k]!=='string'||d[k].length>max)return 'One of your fields is too long. Please shorten it.';
+  if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(d[k]))return 'Remove unsupported control characters from your report.';
+ }
+ if(d.summary.trim().length<5)return 'Enter a short title of at least 5 characters.';
+ if(d.details.trim().length<10)return 'Enter at least 10 characters describing what happened or what would help.';
+ if(d.kind==='correction'&&d.place.trim().length<2)return 'Enter the place or guide name.';
+ const selected=[d.summary,d.details,d.expected,...(d.kind==='correction'?[d.place,d.evidence]:[])].join(' ');
+ if(/(?:sb_secret_|sk-(?:proj-)?[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----)/i.test(selected))return 'The report may contain a private credential. Remove it before sharing.';
+ return '';
+}
+function composePilotReport(d){
+ const lines=['Travel Companion pilot report','Release: '+APP_RELEASE,'Type: '+PILOT_KINDS[d.kind],'Screen: '+PILOT_SCREENS[d.screen]];
+ if(d.device)lines.push('Device: '+PILOT_DEVICES[d.device]);
+ if(d.kind==='issue'&&d.severity)lines.push('Impact: '+PILOT_SEVERITY[d.severity]);
+ lines.push('Title: '+d.summary.trim());
+ if(d.kind==='correction'){lines.push('Place / guide: '+d.place.trim());if(d.evidence.trim())lines.push('Observation / source: '+d.evidence.trim());}
+ lines.push('','Details:',d.details.trim());if(d.expected.trim())lines.push('','Expected / suggested improvement:',d.expected.trim());
+ return lines.join('\n');
+}
+function previewPilot(event){
+ event?.preventDefault();if(current!=='pilot'||entryPending)return false;
+ pilotHidePreview();const d=readPilotFields(),error=validatePilotDraft(d);
+ if(error){pilotMessage(error);document.getElementById('pilotStatus')?.focus?.();return false;}
+ pilotPreview=composePilotReport(d);pilotStatus='Report prepared. Nothing has been sent.';
+ go('pilot',false,true,false);document.getElementById('pilotPreviewText')?.focus?.();return true;
+}
+function clearPilotDraft(){
+ if(current!=='pilot'||entryPending)return;
+ readPilotFields();if((pilotHasContent()||pilotPreview)&&!confirm('Clear this unsent pilot report? Existing feedback and travel records are not affected.'))return;
+ clearPilotSession();pilotDraft=makePilotDraft('issue','pilot');pilotStatus='Report cleared.';go('pilot',false,true,true);
+}
+function canHandOffPilot(){return current==='pilot'&&!entryPending&&!!pilotPreview;}
+async function copyPilotReport(){
+ if(!canHandOffPilot())return;
+ const token=pilotEpoch,text=pilotPreview;
+ try{if(typeof navigator==='undefined'||!navigator.clipboard?.writeText)throw Error('Clipboard unavailable');await navigator.clipboard.writeText(text);
+  if(token===pilotEpoch&&current==='pilot')pilotMessage('Report copied. Paste it into your agreed contact channel; nothing has been sent.');
+ }catch{if(token===pilotEpoch&&current==='pilot'){document.getElementById('pilotPreviewText')?.focus?.();document.getElementById('pilotPreviewText')?.select?.();pilotMessage('Clipboard unavailable. Select and copy the report text manually, or download it.');}}
+}
+async function sharePilotReport(){
+ if(!canHandOffPilot())return;
+ const token=pilotEpoch,text=pilotPreview;
+ try{if(typeof navigator==='undefined'||typeof navigator.share!=='function')throw Error('Share unavailable');await navigator.share({title:'Travel Companion pilot report',text});
+  if(token===pilotEpoch&&current==='pilot')pilotMessage('Device share finished. Confirm delivery with your chosen recipient.');
+ }catch{if(token===pilotEpoch&&current==='pilot')pilotMessage('Sharing cancelled or unavailable. Copy or download the report instead.');}
+}
+function downloadPilotReport(){
+ if(!canHandOffPilot())return;
+ try{downloadData(pilotPreview,'travel-companion-pilot-report.txt','text/plain;charset=utf-8');pilotMessage('Text download requested. Send it manually to your pilot owner; nothing has been sent.');}
+ catch{pilotMessage('Download unavailable. Copy the preview text instead.');}
+}
+
+const pages = { entry: pageEntry, journeys: pageJourneys, home: pageHome, trip: pageTrip, explore: pageExplore, help: pageHelp, review: pageReview, memory: pageMemory, feedback: pageFeedback, pilot: pagePilot, privacy: pagePrivacy, account:()=>typeof tcAccount==='undefined'?'<section class="panel"><h2>My account</h2><p>Account connection is unavailable.</p></section>':tcAccount.page() };
 function toggleMore(force) {
   const menu=document.getElementById('mobileMore'), button=document.getElementById('moreButton');
   if (!menu || !button) return;
@@ -1189,6 +1345,7 @@ function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   if(!entryPending&&p==='entry')return false;
   if(current==='account'&&p!=='account'&&accountBusy()){alert('Wait for the account operation to finish first.');return false;}
   if(current==='trip'&&tripDirty&&!forceRecordRender&&!tripCanLeave())return false;
+  if(current==='pilot'&&p!=='pilot'){if(!forceRecordRender&&!pilotCanLeave())return false;clearPilotSession();}
   tripDirty=false;
   const active=activeRecordForm();
   if(active&&!forceRecordRender){if(!canDiscard(active))return false;forms[active]={edit:null,notice:''};if(active==='review')reviewStep=0;else feedbackStep=0;}
@@ -1197,15 +1354,15 @@ function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   if(p!=='explore')guideBackStack=[];
   if(['review','feedback'].includes(p)&&current!==p){recordTabs[p]='form';if(p==='review')reviewStep=0;else feedbackStep=0;}
   if(!entryPending&&p!=='home'&&p!=='privacy'&&!ui.welcomeDone)saveWelcome();
-  const priorRoute=renderedRoute;current=p;renderedRoute=routeKey(p);if(document.documentElement?.dataset)document.documentElement.dataset.entryMode=entryPending?'yes':'no'; renderMarkup(content,(storageReadFailed&&!entryPending&&!temporaryMode&&!demoMode?'<div class="callout" role="alert">Saved data could not be read. Saving is disabled to protect existing browser storage. Do not clear site data until you have backed it up.</div>':'')+(demoMode?'<div class="sample-banner" role="status"><div><b>Sample trip · practice mode</b><small>Changes are temporary and never affect your real trips.</small></div><button class="btn" data-action="exitSample">Exit sample</button></div>':temporaryMode?temporaryBanner():'')+(inAccountMode()?tcAccount.banner():'')+'<div id="tourRegion">'+tourCoach()+'</div>'+pages[p]());
+  const priorRoute=renderedRoute;current=p;renderedRoute=routeKey(p);if(document.documentElement?.dataset)document.documentElement.dataset.entryMode=entryPending?'yes':'no'; renderMarkup(content,(storageReadFailed&&!entryPending&&!temporaryMode&&!demoMode?'<div class="callout" role="alert">Saved data could not be read. Saving is disabled to protect existing browser storage. Do not clear site data until you have backed it up.</div>':'')+(demoMode?'<div class="sample-banner" role="status"><div><b>Sample trip · practice mode</b><small>Changes are temporary and never affect your real trips.</small></div><button class="btn" data-action="exitSample">Exit sample</button></div>':temporaryMode?temporaryBanner():'')+(inAccountMode()?tcAccount.banner():'')+'<div id="tourRegion">'+tourCoach()+'</div>'+pages[p]()+'<p class="pilot-release">Travel Companion · Pilot release '+APP_RELEASE+'</p>');
   document.querySelectorAll('[data-page]').forEach(b=>{
-    const active=b.dataset.page===p; b.classList.toggle('active',active);
+    const active=b.dataset.page===p||(p==='pilot'&&b.dataset.page==='feedback'); b.classList.toggle('active',active);
     if(b.setAttribute)b.setAttribute('aria-current',active?'page':'false');
   });
   const localNote=document.getElementById('localNote');if(localNote)localNote.textContent=demoMode||temporaryMode?'Temporary session · not saved':inAccountMode()?'Account workspace · save explicitly':'Saved on this device';
-  const desktopMore=document.getElementById('desktopMore');if(desktopMore&&['review','memory','feedback','privacy','account','journeys'].includes(p))desktopMore.open=true;
+  const desktopMore=document.getElementById('desktopMore');if(desktopMore&&['review','memory','feedback','privacy','account','journeys','pilot'].includes(p))desktopMore.open=true;
   const more=document.getElementById('moreButton');
-  if(more && more.classList)more.classList.toggle('active',['review','memory','feedback','privacy','account','journeys'].includes(p));
+  if(more && more.classList)more.classList.toggle('active',['review','memory','feedback','privacy','account','journeys','pilot'].includes(p));
   toggleMore(false);
   applyUi();refreshHeaderOffset();restoreRouteScroll(renderedRoute,forceTop);highlightTour();if(forceTop||priorRoute!==renderedRoute){const heading=document.querySelector?.('#content h2');heading?.setAttribute?.('tabindex','-1');heading?.focus?.({preventScroll:true});}return true;
 }
@@ -1286,7 +1443,7 @@ function deleteMemory(memoryId) { if(!confirm('Delete this travel memory?'))retu
    at interpolation, then reject unexpected DOM structure before insertion.
    This is a template assertion, NOT a general-purpose HTML sanitizer. */
 const VIEW_TAGS=new Set('A ARTICLE B BR BUTTON DD DETAILS DIV DL DT FORM H2 H3 H4 INPUT LABEL LI OPTION P SECTION SELECT SMALL SPAN STRONG SUMMARY TEXTAREA UL'.split(' '));
-const VIEW_ATTRS=new Set('class id style role tabindex hidden disabled type value selected checked name min max maxlength minlength placeholder for required novalidate autocomplete inputmode href target rel open rows data-action data-arg data-arg2 data-change data-submit data-tour data-section-key'.split(' '));
+const VIEW_ATTRS=new Set('class id style role tabindex hidden disabled type value selected checked name min max maxlength minlength readonly placeholder for required novalidate autocomplete inputmode href target rel open rows data-action data-arg data-arg2 data-change data-submit data-tour data-section-key'.split(' '));
 const LINK_HOSTS=new Set(['www.google.com',...Object.values(guideSources).map(s=>new URL(s.url).hostname)]);
 function validateViewElement(el){
  if(!VIEW_TAGS.has(el.tagName)||el.namespaceURI!=='http://www.w3.org/1999/xhtml')return false;
@@ -1315,10 +1472,10 @@ const NO_ARG_ACTIONS=Object.freeze({
  enterSample,enterTemporary,eraseAllLocalData,exitSample,exitTemporary,exportLocalData,exportPlainBackup,
  generateItinerary,goToday,moreExplore,nextFeedbackStep,nextReviewStep,openGuidePlanner,openHelpCenter,
  openManualForDay,openToday,openUiSettings,resetUiSettings,savePlannerProfile,setupTrip,startNewTrip,visitTourStep,
- entryBrand,entryBack,entryGuest,entryLogin,entryRecover:recoverGuest,entryWelcome,openJourneys,backJourneys,journeyMore,journeyMoreActivities,homeNewTrip,
+ entryBrand,entryBack,entryGuest,entryLogin,entryRecover:recoverGuest,entryWelcome,reportGuide,clearPilotDraft,copyPilotReport,sharePilotReport,downloadPilotReport,openJourneys,backJourneys,journeyMore,journeyMoreActivities,homeNewTrip,
  helpAppearance:()=>{closeHelpCenter();openUiSettings();}
 });
-const INDEX_ACTIONS=Object.freeze({addRecommendation,deleteActivityByIndex,editActivityByIndex,jumpToDay,openDayIndex,removePlaceByIndex,rescheduleActivity,savePlace,setActivityDone});
+const INDEX_ACTIONS=Object.freeze({pilotFromFeedback,addRecommendation,deleteActivityByIndex,editActivityByIndex,jumpToDay,openDayIndex,removePlaceByIndex,rescheduleActivity,savePlace,setActivityDone});
 const recordKind=v=>['review','feedback'].includes(v);
 const indexArg=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,3})$/.test(v)&&Number(v)<=5000;
 function dispatchAction(name,arg='',arg2=''){
@@ -1328,6 +1485,7 @@ function dispatchAction(name,arg='',arg2=''){
  if(Object.hasOwn(NO_ARG_ACTIONS,name)&&arg===''&&arg2===''){NO_ARG_ACTIONS[name]();return true;}
  if(Object.hasOwn(INDEX_ACTIONS,name)&&indexArg(arg)&&arg2===''){INDEX_ACTIONS[name](Number(arg));return true;}
  switch(name){
+  case 'openPilot':if(Object.hasOwn(PILOT_KINDS,arg)&&!arg2){openPilot(arg);return true;}break;
   case 'go':case 'helpGo':if(Object.hasOwn(pages,arg)&&!arg2){(name==='go'?go:helpGo)(arg);return true;}break;
   case 'beginTour':if(['true','false'].includes(arg)){beginTour(arg==='true');return true;}break;
   case 'moveTour':if(['-1','1'].includes(arg)){moveTour(Number(arg));return true;}break;
@@ -1364,6 +1522,7 @@ if(document.addEventListener){
  });
  document.addEventListener('change',e=>{
   const target=e.target;if(!target?.dataset||target.disabled||entryPending)return;
+  if(current==='pilot')updatePilotField(target);
   switch(target.dataset.change){
    case 'uiSetting':if(['mode','theme','text','density','motion'].includes(target.dataset.arg))changeUiSetting(target.dataset.arg,target.dataset.arg==='motion'?target.checked:target.value);break;
    case 'jumpToDay':if(indexArg(target.value))jumpToDay(Number(target.value));break;
@@ -1379,6 +1538,7 @@ if(document.addEventListener){
    case 'sendAssistantMessage':sendAssistantMessage(e);break;
    case 'saveRetrospective':saveRetrospective(e);break;
    case 'submitFeedback':submitFeedback(e);break;
+   case 'previewPilot':previewPilot(e);break;
    case 'submitEncryptedBackup':void submitEncryptedBackup(e);break;
    case 'accountSend':if(typeof tcAccount!=='undefined')void tcAccount.send();break;
    case 'accountVerify':if(typeof tcAccount!=='undefined')void tcAccount.verify();break;
@@ -1393,12 +1553,12 @@ document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',(
 const moreButton=document.getElementById('moreButton');
 if(moreButton && moreButton.addEventListener)moreButton.addEventListener('click',()=>toggleMore());
 if(document.addEventListener)document.addEventListener('keydown',e=>{if(e.key==='Escape')toggleMore(false);});
-if(window.addEventListener)window.addEventListener('beforeunload',e=>{const active=activeRecordForm();if((active&&formDirty(active))||(current==='trip'&&tripDirty)||(inAccountMode()&&tcAccount.dirty())){e.preventDefault();e.returnValue='';}});
-if(content?.addEventListener){content.addEventListener('toggle',rememberDisclosure,true);content.addEventListener('input',e=>{if(e.target?.closest?.('#tripSettingsView'))tripDirty=true;});}
+if(window.addEventListener)window.addEventListener('beforeunload',e=>{const active=activeRecordForm();if((active&&formDirty(active))||(current==='pilot'&&pilotHasContent())||(current==='trip'&&tripDirty)||(inAccountMode()&&tcAccount.dirty())){e.preventDefault();e.returnValue='';}});
+if(content?.addEventListener){content.addEventListener('toggle',rememberDisclosure,true);content.addEventListener('input',e=>{if(e.target?.closest?.('#tripSettingsView'))tripDirty=true;if(current==='pilot')updatePilotField(e.target);});}
 if(window.addEventListener){
  window.addEventListener('resize',refreshHeaderOffset);
  window.addEventListener('storage',event=>{
-  if(entryPending||inAccountMode())return;
+  if(entryPending||inAccountMode()||entryScratch||demoMode||temporaryMode)return;
   if(event.key!==UI_KEY&&event.key!==null)return;
   if(consentUnsaved)return;
   const consent=readUi().personalisationConsent;

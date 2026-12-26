@@ -1,0 +1,46 @@
+// Node-only functional/markup tests. Reconstruct form field values from rendered markup.
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const code=fs.readFileSync(__dirname+'/../js/app.js','utf8'),key='travelCompanion.pr004.v1';
+const storage={[key]:JSON.stringify({schemaVersion:1,trip:{id:'t1',name:'First trip',startDate:'2027-01-10',endDate:'2027-01-12'},tripArchive:[{trip:{id:'t0',name:'Old trip'},activities:[]}],activities:[{id:'a1',title:'Beach',status:'Planned',dayDate:'2027-01-10',startTime:'10:00',durationMinutes:90}],issues:[{id:'i1',tripId:'t0',category:'Transport delay',status:'Resolved',notes:'Took a bus'},{id:'i2',tripId:'t1',category:'Hotel',status:'Unresolved'}],retrospectives:[{id:'r0',tripId:'t0',rating:'🙂',wentWell:'Old reflection',lesson:'Old lesson',createdAt:'old date'}],memories:[{id:'m0',text:'Approved lesson',approved:true}],feedback:[{id:'f0',traveller:'Family traveller',feature:'Trip planning and itinerary',missing:'Earlier feedback',use:'Definitely',createdAt:'old date'}]})};
+const node=()=>({value:'',textContent:'',style:{},hidden:true,setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]},classList:{toggle(){}},addEventListener(){},focus(){}});
+const decode=s=>s.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
+function boot(){
+ let fields={},html='',fail=false,allow=true,prompts=[];
+ const content={get innerHTML(){return html},set innerHTML(v){html=v;fields={};for(const m of v.matchAll(/<(select|textarea) [^>]*id="([^"]+)"[^>]*>([\s\S]*?)<\/\1>/g)){const n=node();n.value=m[1]==='textarea'?decode(m[3]):decode(m[3].match(/<option value="([^"]*)" selected>/)?.[1]||'');fields[m[2]]=n;}}};
+ const fixed={content};const doc={getElementById(id){return fields[id]||(fixed[id]||=node())},querySelectorAll(){return []},addEventListener(){}};
+ const ctx={document:doc,localStorage:{getItem:k=>storage[k],setItem(k,v){if(fail)throw Error('quota test');storage[k]=v}},window:{scrollTo(){}},console:{...console,error(){},warn(){}},alert(){},confirm:()=>allow,prompt:()=>prompts.shift()??null};
+ ctx.URL=URL;vm.createContext(ctx);vm.runInContext(code,ctx);vm.runInContext("if(localTripAvailable()==='absent')entryGuest();else recoverGuest()",ctx);
+ return {run:s=>vm.runInContext(s,ctx),get html(){return html},set:(id,v)=>doc.getElementById(id).value=v,get:id=>doc.getElementById(id).value,message:k=>doc.getElementById(k+'Message').textContent,fail:v=>fail=v,allow:v=>allow=v,prompts:v=>prompts=v};
+}
+let t=boot();const run=s=>t.run(s);
+const fb={fbRating:'4',fbCategory:'Trip planning',fbTraveller:'Family traveller',fbFeature:'Trip planning and itinerary',fbMissing:'Please add better trip information.',fbUse:'Definitely',fbOther:'Optional comment'};
+const fill=obj=>Object.entries(obj).forEach(([k,v])=>t.set(k,v));
+run("go('feedback')");assert.equal(t.get('fbMissing'),'');assert.match(t.html,/Earlier feedback/);
+run('submitFeedback()');assert.equal(run('state.feedback.length'),1);assert.match(t.message('feedback'),/rating/);
+fill({...fb,fbMissing:'    '});run('submitFeedback()');assert.match(t.message('feedback'),/10 and 1,000/);
+fill({...fb,fbMissing:'x'.repeat(1001)});run('submitFeedback()');assert.match(t.message('feedback'),/10 and 1,000/);fill(fb);t.allow(false);run("go('home')");assert.equal(run('current'),'feedback');assert.equal(t.get('fbMissing'),fb.fbMissing);run("resetRecordForm('feedback')");assert.equal(t.get('fbMissing'),fb.fbMissing);t.allow(true);
+const before=storage[key];t.fail(true);run('submitFeedback()');assert.equal(storage[key],before);assert.equal(run('state.feedback.length'),1);assert.equal(t.get('fbMissing'),fb.fbMissing);assert.match(t.message('feedback'),/Could not save/);t.fail(false);
+run('submitFeedback()');assert.equal(run('state.feedback.length'),2);assert.equal(t.get('fbMissing'),'');assert.equal(t.get('fbRating'),'');assert.match(t.html,/Feedback saved/);
+run('submitFeedback()');assert.equal(run('state.feedback.length'),2);
+fill(fb);run('submitFeedback()');assert.match(t.message('feedback'),/Identical feedback/);assert.equal(run('state.feedback.length'),2);
+run("editRecord('feedback',1)");assert.equal(t.get('fbMissing'),fb.fbMissing);const id=run('state.feedback[1].id');t.set('fbMissing','Updated feedback is helpful.');run('submitFeedback()');assert.equal(run('state.feedback[1].id'),id);assert.equal(run('state.feedback.length'),2);assert.ok(run('state.feedback[1].updatedAt'));
+run("editRecord('feedback',1)");t.set('fbMissing','Discard this unsaved draft');run("resetRecordForm('feedback')");assert.equal(t.get('fbMissing'),'');assert.equal(run('state.feedback[1].missing'),'Updated feedback is helpful.');
+t.allow(false);run("deleteRecord('feedback',1)");assert.equal(run('state.feedback.length'),2);t.allow(true);run("deleteRecord('feedback',1)");assert.equal(run('state.feedback.length'),1);
+run("go('review')");assert.equal(t.get('wentWell'),'');assert.equal(t.get('retroRating'),'');assert.equal(t.get('retroTrip'),'');assert.match(t.html,/Old reflection/);
+run('saveRetrospective()');assert.match(t.message('review'),/Select a trip/);
+fill({retroTrip:'t1',retroRating:'5',wentWell:'   ',improve:'',lesson:''});run('saveRetrospective()');assert.match(t.message('review'),/at least one/);
+fill({wentWell:'x'.repeat(2001)});run('saveRetrospective()');assert.match(t.message('review'),/2,000/);fill({wentWell:'A peaceful visit',lesson:'Visit early'});run('reviewTripChanged()');assert.match(t.run("reviewIssues('t1')"),/Hotel/);assert.doesNotMatch(t.run("reviewIssues('t1')"),/Took a bus/);
+t.fail(true);run('saveRetrospective()');assert.equal(run('state.retrospectives.length'),1);assert.equal(run('state.memories.length'),1);assert.equal(t.get('lesson'),'Visit early');t.fail(false);run('saveRetrospective()');assert.equal(run('state.retrospectives.length'),2);assert.equal(run('state.memories.length'),2);assert.equal(run('state.memories[1].approved'),false);assert.equal(t.get('wentWell'),'');
+fill({retroTrip:'t1',retroRating:'5',wentWell:'Second record'});run('saveRetrospective()');assert.match(t.message('review'),/already has a retrospective/);
+run("editRecord('review',1)");assert.equal(t.get('lesson'),'Visit early');t.set('wentWell','Updated reflection');run('saveRetrospective()');assert.equal(run('state.memories.length'),2);assert.equal(run('state.retrospectives.length'),2);
+run("editRecord('review',1)");t.set('lesson','Visit in the morning instead');run('saveRetrospective()');assert.equal(run('state.memories.length'),3);assert.equal(run('state.memories[0].approved'),true);
+run("editRecord('review',0)");assert.equal(t.get('retroRating'),'3');assert.equal(t.get('retroTrip'),'t0');run("resetRecordForm('review')");
+run("deleteRecord('review',1)");assert.equal(run('state.retrospectives.length'),1);assert.equal(run('state.memories.length'),3);
+run("go('trip')");t.prompts(['Too tired']);run("changeActivityOutcome(0,'Skipped')");assert.equal(run('state.activities[0].status'),'Skipped');assert.equal(run("feasibilityForDay('2027-01-10').count"),0);assert.equal(run('completedCount()'),0);
+run('setActivityDone(0)');assert.equal(run('state.activities[0].status'),'Planned');t.prompts(['Weather']);run("changeActivityOutcome(0,'Postponed')");assert.equal(run('state.activities[0].status'),'Postponed');
+t.prompts(['2027-01-20']);run('rescheduleActivity(0)');assert.equal(run('state.activities[0].status'),'Postponed');
+t.prompts(['2027-01-11','11:00']);run('rescheduleActivity(0)');assert.equal(run('state.activities[0].status'),'Planned');assert.equal(run('state.activities[0].dayDate'),'2027-01-11');
+run('setActivityDone(0)');assert.equal(run('completedCount()'),1);
+t=boot();assert.equal(run('state.feedback.length'),1);assert.equal(run('state.retrospectives.length'),1);assert.equal(run('state.memories.length'),3);assert.equal(run('state.activities[0].status'),'Completed');assert.equal(run('state.tripArchive.length'),1);assert.equal(run('state.issues.length'),2);
+storage[key]='malformed';t=boot();assert.equal(run('persist()'),false);assert.equal(storage[key],'malformed');assert.match(t.html,/Saving is disabled/);
+console.log('PR-009 smoke tests passed: legacy data, blank forms, field validation, failed writes, unsaved changes, duplicate prevention, history edit/delete, trip and issue scope, memory approval, activity outcomes, persistence and corrupt-data protection.');

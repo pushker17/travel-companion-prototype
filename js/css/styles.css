@@ -329,3 +329,19 @@ html[data-entry-mode="yes"] body{padding-bottom:16px}
 .fresh-guest-banner>div:first-child{flex:1 1 230px;min-width:0;overflow-wrap:anywhere}
 .fresh-guest-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .fresh-guest-actions .btn{max-width:100%;white-space:normal}
+
+/* PR-010B: pilot tools only. Shared shell, themes and responsive rules unchanged. */
+.pilot-release{color:var(--muted);text-align:center;font-size:12px;padding:6px 6px 16px;overflow-wrap:anywhere}
+.pilot-panel>.row,.pilot-form>.row{flex-wrap:wrap;align-items:flex-start}
+.pilot-panel p{overflow-wrap:anywhere}
+.pilot-shortcuts,.pilot-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.pilot-form{margin-top:16px;display:grid;gap:10px}
+.pilot-form label{display:block;font-weight:650;margin:8px 0 4px}
+.pilot-form input,.pilot-form select,.pilot-form textarea{max-width:100%;min-width:0;width:100%}
+.pilot-faq>summary,.pilot-faq details>summary{cursor:pointer;font-weight:700;padding:7px 0}
+.pilot-faq details{padding:6px 0;border-top:1px solid var(--line)}
+.pilot-faq details p{margin:6px 0 10px}
+.pilot-preview{min-width:0}
+#pilotPreviewText{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+#pilotStatus:empty{display:none}
+@media(max-width:420px){.pilot-actions .btn,.pilot-shortcuts .btn{flex:1 1 140px}.pilot-panel,.pilot-form{padding:14px}}
