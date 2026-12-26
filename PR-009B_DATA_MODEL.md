@@ -1,0 +1,12 @@
+# PR-009B data contracts
+
+- Existing primary key `travelCompanion.pr004.v1`, schemaVersion 1, unchanged. Existing trips, activities, archives, issues, saved places, feedback, retrospective and memories retain their data. No destructive migration or automatic deletion.
+- New browser without the primary key gets an empty state with an unsaved trip profile. Legacy partial records follow the existing migration defaults. A malformed/unreadable primary value remains write-protected; an empty protected view and warning are shown.
+- Existing UI-only key `travelCompanion.ui.v1` extends the PR-009A preference object:
+  - `welcomeDone`: boolean. Default true when prior real storage exists; false otherwise.
+  - `tourStatus`: new, paused, skipped or completed. `tourStep`: integer 0–5. Invalid values fall back safely. Active tour is in-session; reload offers Resume for paused/in-progress tour instead of forcing navigation.
+  - `focusedDays`: up to 100 bounded trip-key to YYYY-MM-DD / __unassigned__ / empty string mappings. Invalid or out-of-range day falls back to today's or first valid day. Existing appearance preferences and bounded `sections` are preserved. Reset appearance does not clear tour or day choices.
+- Sample mode is a new in-memory state object; the real state object and assistant conversation/issue context are restored on confirmed Exit. `persist()` succeeds in memory only during sample mode; sample writes never touch the primary key, and no sample day selection or disclosure state is written. Export is blocked in sample mode. Refresh discards practice changes. Shared appearance and tour preferences remain presentation-only, not travel recommendations.
+- Record forms: reviewStep (0–2) and feedbackStep (0–1) are session-only. All fields stay mounted across step and History switches. Save is atomic via PR-009 commitRecordChange for review/feedback; invalid inputs reveal the relevant step. Confirmed clear/edit/navigation rules continue. Trip settings have an unsaved-change guard; selected day is separate metadata.
+- Guide and Explore view selection, scroll position, tour active flag, stage/next-action calculation and sample state are session-only. Data is not sent to a server.
+- Privacy: existing JSON backup contains actual local travel records, not UI preferences or sample data. Local data is not synced across devices/accounts. Legacy sample data already persisted by older releases is not removed automatically.

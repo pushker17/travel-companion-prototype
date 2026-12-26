@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#103d47">
 <title>Travel Companion — Your journey, connected</title>
-<link rel="stylesheet" href="js/css/styles.css?v=009a">
+<link rel="stylesheet" href="js/css/styles.css?v=009b">
 </head>
 <body>
 <header class="app-header">
@@ -15,7 +15,7 @@
     </a>
     <div class="header-tools">
       <button class="header-action appearance-button" type="button" onclick="openUiSettings()" aria-label="Appearance and accessibility"><span aria-hidden="true">⚙</span> <span>Appearance</span></button>
-      <button class="header-action" type="button" onclick="go('help')" aria-label="Ask your assistant"><span aria-hidden="true">✦</span> <span>Ask your assistant</span></button>
+      <button class="header-action" type="button" onclick="openHelpCenter()" aria-label="Help and application tour"><span aria-hidden="true">?</span> <span>Help</span></button>
     </div>
   </div>
 </header>
@@ -25,11 +25,13 @@
       <button data-page="home" class="active"><span aria-hidden="true">⌂</span> Home</button>
       <button data-page="trip"><span aria-hidden="true">▣</span> My trip</button>
       <button data-page="explore"><span aria-hidden="true">⌖</span> Explore</button>
-      <button data-page="help"><span aria-hidden="true">✦</span> Travel assistant</button>
+      <button data-page="help"><span aria-hidden="true">✦</span> Ask Companion</button>
       <div class="nav-divider"></div>
-      <button data-page="review"><span aria-hidden="true">✓</span> Trip retrospective</button>
-      <button data-page="memory"><span aria-hidden="true">♡</span> Travel memory</button>
-      <button data-page="feedback"><span aria-hidden="true">✉</span> Give feedback</button>
+      <details id="desktopMore" class="desktop-more"><summary>More options</summary>
+      <button data-page="review"><span aria-hidden="true">✓</span> Trip review</button>
+      <button data-page="memory"><span aria-hidden="true">♡</span> My travel preferences</button>
+      <button data-page="feedback"><span aria-hidden="true">✉</span> Improve this app</button>
+      </details>
     </nav>
     <div class="local-note"><span aria-hidden="true">●</span> Saved on this device</div>
   </aside>
@@ -37,16 +39,16 @@
 </div>
 <div class="mobile-more" id="mobileMore" hidden>
   <nav aria-label="More navigation">
-    <button data-page="review"><span aria-hidden="true">✓</span> Trip retrospective</button>
-    <button data-page="memory"><span aria-hidden="true">♡</span> Travel memory</button>
-    <button data-page="feedback"><span aria-hidden="true">✉</span> Give feedback</button>
+    <button data-page="review"><span aria-hidden="true">✓</span> Trip review</button>
+    <button data-page="memory"><span aria-hidden="true">♡</span> My travel preferences</button>
+    <button data-page="feedback"><span aria-hidden="true">✉</span> Improve this app</button>
   </nav>
 </div>
 <nav class="mobilebar" id="mobileNav" aria-label="Mobile navigation">
   <button data-page="home" class="active"><span aria-hidden="true">⌂</span>Home</button>
   <button data-page="trip"><span aria-hidden="true">▣</span>Trip</button>
   <button data-page="explore"><span aria-hidden="true">⌖</span>Explore</button>
-  <button data-page="help"><span aria-hidden="true">✦</span>Assistant</button>
+  <button data-page="help"><span aria-hidden="true">✦</span>Ask</button>
   <button id="moreButton" type="button" aria-controls="mobileMore" aria-expanded="false"><span aria-hidden="true">···</span>More</button>
 </nav>
 <dialog id="uiSettings" class="ui-settings" aria-labelledby="uiSettingsTitle">
@@ -65,6 +67,12 @@
   <div id="uiSaveStatus" class="muted" role="status"></div>
   <div class="row"><button class="btn" type="button" onclick="resetUiSettings()">Restore original appearance</button><button class="btn primary" type="button" onclick="closeUiSettings()">Done</button></div>
 </dialog>
-<script src="js/app.js?v=009a"></script>
+<dialog id="helpCenter" class="ui-settings help-center" aria-labelledby="helpTitle">
+ <div class="row"><h2 id="helpTitle">How can we help?</h2><button class="btn" type="button" onclick="closeHelpCenter()">Close</button></div>
+ <p>Travel Companion helps you plan a trip, discover places and remember what you enjoyed. Choose a task below.</p>
+ <div class="help-links"><button class="btn primary" onclick="beginTour(false)">Start guided tour</button><button class="btn" id="tourResume" onclick="beginTour(true)" hidden>Resume tour</button><button class="btn" onclick="enterSample()">Try a sample trip</button><button class="btn" onclick="helpGo('trip')">Set trip dates &amp; preferences</button><button class="btn" onclick="helpGo('explore')">Find places &amp; facilities</button><button class="btn" onclick="helpGo('help')">Ask about my trip</button><button class="btn" onclick="helpGo('review')">Review a trip</button><button class="btn" onclick="helpGo('memory')">Manage approved lessons</button><button class="btn" onclick="closeHelpCenter();openUiSettings()">Change colours or text size</button><button class="btn" onclick="helpGo('feedback')">Give feedback or export data</button></div>
+ <p class="muted">Records stay on this device. Guides are curated and the assistant uses local rules: neither verifies live conditions, makes bookings or contacts emergency services.</p>
+</dialog>
+<script src="js/app.js?v=009b"></script>
 </body>
 </html>
