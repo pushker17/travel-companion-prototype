@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#103d47">
 <title>Travel Companion — Your journey, connected</title>
-<link rel="stylesheet" href="js/css/styles.css?v=009c">
+<link rel="stylesheet" href="js/css/styles.css?v=010">
 </head>
 <body>
 <header class="app-header">
@@ -35,6 +35,7 @@
       <button data-page="memory"><span aria-hidden="true">♡</span> My travel preferences</button>
       <button data-page="feedback"><span aria-hidden="true">✉</span> Improve this app</button>
     <button data-page="privacy"><span aria-hidden="true">♙</span> Privacy &amp; Security</button>
+    <button data-page="account"><span aria-hidden="true">◎</span> My account</button>
       </details>
     </nav>
     <div class="local-note" id="localNote">Saved on this device</div>
@@ -47,6 +48,7 @@
     <button data-page="memory"><span aria-hidden="true">♡</span> My travel preferences</button>
     <button data-page="feedback"><span aria-hidden="true">✉</span> Improve this app</button>
     <button data-page="privacy"><span aria-hidden="true">♙</span> Privacy &amp; Security</button>
+    <button data-page="account"><span aria-hidden="true">◎</span> My account</button>
   </nav>
 </div>
 <nav class="mobilebar" id="mobileNav" aria-label="Mobile navigation">
@@ -75,8 +77,8 @@
 <dialog id="helpCenter" class="ui-settings help-center" aria-labelledby="helpTitle">
  <div class="row"><h2 id="helpTitle">How can we help?</h2><button class="btn" type="button" data-action="closeHelpCenter">Close</button></div>
  <p>Travel Companion helps you plan a trip, discover places and remember what you enjoyed. Choose a task below.</p>
- <div class="help-links"><button class="btn primary" data-action="beginTour" data-arg="false">Start guided tour</button><button class="btn" id="tourResume" data-action="beginTour" data-arg="true" hidden>Resume tour</button><button class="btn" data-action="enterSample">Try a sample trip</button><button class="btn" data-action="helpGo" data-arg="trip">Set trip dates &amp; preferences</button><button class="btn" data-action="helpGo" data-arg="explore">Find places &amp; facilities</button><button class="btn" data-action="helpGo" data-arg="help">Ask about my trip</button><button class="btn" data-action="helpGo" data-arg="review">Review a trip</button><button class="btn" data-action="helpGo" data-arg="memory">Manage approved lessons</button><button class="btn" data-action="helpAppearance">Change colours or text size</button><button class="btn" data-action="helpGo" data-arg="feedback">Give feedback</button><button class="btn" data-action="helpGo" data-arg="privacy">Privacy &amp; Security</button></div>
- <p class="muted">Records stay on this device. Guides are curated and the assistant uses local rules: neither verifies live conditions, makes bookings or contacts emergency services.</p>
+ <div class="help-links"><button class="btn primary" data-action="beginTour" data-arg="false">Start guided tour</button><button class="btn" id="tourResume" data-action="beginTour" data-arg="true" hidden>Resume tour</button><button class="btn" data-action="enterSample">Try a sample trip</button><button class="btn" data-action="helpGo" data-arg="trip">Set trip dates &amp; preferences</button><button class="btn" data-action="helpGo" data-arg="explore">Find places &amp; facilities</button><button class="btn" data-action="helpGo" data-arg="help">Ask about my trip</button><button class="btn" data-action="helpGo" data-arg="review">Review a trip</button><button class="btn" data-action="helpGo" data-arg="memory">Manage approved lessons</button><button class="btn" data-action="helpAppearance">Change colours or text size</button><button class="btn" data-action="helpGo" data-arg="feedback">Give feedback</button><button class="btn" data-action="helpGo" data-arg="privacy">Privacy &amp; Security</button><button class="btn" data-action="helpGo" data-arg="account">My account</button></div>
+ <p class="muted">Guest records stay on this device. Optional account records are saved to your private workspace when you choose Save to account. Guides are curated and the assistant uses local rules: neither verifies live conditions, makes bookings or contacts emergency services.</p>
 </dialog>
 <dialog id="backupDialog" class="ui-settings" aria-labelledby="backupTitle">
  <div class="row"><h2 id="backupTitle">Protect your backup</h2><button class="btn" type="button" data-action="closeBackup">Cancel</button></div>
@@ -90,6 +92,9 @@
  <details class="card"><summary>Unencrypted export (advanced)</summary><p class="muted">Anyone with access to the downloaded plaintext file can read it. Only use this if you have a safe reason.</p><button class="btn danger" type="button" data-action="exportPlainBackup">Download unencrypted copy</button></details>
  <p class="muted">The package includes an offline decryption utility. This prototype does not import backups or recover lost passphrases.</p>
 </dialog>
-<script src="js/app.js?v=009c"></script>
+<script src="js/account-config.js?v=010"></script>
+<script src="js/account-client.js?v=010"></script>
+<script src="js/account.js?v=010"></script>
+<script src="js/app.js?v=010"></script>
 </body>
 </html>
