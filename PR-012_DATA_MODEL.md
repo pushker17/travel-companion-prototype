@@ -1,0 +1,12 @@
+# PR-012 data model and security
+**Schema version 1; storage key travelCompanion.pr004.v1 unchanged.**
+No new persisted keys or server model. Uses existing fields:
+- trip, travelDNA, trip.dna: existing active preferences; no changes to their consent model.
+- activities: uses id/title/category/guideKey/dayDate/startTime/durationMinutes/timing/status/recommendationReason/generated/statusReason/statusChangedAt/completionConfirmed.
+- A replacement marks the original Planned row Postponed (reason includes selected scenario), keeps its ID and prior detail, and adds a new Planned row with a new ID. A move updates the same Planned row's timing/day and its recommendation explanation. Postpone only removes a row from active scheduling; not deletion. Add records a new idea. No booking changes.
+- Original records in Completed/Skipped/Postponed states cannot be selected for mutation via Plan B. Missing or duplicate IDs are rejected. Existing action flows still exist.
+- Plan B choices, selected activity, scenario, preview serial and state signature are memory-only. No extra history/URL data; selections are discarded on exit or workspace switch. Browser Forward opens a fresh preview. No new free-text inputs, location tracking, age/medical data or external transmissions.
+- Actions have explicit bounded indices, fixed allowed choices and current-preview serial. Plan B validates the current trip identity, target state, dated slot and duration; recalculates before and after confirmation and rejects modified/stale choices. Existing commitRecordChange/persist guards give rollback on failure and cross-tab stale-write protection. Account writes are staged, with explicit Save to account and existing owner-scope security.
+- Escaped template values and existing HTML tag/attribute validation; existing CSP and read-only CI; no new network calls, credentials, dependencies or data collection. Generic names and estimated timings are explicitly labeled. No third-party or live route service.
+- Existing consent and approved-positive-memory rules remain unchanged. Across-trip duplicate prevention uses only the current trip itinerary, not past trip history unless previous consented ranking already applies.
+- No complete new audit log: original postponed records and existing recommendation/status fields retain decision outcome. Move changes the existing activity date/time and explanation; no separate version log or automatic undo. Existing edit/reschedule/reopen remain available.
