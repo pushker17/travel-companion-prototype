@@ -89,6 +89,7 @@ function pageEntry(){
 }
 function entryBack(){
  if(!entryPending||accountBusy()||inAccountMode())return;
+ const previous=navEntries.get(navPosition-1);if(navBrowser()&&navValid(previous)&&previous.page==='entry'){appBack();return;}
  if(typeof tcAccount!=='undefined')tcAccount.resetEntry();
  entryStage='choose';entryNotice='';go('entry',false,true,true);
 }
@@ -396,7 +397,7 @@ function changeUiSetting(key,value){
  ui[key]=value;if(key==='mode'&&value!=='auto'){ui.text=value==='comfort'?'large':'standard';ui.density=['comfort','family'].includes(value)?'comfortable':value==='solo'?'compact':'standard';syncUiInputs();}saveAppearanceSettings();applyUi();
 }
 function resetUiSettings(){Object.assign(ui,UI_DEFAULTS);saveAppearanceSettings();syncUiInputs();applyUi();}
-function openUiSettings(){syncUiInputs();applyUi();const dialog=document.getElementById('uiSettings');if(dialog?.showModal&&!dialog.open)dialog.showModal();}
+function openUiSettings(){syncUiInputs();applyUi();const dialog=document.getElementById('uiSettings');if(dialog?.showModal&&!dialog.open){dialog.showModal();navOverlayOpen('uiSettings');}}
 function closeUiSettings(){const dialog=document.getElementById('uiSettings');if(dialog?.close&&dialog.open)dialog.close();}
 function sectionKey(scope,key){return scope+':'+encodeURIComponent(String(key??'')).slice(0,190);}
 function sectionOpen(key,defaultOpen=false){return Object.prototype.hasOwnProperty.call(ui.sections,key)?ui.sections[key]:defaultOpen;}
@@ -503,7 +504,7 @@ function moveTour(delta){
 function openHelpCenter(){
  const d=document.getElementById('helpCenter');if(!d)return;
  const status=document.getElementById('tourResume');if(status)status.hidden=ui.tourStatus!=='paused';
- if(d.showModal&&!d.open)d.showModal();
+ if(d.showModal&&!d.open){d.showModal();navOverlayOpen('helpCenter');}
 }
 function closeHelpCenter(){const d=document.getElementById('helpCenter');if(d?.open)d.close?.();}
 function helpGo(p){closeHelpCenter();if(p==='trip')setupTrip();else if(p==='journeys')openJourneys();else go(p);}
@@ -530,10 +531,11 @@ function sampleState(){
  return sample;
 }
 function resetJourneySession(){
+ navResetPending=true;
  clearPilotSession();
  journeyCategory='active';journeyLimit=8;journeyDetail=null;journeyActivityLimit=12;
  selectedGuideKey='';guideBackStack=[];nearbyMode='new';guideView='overview';exploreFilter='all';exploreMode='all';exploreList='ideas';assistantMessages=[];issue='';tripView='day';tripSettingsTab='details';tripNotice='';tripDirty=false;sampleDay='';routeScroll={};
- for(const k of ['review','feedback']){forms[k]={edit:null,notice:''};recordTabs[k]='form';}reviewStep=0;feedbackStep=0;
+ for(const k of ['review','feedback']){forms[k]={edit:null,notice:''};recordTabs[k]='form';recordErrorField[k]=null;}reviewStep=0;feedbackStep=0;
 }
 function enterSample(){
  if(!pilotCanLeave())return;
@@ -633,7 +635,7 @@ function viewJourney(index){
  if(entryPending||!Number.isInteger(index)||!getJourney(index))return;
  journeyDetail=index;journeyActivityLimit=12;go('journeys',false,false,true);
 }
-function backJourneys(){journeyDetail=null;journeyActivityLimit=12;go('journeys',false,false,true);}
+function backJourneys(){const prev=navEntries.get(navPosition-1);if(navBrowser()&&navValid(prev)&&prev.page==='journeys'&&prev.journeyIndex===null){appBack();return;}journeyDetail=null;journeyActivityLimit=12;go('journeys',false,false,true);}
 function canResumeJourney(entry){
  if(!entry||entry.index===-1)return !!entry;
  const id=entry.trip.id;if(!id||state.trip.id===id)return false;
@@ -759,14 +761,18 @@ function setExploreMode(mode){exploreLimit=6;exploreMode=mode;selectedGuideKey='
 function openGuide(key){
  if(!guideByKey(key))return;
  if(current==='explore'&&selectedGuideKey===key)return;
+ const pending=navExtraDraft();if(current==='explore'&&selectedGuideKey&&pending){if(!confirm(pending))return;closeGuidePlanner();}
  captureRouteScroll();guideBackStack.push({page:current,key:current==='explore'?selectedGuideKey:'',mode:nearbyMode,view:guideView});
  selectedGuideKey=key;nearbyMode='new';guideView='overview';go('explore',true,false,true);
 }
 function closeGuide(){
+ const prev=navEntries.get(navPosition-1),origin=guideBackStack.at(-1);
+ if(navBrowser()&&navValid(prev)&&origin&&prev.page===origin.page&&(origin.page!=='explore'||prev.guide===origin.key)){appBack();return;}
+ const pending=navExtraDraft();if(pending&&!confirm(pending))return;if(pending)closeGuidePlanner();
  captureRouteScroll();const previous=guideBackStack.pop();selectedGuideKey=previous?.key||'';nearbyMode=previous?.mode||'new';guideView=previous?.view||'overview';
  go(previous?.page||'explore',!!selectedGuideKey);
 }
-function selectNearby(mode){if(!['new','personal'].includes(mode))return;nearbyMode=mode;const target=document.getElementById('nearbyResults');if(target&&selectedGuideKey){renderMarkup(target,nearbyMarkup(guideByKey(selectedGuideKey)));const a=document.getElementById('nearbyNew'),b=document.getElementById('nearbyPersonal');[a,b].forEach((el,i)=>{if(el?.classList)el.classList.toggle('active',mode===(i?'personal':'new'));if(el?.setAttribute)el.setAttribute('aria-pressed',String(mode===(i?'personal':'new')));});}else go('explore');}
+function selectNearby(mode){if(!['new','personal'].includes(mode))return;nearbyMode=mode;const target=document.getElementById('nearbyResults');if(target&&selectedGuideKey){renderMarkup(target,nearbyMarkup(guideByKey(selectedGuideKey)));const a=document.getElementById('nearbyNew'),b=document.getElementById('nearbyPersonal');[a,b].forEach((el,i)=>{if(el?.classList)el.classList.toggle('active',mode===(i?'personal':'new'));if(el?.setAttribute)el.setAttribute('aria-pressed',String(mode===(i?'personal':'new')));});navRefresh();}else go('explore');}
 const guideStatus=(g)=>!personalisationEnabled()?'History personalisation off':visitedGuideKeys().has(g.key)?'Visited':'Not recorded as visited';
 function guideSaveText(g){return state.savedPlaces.some(x=>x.name===g.name)?'Saved ✓':'♡ Save place';}
 function guideCard(g, compact=false){
@@ -825,7 +831,7 @@ function addGuideToTrip(key){
  const activity={id:id('act'),guideKey:key,title:g.name,dayDate:day,startTime:time,durationMinutes:Math.round(duration),category:placeSeed[g.index].interest,timing:(time||'Flexible time')+' · Destination guide',status:'Planned',recommendationReason:'Added from PR-008 destination guide'};
  state.activities.push(activity);
  if(!persist()){state.activities.pop();return;}
- selectedGuideKey='';rememberDay(day||'__unassigned__');tripView='day';go('trip',false,false,true);
+ closeGuidePlanner();selectedGuideKey='';rememberDay(day||'__unassigned__');tripView='day';go('trip',false,false,true);
 }
 function pageExplore(){
  if(selectedGuideKey&&guideByKey(selectedGuideKey))return pageDestinationGuide(guideByKey(selectedGuideKey));
@@ -888,6 +894,7 @@ const feedbackOptions={
 };
 const recordFields={feedback:{rating:'fbRating',category:'fbCategory',traveller:'fbTraveller',feature:'fbFeature',missing:'fbMissing',use:'fbUse',other:'fbOther'},review:{tripId:'retroTrip',rating:'retroRating',wentWell:'wentWell',improve:'improve',lesson:'lesson'}};
 const forms={feedback:{edit:null,notice:''},review:{edit:null,notice:''}};
+const recordErrorField={feedback:null,review:null};
 const listFor=kind=>kind==='feedback'?'feedback':'retrospectives';
 const blankRecord=kind=>Object.fromEntries(Object.keys(recordFields[kind]).map(k=>[k,'']));
 function legacyRating(value){return ({'😕':'2','🙂':'3','😍':'5'})[value]||(/^[1-5]$/.test(String(value))?String(value):'');}
@@ -915,13 +922,13 @@ function activeRecordForm(){return ['feedback','review'].includes(current)?curre
 function canDiscard(kind){return !formDirty(kind)||confirm('Discard unsaved changes? Saved records and travel memories will not be affected.');}
 function resetRecordForm(kind){if(!canDiscard(kind))return;forms[kind]={edit:null,notice:''};renderRecordPage(kind);}
 function editRecord(kind,index){if(!state[listFor(kind)][index]||!canDiscard(kind))return;forms[kind]={edit:index,notice:''};renderRecordPage(kind);}
-function renderRecordPage(kind){if(kind==='review')reviewStep=0;else feedbackStep=0;recordTabs[kind]=forms[kind].notice==='Record deleted.'?'history':'form';go(kind,false,true,true);}
+function renderRecordPage(kind){recordErrorField[kind]=null;if(kind==='review')reviewStep=0;else feedbackStep=0;recordTabs[kind]=forms[kind].notice==='Record deleted.'?'history':'form';go(kind,false,true,true);}
 function showRecordMessage(kind,message,error=false){
  const el=document.getElementById(kind+'Message');
  if(el){el.textContent=message;el.hidden=!message;el.classList.toggle('record-error',error);el.setAttribute('role',error?'alert':'status');if(error&&el.focus)el.focus();}
 }
-function clearFieldErrors(kind){for(const elId of Object.values(recordFields[kind])){const el=document.getElementById(elId);el?.removeAttribute?.('aria-invalid');}}
-function fieldError(kind,key,message){if(kind==='review')setReviewStep(['tripId','rating'].includes(key)?0:['wentWell','improve'].includes(key)?1:2);else setFeedbackStep(['rating','category','traveller','feature'].includes(key)?0:1);const el=document.getElementById(recordFields[kind][key]);el?.setAttribute?.('aria-invalid','true');showRecordMessage(kind,message,true);el?.focus?.();return false;}
+function clearFieldErrors(kind){recordErrorField[kind]=null;for(const elId of Object.values(recordFields[kind])){const el=document.getElementById(elId);el?.removeAttribute?.('aria-invalid');}}
+function fieldError(kind,key,message){recordErrorField[kind]=key;if(kind==='review')setReviewStep(['tripId','rating'].includes(key)?0:['wentWell','improve'].includes(key)?1:2);else setFeedbackStep(['rating','category','traveller','feature'].includes(key)?0:1);const el=document.getElementById(recordFields[kind][key]);el?.setAttribute?.('aria-invalid','true');showRecordMessage(kind,message,true);el?.focus?.();return false;}
 function optionMarkup(options,value){return '<option value="">Choose one</option>'+options.map(o=>{const item=Array.isArray(o)?o:[o,o];return '<option value="'+esc(item[0])+'" '+(String(item[0])===value?'selected':'')+'>'+esc(item[1])+'</option>';}).join('');}
 function feedbackSelect(k,label,v){return '<label for="'+recordFields.feedback[k]+'">'+esc(label)+' *</label><select class="field" id="'+recordFields.feedback[k]+'" required>'+optionMarkup(feedbackOptions[k],v[k])+'</select>';}
 function ratingMarkup(kind,v){
@@ -939,10 +946,12 @@ function recordActions(kind){
 const recordTabs={review:'form',feedback:'form'};
 let reviewStep=0,feedbackStep=0;
 function setFeedbackStep(n){if(![0,1].includes(n))return;feedbackStep=n;for(let i=0;i<2;i++){const el=document.getElementById('feedbackStep'+i);if(el)el.hidden=i!==n;}const label=document.getElementById('feedbackStepLabel');if(label)label.textContent='Step '+(n+1)+' of 2';document.getElementById('feedbackStep'+n)?.querySelector?.('input,select,textarea')?.focus?.();}
-function nextFeedbackStep(){const v=formValues('feedback');if(!/^[1-5]$/.test(v.rating))return fieldError('feedback','rating','Choose a rating from 1 to 5.');for(const k of ['category','traveller','feature'])if(!feedbackOptions[k].includes(v[k]))return fieldError('feedback',k,'Please select a valid '+({category:'feedback category',traveller:'traveller type',feature:'feature'})[k]+'.');setFeedbackStep(1);}
+function clearRecordValidation(kind){if(recordErrorField[kind]!==null){clearFieldErrors(kind);showRecordMessage(kind,'');}}
+function clearCorrectedField(target){const kind=activeRecordForm();if(!kind||!target?.id)return;const key=recordErrorField[kind];if(!key||target.id!==recordFields[kind][key])return;const v=String(target.value||'').trim();let valid=false;if(key==='rating')valid=/^[1-5]$/.test(v);else if(kind==='feedback'&&feedbackOptions[key])valid=feedbackOptions[key].includes(v);else if(key==='tripId')valid=tripChoices().some(t=>t.id===v);else if(key==='missing')valid=v.length>=10&&v.length<=1000;else if(['other','wentWell','improve','lesson'].includes(key))valid=v.length<=(kind==='review'?2000:1000);if(valid)clearRecordValidation(kind);}
+function nextFeedbackStep(){const v=formValues('feedback');if(!/^[1-5]$/.test(v.rating))return fieldError('feedback','rating','Choose a rating from 1 to 5.');for(const k of ['category','traveller','feature'])if(!feedbackOptions[k].includes(v[k]))return fieldError('feedback',k,'Please select a valid '+({category:'feedback category',traveller:'traveller type',feature:'feature'})[k]+'.');clearRecordValidation('feedback');setFeedbackStep(1);}
 
 function setReviewStep(n){if(!Number.isInteger(n)||n<0||n>2)return;reviewStep=n;for(let i=0;i<3;i++){const el=document.getElementById('reviewStep'+i);if(el)el.hidden=i!==n;}const label=document.getElementById('reviewStepLabel');if(label)label.textContent='Step '+(n+1)+' of 3';document.getElementById('reviewStep'+n)?.querySelector?.('input,select,textarea')?.focus?.();}
-function nextReviewStep(){if(reviewStep===0){const v=formValues('review');if(!v.tripId)return fieldError('review','tripId','Select a trip.');if(!/^[1-5]$/.test(v.rating))return fieldError('review','rating','Choose a rating from 1 to 5.');}setReviewStep(reviewStep+1);}
+function nextReviewStep(){if(reviewStep===0){const v=formValues('review');if(!v.tripId)return fieldError('review','tripId','Select a trip.');if(!/^[1-5]$/.test(v.rating))return fieldError('review','rating','Choose a rating from 1 to 5.');}clearRecordValidation('review');setReviewStep(reviewStep+1);}
 function recordTabBar(kind){
  const selected=recordTabs[kind],count=state[listFor(kind)].length;
  return `<div class="record-tabs" aria-label="${kind==='review'?'Retrospective':'Feedback'} views"><button class="filter-btn ${selected==='form'?'active':''}" id="${kind}FormTab" aria-controls="${kind}FormPanel" aria-pressed="${selected==='form'}" type="button" data-action="setRecordTab" data-arg="${kind}" data-arg2="form">${forms[kind].edit!==null?'Edit record':kind==='review'?'New trip review':'New feedback'}</button><button class="filter-btn ${selected==='history'?'active':''}" id="${kind}HistoryTab" aria-controls="${kind}HistoryPanel" aria-pressed="${selected==='history'}" type="button" data-action="setRecordTab" data-arg="${kind}" data-arg2="history">History (${count})</button></div>`;
@@ -953,7 +962,7 @@ function setRecordTab(kind,view){
  for(const [key,name] of [['form','Form'],['history','History']]){
   const panel=document.getElementById(kind+name+'Panel'),button=document.getElementById(kind+name+'Tab');
   if(panel)panel.hidden=key!==view;if(button){button.classList?.toggle('active',key===view);button.setAttribute?.('aria-pressed',String(key===view));}
- }
+ }navRefresh();
 }
 function recordHistory(kind){
  const rows=state[listFor(kind)];
@@ -1108,7 +1117,7 @@ function exportLocalData(){
  if(!canExportReal())return;
  const d=document.getElementById('backupDialog');if(!d?.showModal){alert('Backup dialog is unavailable in this browser.');return;}
  clearBackupFields();const note=document.getElementById('backupStatus');if(note)note.textContent='Use a unique, long passphrase (at least 12 characters). No password recovery is available.';
- d.showModal();
+ d.showModal();navOverlayOpen('backupDialog');
 }
 function clearBackupFields(){for(const key of ['backupPassword','backupConfirm']){const el=document.getElementById(key);if(el)el.value='';}}
 function closeBackup(){backupEpoch++;backupBusy=false;clearBackupFields();const d=document.getElementById('backupDialog');if(d?.open)d.close?.();const b=document.getElementById('backupEncryptButton');if(b)b.disabled=false;}
@@ -1136,13 +1145,13 @@ async function submitEncryptedBackup(event){
  try{
   const payload=await encryptBackupPayload(JSON.stringify(state),pass);
   if(token!==backupEpoch||!document.getElementById('backupDialog')?.open||!privacyUsable()||storageReadFailed||original!==lastKnownRaw||originalState!==JSON.stringify(state)||originalAccount!==inAccountMode()||!storeMatches())return;
-  downloadData(JSON.stringify(payload,null,2),'travel-companion-protected-'+new Date().toISOString().slice(0,10)+'.json');closeBackup();
+  downloadData(JSON.stringify(payload,null,2),'travel-companion-protected-'+new Date().toISOString().slice(0,10)+'.json');navDismissOverlay('backupDialog');
  }catch(e){if(token===backupEpoch&&msg)msg.textContent='Could not create the encrypted backup. Use HTTPS and a supported browser, or cancel. No unencrypted copy was downloaded.';}
  finally{if(token===backupEpoch){backupBusy=false;if(button)button.disabled=false;}}
 }
 function exportPlainBackup(){
  if(backupBusy||!canExportReal()||!confirm('Download an UNENCRYPTED JSON backup? Anyone with access to the file may read your travel information. Store it privately.'))return;
- downloadData(JSON.stringify(state,null,2),'travel-companion-unencrypted-'+new Date().toISOString().slice(0,10)+'.json');closeBackup();
+ downloadData(JSON.stringify(state,null,2),'travel-companion-unencrypted-'+new Date().toISOString().slice(0,10)+'.json');navDismissOverlay('backupDialog');
 }
 function pageMemory(){
  const groups=[{key:'approved',title:'Approved memories',rows:state.memories.filter(m=>m.approved)},{key:'pending',title:'Awaiting approval',rows:state.memories.filter(m=>!m.approved)}];
@@ -1177,7 +1186,7 @@ function sendAssistantMessage(event) {
 }
 /* PR-010B: pilot reports. Explicit, editable, memory-only handoff; no owner inbox,
    telemetry, automatic uploads, live data or private travel-record export. */
-const APP_RELEASE='PR-010B';
+const APP_RELEASE='PR-010B.1';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -1225,7 +1234,7 @@ function reportGuide(){
  if(current!=='explore'||!selectedGuideKey)return;
  const g=guideByKey(selectedGuideKey);if(!g)return;
  const form=document.getElementById('guidePlanner');
- if(form&&!form.hidden&&!confirm('Leave the unsaved add-to-itinerary form?'))return;
+ if(form&&!form.hidden){if(!confirm('Leave the unsaved add-to-itinerary form?'))return;closeGuidePlanner();}
  const d=makePilotDraft('correction','explore');d.place=g.name;openPilotDraft(d);
 }
 function pilotFromFeedback(index){
@@ -1269,7 +1278,7 @@ function pagePilot(){
  </form><p class="record-message" id="pilotStatus" role="status" tabindex="-1">${esc(pilotStatus)}</p>
  <section class="card pilot-preview" id="pilotPreviewPanel" ${pilotPreview?'':'hidden'}><h3>Review before sharing</h3><p class="muted">Only this text will be copied, shared or downloaded. Remove anything private by editing the form and reviewing again.</p><label for="pilotPreviewText">Report text (select to copy manually if needed)</label><textarea class="field" readonly rows="9" id="pilotPreviewText">${esc(pilotPreview)}</textarea><div class="pilot-actions"><button class="btn primary" data-action="copyPilotReport">Copy report</button>${nativeShare?'<button class="btn" data-action="sharePilotReport">Share via device</button>':''}<button class="btn" data-action="downloadPilotReport">Download text</button></div><p class="muted">Send the report to your pilot owner using the contact method they provided. Copying or downloading does not send it. No automatic delivery or submission tracking.</p></section>
  <p class="muted">Drafts exist only in this session. They are cleared when you leave, switch workspaces, reload or choose New / clear.</p>
- </section><button class="btn" data-action="go" data-arg="feedback">Back to feedback</button></section>`;
+ </section><button class="btn" data-action="pilotBack">← Back to previous screen</button></section>`;
 }
 function validatePilotDraft(d){
  if(!Object.hasOwn(PILOT_KINDS,d.kind))return 'Select a valid report type.';
@@ -1328,6 +1337,180 @@ function downloadPilotReport(){
 }
 
 const pages = { entry: pageEntry, journeys: pageJourneys, home: pageHome, trip: pageTrip, explore: pageExplore, help: pageHelp, review: pageReview, memory: pageMemory, feedback: pageFeedback, pilot: pagePilot, privacy: pagePrivacy, account:()=>typeof tcAccount==='undefined'?'<section class="panel"><h2>My account</h2><p>Account connection is unavailable.</p></section>':tcAccount.page() };
+/* PR-010B.1: same-document navigation. Only an opaque document marker and
+   integer cursor are put in browser history. Route metadata is memory-only;
+   no workspace, record, credential, draft or URL/query is stored there. */
+const NAV_MARKER='tc-'+Math.random().toString(36).slice(2)+'-'+Date.now().toString(36);
+let navPosition=0,navFloor=0,navScope=0,navEntries=new Map(),navResetPending=true,navRestoring=false,navRepair=null,navMoving=false,navHistoryFailed=false;
+const navBrowser=()=>!navHistoryFailed&&window.history&&typeof window.history.pushState==='function'&&typeof window.history.replaceState==='function'&&typeof window.history.go==='function';
+function navToken(position=navPosition){return {tcNavigation:NAV_MARKER,position};}
+function navWrite(push=false){
+ if(!navBrowser())return false;
+ try{window.history[push?'pushState':'replaceState'](navToken(),'');return true;}catch{navHistoryFailed=true;return false;}
+}
+function navSnapshot(){
+ const j=current==='journeys'&&journeyDetail!==null?getJourney(journeyDetail):null;
+ return {scope:navScope,page:current,key:routeKey(current),entry:entryPending,account:inAccountMode(),sample:demoMode,temp:temporaryMode,
+  scroll:Math.max(0,Number(window.scrollY)||0),tripView,tripSettingsTab,day:current==='trip'?focusedDay():null,tripId:current==='trip'?state.trip.id:null,
+  guide:current==='explore'?selectedGuideKey:'',guideView,nearbyMode,guideBack:current==='explore'?guideBackStack.map(x=>({...x})):[],
+  exploreFilter,exploreMode,exploreList,exploreLimit,journeyCategory,journeyLimit,journeyActivityLimit,journeyIndex:j?journeyDetail:null,journeyId:j?.trip?.id??null,
+  recordTab:['review','feedback'].includes(current)?recordTabs[current]:null,overlay:null};
+}
+function navIdentity(s){return s.page==='explore'?'explore:'+s.guide:s.page==='journeys'?'journeys:'+String(s.journeyIndex):s.page==='trip'?'trip:'+s.tripView+(s.tripView==='settings'?':'+s.tripSettingsTab:''):s.page;}
+function navValid(s){return !!s&&s.scope===navScope&&Object.hasOwn(pages,s.page)&&s.entry===entryPending&&s.account===inAccountMode()&&s.sample===demoMode&&s.temp===temporaryMode;}
+function navButton(){
+ const b=document.getElementById('appBackButton');if(!b)return;
+ b.hidden=!navValid(navEntries.get(navPosition-1));b.disabled=navMoving;
+}
+function navCaptureScroll(){const s=navEntries.get(navPosition);if(navValid(s))s.scroll=Math.max(0,Number(window.scrollY)||0);}
+function navTrim(){for(const pos of navEntries.keys())if(pos>navPosition)navEntries.delete(pos);}
+function navRecord(){
+ const snapshot=navSnapshot();
+ if(navRestoring){navButton();return;}
+ if(navResetPending){
+  navResetPending=false;navScope++;snapshot.scope=navScope;navEntries.clear();navFloor=navPosition;navEntries.set(navPosition,snapshot);navWrite();navButton();return;
+ }
+ const old=navEntries.get(navPosition);
+ // Dialogs opened on an existing screen take one history slot. If an action
+ // closes a dialog and opens a new screen, reuse that slot, not a phantom page.
+ if(!old||old.overlay||navIdentity(old)===navIdentity(snapshot)){if(old?.overlay&&navIdentity(old)===navIdentity(snapshot)){const el=document.getElementById(old.overlay);if(old.overlay==='mobileMore'?!el?.hidden:el?.open)snapshot.overlay=old.overlay;}navEntries.set(navPosition,snapshot);navWrite();}
+ else{
+  navTrim();navPosition++;navEntries.set(navPosition,snapshot);
+  if(!navWrite(true)&&navBrowser())navEntries.get(navPosition).localOnly=true;
+ }
+ navButton();
+}
+function navRefresh(){
+ if(navRestoring)return;
+ const old=navEntries.get(navPosition);if(!navValid(old)||old.overlay)return;
+ const s=navSnapshot();if(navIdentity(s)===navIdentity(old))navEntries.set(navPosition,s);
+}
+function navOverlayOpen(name){
+ if(navRestoring||!['helpCenter','uiSettings','backupDialog','mobileMore'].includes(name))return;
+ const old=navEntries.get(navPosition);if(!navValid(old))return;
+ if(old.overlay===name)return;
+ const s=navSnapshot();s.overlay=name;
+ if(!old.overlay){navCaptureScroll();navTrim();navPosition++;navEntries.set(navPosition,s);if(!navWrite(true)&&navBrowser())s.localOnly=true;}
+ else{navEntries.set(navPosition,s);navWrite();}
+ navButton();
+}
+function navCloseOverlays(){
+ closeHelpCenter();closeUiSettings();closeBackup();toggleMore(false);
+}
+function navDismissOverlay(name){
+ const top=navEntries.get(navPosition);
+ if(top?.overlay===name&&navValid(navEntries.get(navPosition-1)))return appBack();
+ if(name==='helpCenter')closeHelpCenter();else if(name==='uiSettings')closeUiSettings();else if(name==='backupDialog')closeBackup();else if(name==='mobileMore')toggleMore(false);
+ return true;
+}
+function navExtraDraft(){
+ if(current==='explore'&&selectedGuideKey){
+  const g=document.getElementById('guidePlanner');if(g&&g.hidden===false&&g.tagName==='SECTION')return 'Discard the open add-to-itinerary form?';
+ }
+ if(current==='help'&&['assistantInput','issueNotes'].some(k=>String(document.getElementById(k)?.value||'').trim()))return 'Discard unsent assistant text or issue notes?';
+ return '';
+}
+function navStepBack(){
+ // A wizard step is still the same live form, so keep the inputs rather than
+ // prompting to discard them. Its own Back button and browser Back agree.
+ const kind=activeRecordForm();if(!kind||recordTabs[kind]!=='form')return false;
+ if(kind==='feedback'&&feedbackStep>0){setFeedbackStep(feedbackStep-1);return true;}
+ if(kind==='review'&&reviewStep>0){setReviewStep(reviewStep-1);return true;}
+ return false;
+}
+function navCanLeave(){
+ if(accountBusy()){alert('Wait for the account operation to finish first.');return false;}
+ if(current==='trip'&&!tripCanLeave())return false;
+ if(current==='pilot'&&!pilotCanLeave())return false;
+ const active=activeRecordForm();if(active&&!canDiscard(active))return false;
+ const extra=navExtraDraft();if(extra&&!confirm(extra))return false;
+ return true;
+}
+function navApply(s){
+ // Only snapshots from the current live workspace and known routes can be
+ // rendered. A history traversal is never an entry/recovery/login action.
+ if(!navValid(s))return false;
+ const old=navEntries.get(navPosition);
+ const same=old&&navIdentity(old)===navIdentity(s);
+ navRestoring=true;
+ try{
+  navCloseOverlays();
+  // Returning from a dialog leaves live fields, scroll and the current page
+  // intact. Forward traversal never resurrects a closed dialog/passphrase.
+  if(same&&(old.overlay||s.overlay)){s.overlay=null;return true;}
+  const active=activeRecordForm();if(active){forms[active]={edit:null,notice:''};recordErrorField[active]=null;if(active==='review')reviewStep=0;else feedbackStep=0;}
+  if(current==='pilot'){clearPilotSession();}
+  tripDirty=false;
+  if(entryPending){
+   if(typeof tcAccount!=='undefined')tcAccount.resetEntry();
+   entryStage=s.page==='account'?'login':'choose';entryNotice='';
+  }
+  selectedGuideKey=guideByKey(s.guide)?s.guide:'';guideView=['overview','nearby','facilities','sources'].includes(s.guideView)?s.guideView:'overview';
+  nearbyMode=s.nearbyMode==='personal'?'personal':'new';
+  guideBackStack=(s.page==='explore'?s.guideBack:[]).map(x=>({...x}));
+  exploreFilter=s.exploreFilter;exploreMode=s.exploreMode;exploreList=s.exploreList;exploreLimit=s.exploreLimit;
+  tripView=s.tripView;tripSettingsTab=s.tripSettingsTab;tripNotice='';
+  if(s.page==='trip'&&s.tripId===state.trip.id&&dayGroups().some(d=>d.key===s.day)){
+   if(demoMode||temporaryMode)sampleDay=s.day;else ui.focusedDays[focusKey()]=s.day;
+  }
+  journeyCategory=s.journeyCategory;journeyLimit=s.journeyLimit;journeyActivityLimit=s.journeyActivityLimit;
+  const j=s.journeyIndex!==null?getJourney(s.journeyIndex):null;journeyDetail=j&&j.trip.id===s.journeyId?s.journeyIndex:null;
+  routeScroll[s.key]=s.scroll;
+  if(!go(s.page,true,true,false))return false;
+  if(s.page==='explore'&&selectedGuideKey)guideBackStack=s.guideBack.map(x=>({...x}));
+  if(s.recordTab==='history'&&['review','feedback'].includes(s.page))setRecordTab(s.page,'history');
+  window.scrollTo?.({top:s.scroll,behavior:'instant'});
+  s.overlay=null;
+  return true;
+ }finally{navRestoring=false;}
+}
+function navRepairPosition(target){
+ // popstate is delivered after the browser cursor has moved. To honor a
+ // cancelled discard, traverse back to the original entry without rendering.
+ const delta=navPosition-target;
+ if(navBrowser()&&delta){navRepair=navPosition;navMoving=true;navButton();try{window.history.go(delta);return;}catch{navRepair=null;navMoving=false;}}
+ navWrite();navMoving=false;navButton();
+}
+function navPop(event){
+ const t=event?.state;
+ if(t?.tcNavigation!==NAV_MARKER||!Number.isSafeInteger(t.position)||t.position<0){navMoving=false;navButton();return;}
+ const target=t.position,old=navEntries.get(navPosition),next=navEntries.get(target);
+ if(navRepair!==null){if(target===navRepair){navRepair=null;navMoving=false;navButton();}else navRepairPosition(target);return;}
+ navMoving=false;
+ if(target===navPosition){navButton();return;}
+ // A root Back is an intentional exit, never a way to recover another
+ // workspace. Skip only entries positively identified as ours and older
+ // than this mode boundary. If no previous document exists, no trap is added.
+ if(!navValid(next)){
+  if(!navCanLeave()){navRepairPosition(target);return;}
+  if(target<navFloor&&navPosition===navFloor){
+   navCloseOverlays();navPosition=target;navFloor=target;navEntries.clear();navEntries.set(target,navSnapshot());navWrite();navButton();
+   if(target>=0&&navBrowser())try{window.history.go(-target-1);}catch{}
+  }else navRepairPosition(target);
+  return;
+ }
+ const overlayReturn=old&&navIdentity(old)===navIdentity(next)&&(old.overlay||next.overlay);
+ if(target<navPosition&&!overlayReturn&&navStepBack()){navRepairPosition(target);return;}
+ if(!overlayReturn&&!navCanLeave()){navRepairPosition(target);return;}
+ navCaptureScroll();
+ if(!navApply(next)){navRepairPosition(target);return;}
+ navPosition=target;navEntries.set(target,next);navButton();
+}
+function appBack(){
+ if(navMoving)return false;
+ const previous=navEntries.get(navPosition-1),old=navEntries.get(navPosition);
+ if(!navValid(previous))return false;
+ if(!old?.overlay&&navStepBack())return true;
+ if(navBrowser()&&!old?.localOnly){
+  navMoving=true;navButton();
+  try{window.history.go(-1);return true;}catch{navMoving=false;navButton();}
+ }
+ const overlayReturn=old&&navIdentity(old)===navIdentity(previous)&&(old.overlay||previous.overlay);
+ if(!overlayReturn&&!navCanLeave())return false;
+ navCaptureScroll();if(!navApply(previous))return false;navPosition--;navButton();return true;
+}
+function pilotBack(){if(current!=='pilot')return;if(!navValid(navEntries.get(navPosition-1)))go('feedback');else appBack();}
+
 function toggleMore(force) {
   const menu=document.getElementById('mobileMore'), button=document.getElementById('moreButton');
   if (!menu || !button) return;
@@ -1345,11 +1528,12 @@ function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   if(!entryPending&&p==='entry')return false;
   if(current==='account'&&p!=='account'&&accountBusy()){alert('Wait for the account operation to finish first.');return false;}
   if(current==='trip'&&tripDirty&&!forceRecordRender&&!tripCanLeave())return false;
+  if(current!==p&&!forceRecordRender){const extra=navExtraDraft();if(extra&&!confirm(extra))return false;}
   if(current==='pilot'&&p!=='pilot'){if(!forceRecordRender&&!pilotCanLeave())return false;clearPilotSession();}
   tripDirty=false;
   const active=activeRecordForm();
-  if(active&&!forceRecordRender){if(!canDiscard(active))return false;forms[active]={edit:null,notice:''};if(active==='review')reviewStep=0;else feedbackStep=0;}
-  captureRouteScroll();
+  if(active&&!forceRecordRender){if(!canDiscard(active))return false;forms[active]={edit:null,notice:''};recordErrorField[active]=null;if(active==='review')reviewStep=0;else feedbackStep=0;}
+  navCaptureScroll();captureRouteScroll();
   if(p==='explore'&&current!=='explore'&&!preserveGuide)selectedGuideKey='';
   if(p!=='explore')guideBackStack=[];
   if(['review','feedback'].includes(p)&&current!==p){recordTabs[p]='form';if(p==='review')reviewStep=0;else feedbackStep=0;}
@@ -1364,7 +1548,7 @@ function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   const more=document.getElementById('moreButton');
   if(more && more.classList)more.classList.toggle('active',['review','memory','feedback','privacy','account','journeys','pilot'].includes(p));
   toggleMore(false);
-  applyUi();refreshHeaderOffset();restoreRouteScroll(renderedRoute,forceTop);highlightTour();if(forceTop||priorRoute!==renderedRoute){const heading=document.querySelector?.('#content h2');heading?.setAttribute?.('tabindex','-1');heading?.focus?.({preventScroll:true});}return true;
+  applyUi();refreshHeaderOffset();restoreRouteScroll(renderedRoute,forceTop);highlightTour();if(forceTop||priorRoute!==renderedRoute){const heading=document.querySelector?.('#content h2');heading?.setAttribute?.('tabindex','-1');heading?.focus?.({preventScroll:true});}navRecord();return true;
 }
 function savePlannerProfile() {
   const name=document.getElementById('tripName').value.trim();
@@ -1468,7 +1652,7 @@ function renderMarkup(target,markup){
 }
 /* PR-009C: explicit, typed event routing. No executable DOM attributes. */
 const NO_ARG_ACTIONS=Object.freeze({
- addPlannedActivity,closeGuide,closeGuidePlanner,closeBackup,closeHelpCenter,closeUiSettings,
+ addPlannedActivity,closeGuide,closeGuidePlanner,appBack,pilotBack,closeBackup:()=>navDismissOverlay('backupDialog'),closeHelpCenter:()=>navDismissOverlay('helpCenter'),closeUiSettings:()=>navDismissOverlay('uiSettings'),
  enterSample,enterTemporary,eraseAllLocalData,exitSample,exitTemporary,exportLocalData,exportPlainBackup,
  generateItinerary,goToday,moreExplore,nextFeedbackStep,nextReviewStep,openGuidePlanner,openHelpCenter,
  openManualForDay,openToday,openUiSettings,resetUiSettings,savePlannerProfile,setupTrip,startNewTrip,visitTourStep,
@@ -1479,8 +1663,8 @@ const INDEX_ACTIONS=Object.freeze({pilotFromFeedback,addRecommendation,deleteAct
 const recordKind=v=>['review','feedback'].includes(v);
 const indexArg=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,3})$/.test(v)&&Number(v)<=5000;
 function dispatchAction(name,arg='',arg2=''){
- if(typeof name!=='string'||typeof arg!=='string'||typeof arg2!=='string')return false;
- if(entryPending&&!['entryBrand','entryBack','entryGuest','entryLogin','entryRecover','entryWelcome','accountChangeEmail'].includes(name))return false;
+ if(navMoving||typeof name!=='string'||typeof arg!=='string'||typeof arg2!=='string')return false;
+ if(entryPending&&!['entryBrand','entryBack','entryGuest','entryLogin','entryRecover','entryWelcome','accountChangeEmail','appBack'].includes(name))return false;
  if(!arg&&!arg2&&typeof tcAccount!=='undefined'&&tcAccount.dispatch(name))return true;
  if(Object.hasOwn(NO_ARG_ACTIONS,name)&&arg===''&&arg2===''){NO_ARG_ACTIONS[name]();return true;}
  if(Object.hasOwn(INDEX_ACTIONS,name)&&indexArg(arg)&&arg2===''){INDEX_ACTIONS[name](Number(arg));return true;}
@@ -1522,7 +1706,7 @@ if(document.addEventListener){
  });
  document.addEventListener('change',e=>{
   const target=e.target;if(!target?.dataset||target.disabled||entryPending)return;
-  if(current==='pilot')updatePilotField(target);
+  if(current==='pilot')updatePilotField(target);clearCorrectedField(target);
   switch(target.dataset.change){
    case 'uiSetting':if(['mode','theme','text','density','motion'].includes(target.dataset.arg))changeUiSetting(target.dataset.arg,target.dataset.arg==='motion'?target.checked:target.value);break;
    case 'jumpToDay':if(indexArg(target.value))jumpToDay(Number(target.value));break;
@@ -1545,17 +1729,21 @@ if(document.addEventListener){
   }
  });
  const backup=document.getElementById('backupDialog');
- backup?.addEventListener?.('cancel',e=>{e.preventDefault();closeBackup();});
+ for(const name of ['backupDialog','helpCenter','uiSettings'])document.getElementById(name)?.addEventListener?.('cancel',e=>{e.preventDefault();navDismissOverlay(name);});
  backup?.addEventListener?.('close',()=>{backupEpoch++;backupBusy=false;clearBackupFields();const b=document.getElementById('backupEncryptButton');if(b)b.disabled=false;});
 }
 
-document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.page==='explore'){selectedGuideKey='';guideBackStack=[];}if(b.dataset.page==='trip')setTripView('day');else if(b.dataset.page==='journeys')openJourneys();else go(b.dataset.page)}));
+document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{if(navMoving)return;if(b.dataset.page==='explore'){const pending=navExtraDraft();if(current==='explore'&&selectedGuideKey&&pending){if(!confirm(pending))return;closeGuidePlanner();}selectedGuideKey='';guideBackStack=[];}if(b.dataset.page==='trip')setTripView('day');else if(b.dataset.page==='journeys')openJourneys();else go(b.dataset.page)}));
 const moreButton=document.getElementById('moreButton');
-if(moreButton && moreButton.addEventListener)moreButton.addEventListener('click',()=>toggleMore());
-if(document.addEventListener)document.addEventListener('keydown',e=>{if(e.key==='Escape')toggleMore(false);});
-if(window.addEventListener)window.addEventListener('beforeunload',e=>{const active=activeRecordForm();if((active&&formDirty(active))||(current==='pilot'&&pilotHasContent())||(current==='trip'&&tripDirty)||(inAccountMode()&&tcAccount.dirty())){e.preventDefault();e.returnValue='';}});
-if(content?.addEventListener){content.addEventListener('toggle',rememberDisclosure,true);content.addEventListener('input',e=>{if(e.target?.closest?.('#tripSettingsView'))tripDirty=true;if(current==='pilot')updatePilotField(e.target);});}
+if(moreButton && moreButton.addEventListener)moreButton.addEventListener('click',()=>{const menu=document.getElementById('mobileMore');if(menu&&!menu.hidden)navDismissOverlay('mobileMore');else{toggleMore(true);navOverlayOpen('mobileMore');}});
+if(document.addEventListener)document.addEventListener('keydown',e=>{if(e.key==='Escape'){const menu=document.getElementById('mobileMore');if(menu&&!menu.hidden)navDismissOverlay('mobileMore');}});
+if(window.addEventListener)window.addEventListener('beforeunload',e=>{const active=activeRecordForm();if((active&&formDirty(active))||(current==='pilot'&&pilotHasContent())||(current==='trip'&&tripDirty)||navExtraDraft()||(inAccountMode()&&tcAccount.dirty())){e.preventDefault();e.returnValue='';}});
+if(content?.addEventListener){content.addEventListener('toggle',rememberDisclosure,true);content.addEventListener('input',e=>{if(e.target?.closest?.('#tripSettingsView'))tripDirty=true;if(current==='pilot')updatePilotField(e.target);clearCorrectedField(e.target);});}
 if(window.addEventListener){
+ window.addEventListener('popstate',navPop);
+ // A document restored from the browser back/forward cache after actually
+ // leaving the site starts at neutral entry, never a stale private session.
+ window.addEventListener('pageshow',event=>{if(event.persisted)window.location?.reload?.();});
  window.addEventListener('resize',refreshHeaderOffset);
  window.addEventListener('storage',event=>{
   if(entryPending||inAccountMode()||entryScratch||demoMode||temporaryMode)return;
