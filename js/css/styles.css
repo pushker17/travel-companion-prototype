@@ -408,3 +408,18 @@ html[data-entry-mode="yes"] body{padding-bottom:16px}
 .learning-sub>summary{padding:9px 0}
 .learning-warning{border-left:3px solid var(--orange);padding-left:8px;font-weight:600}
 @media(max-width:360px){.learning-buttons>.btn{flex:1 1 100%}}
+
+/* PR-014: existing palette, disclosures and responsive controls. */
+.guide-directory,.guide-suitability{padding:12px 14px;min-width:0}
+.guide-directory>summary,.guide-suitability>summary{cursor:pointer;font-weight:750;line-height:1.5;overflow-wrap:anywhere}
+.guide-directory>summary .tag,.guide-suitability>summary .status-pill{margin-left:6px;white-space:normal;display:inline-block}
+.guide-directory-group{border-top:1px solid var(--line);padding:9px 0}
+.guide-directory-group>summary{cursor:pointer;font-weight:650}
+.guide-directory-links{margin-top:8px;gap:8px;flex-wrap:wrap}
+.guide-directory-links .btn{white-space:normal;overflow-wrap:anywhere;text-align:left}
+.suitability-row{border-top:1px solid var(--line);padding:9px 0;min-width:0}
+.suitability-row p{margin:4px 0 0;overflow-wrap:anywhere}
+.guide-suitability .callout{margin:8px 0;overflow-wrap:anywhere}
+.guide-visual.nature{background:linear-gradient(135deg,#e4efe0,#bed9c5)}
+.destination-hero.nature{background:linear-gradient(135deg,#244b39,#477353)}
+@media(max-width:420px){.guide-directory,.guide-suitability{padding:10px}.guide-directory-links .btn{flex:1 1 125px;min-width:0}}
