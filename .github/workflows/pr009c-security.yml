@@ -1,1 +1,27 @@
-
+name: Travel Companion regression checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # actions/checkout v4.2.2 pinned to its immutable commit.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check syntax and run local security/functional regressions
+        run: |
+          node --version
+          node --check js/app.js
+          node --check js/account-config.js
+          node --check js/account-client.js
+          node --check js/account.js
+          node --check tools/configure-account.mjs
+          node --check tools/decrypt-backup.mjs
+          for suite in tests/*smoke-test.js; do node "$suite" || exit 1; done
