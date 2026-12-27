@@ -69,7 +69,12 @@ const signIn=async(t,email)=>{
  assert.equal(rows[first],undefined,'copy is not an upload');
  // PR-013A: a structured preference stages in the active account workspace only.
  run("go('explore')");const preLearningRequests=requests.length;assert.equal(run("learningChoice('category:food','future:less')"),true);assert.equal(run("learningFit({interest:'food'})"),null);assert.equal(requests.length,preLearningRequests);assert.equal(rows[first],undefined);assert.equal(storage[K],guestRecord);
- await action(t,'accountSave');assert.equal(rows[first].data.memories.find(m=>m.learning).learning.direction,'less');assert.equal(rows[first].data.trip.name,'Guest Goa');assert.equal(rows[first].revision,1);assert.equal(run('tcAccount.dirty()'),false);
+ // PR-014C: journey location data stages, never automatically syncs or modifies the guest record.
+ run("go('trip');setSettingsTab('locations')");
+ for(const [k,v] of Object.entries({journeyStayName:'Synthetic account hotel',journeyStayArea:'Candolim',journeyArrivalName:'Synthetic arrival',journeyArrivalType:'airport',journeyArrivalArea:'',journeyMode:'taxi',journeyKm:'10',journeyMinutes:'30'}))t.field(k).value=v;
+ const beforeLocationRequests=requests.length;
+ assert.equal(run('saveJourneyContext()'),true);assert.equal(requests.length,beforeLocationRequests);assert.equal(rows[first],undefined);assert.equal(storage[K],guestRecord);
+ await action(t,'accountSave');assert.equal(rows[first].data.memories.find(m=>m.learning).learning.direction,'less');assert.equal(rows[first].data.trip.name,'Guest Goa');assert.equal(rows[first].revision,1);assert.equal(rows[first].data.trip.journeyContext.stayName,'Synthetic account hotel');assert.equal(rows[first].data.trip.journeyContext.transfer.minutes,30);assert.equal(run('tcAccount.dirty()'),false);
  assert.equal(storage[K],guestRecord);
  run("go('trip');commitRecordChange(()=>{state.trip.name='Account-only Goa'})");assert.equal(run('tcAccount.dirty()'),true);assert.equal(storage[K],guestRecord);assert.equal(rows[first].data.trip.name,'Guest Goa');
  run("go('privacy');setPersonalisation(true)");assert.equal(run('personalisationEnabled()'),true);assert.equal(run("learningFit({interest:'food'}).direction"),'less');assert.equal(JSON.parse(storage[U]).personalisationConsent,true);
@@ -83,7 +88,7 @@ const signIn=async(t,email)=>{
  // Form edits use the same existing app model; local-data erase may not affect guest.
  run("go('privacy');eraseAllLocalData()");assert.equal(run('current'),'account');assert.equal(storage[K],guestRecord);
  // Second signed-in browser has its own workspace.
- const b=boot(storage);await signIn(b,'second@example.test');assert.equal(b.run('state.activities.length'),0);assert.equal(b.run('state.trip.name'),'My new trip');assert.equal(b.run('state.memories.some(m=>m.learning)'),false);
+ const b=boot(storage);await signIn(b,'second@example.test');assert.equal(b.run('state.activities.length'),0);assert.equal(b.run('state.trip.name'),'My new trip');assert.equal(b.run('state.memories.some(m=>m.learning)'),false);assert.equal(b.run('state.trip.journeyContext'),undefined);
  b.run("commitRecordChange(()=>{state.trip.name='Second user trip'})");await action(b,'accountSave');assert.equal(rows[second].data.trip.name,'Second user trip');assert.equal(rows[first].data.trip.name,'Account-only Goa');
  await action(b,'accountLogout');assert.equal(b.run('inAccountMode()'),false);assert.equal(b.run('current'),'entry');b.run("recoverGuest()");assert.equal(b.run('state.trip.name'),'Guest Goa');
  assert.ok(!JSON.stringify(storage).includes('access-token-'));assert.ok(!JSON.stringify(storage).includes('refresh-token-'));assert.ok(!JSON.stringify(storage).includes('Account-only Goa'));assert.ok(!JSON.stringify(storage).includes('Second user trip'));
@@ -107,7 +112,7 @@ const signIn=async(t,email)=>{
  await action(t,'accountLogout');assert.equal(run('inAccountMode()'),false);assert.equal(run('current'),'entry');run("recoverGuest()");assert.equal(run('state.trip.name'),'Guest Goa');assert.equal(storage[K],guestRecord);
  assert.equal(run('personalisationEnabled()'),true);
  // Unconfigured HTML has strict CSP; integration scripts are same-origin, no external SDK.
- const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/account-config.js\?v=014b/);assert.match(html,/js\/account-client.js\?v=014b/);assert.match(html,/js\/account.js\?v=014b/);
+ const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/account-config.js\?v=014c/);assert.match(html,/js\/account-client.js\?v=014c/);assert.match(html,/js\/account.js\?v=014c/);
  assert.doesNotMatch(html+scripts.join('\n'),/<[a-z][^>]*\son[a-z]+\s*=/i);
  if(process.env.MARKUP_DUMP)fs.writeFileSync(process.env.MARKUP_DUMP,JSON.stringify(snapshots));
  console.log('PR-010 smoke passed: guest fallback, optional OTP flow (simulated), no automatic upload, session-only credentials, manual private save, separate users, revision conflicts, lost response, concurrent staged edits, sample/temporary isolation, consent, migration, typed cloud deletion and logout.');

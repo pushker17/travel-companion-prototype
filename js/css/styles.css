@@ -423,3 +423,6 @@ html[data-entry-mode="yes"] body{padding-bottom:16px}
 .guide-visual.nature{background:linear-gradient(135deg,#e4efe0,#bed9c5)}
 .destination-hero.nature{background:linear-gradient(135deg,#244b39,#477353)}
 @media(max-width:420px){.guide-directory,.guide-suitability{padding:10px}.guide-directory-links .btn{flex:1 1 125px;min-width:0}}
+
+/* PR-014C: scoped wrapping for user-entered place names; existing themes/layout preserved. */
+.journey-location-card{overflow-wrap:anywhere}.journey-location-card dd{margin:0 0 10px}.journey-location-card dt{font-weight:700}.journey-location-card h4{margin:14px 0 8px}.journey-location-card .row{flex-wrap:wrap}.journey-location-card .field{min-width:0;max-width:100%}
