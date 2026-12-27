@@ -4,14 +4,12 @@ const bootSource=source.slice(source.indexOf('function boot('),source.indexOf('c
 const app=fs.readFileSync(__dirname+'/../js/app.js','utf8');
 const boot=new Function('vm','app',bootSource+';return boot;')(vm,app);
 const b=boot();b.r('entryGuest()');const writes=b.writes;
-for(const dest of ['', 'Jaipur','Goa','Lonavala','Pune','Goa and Jaipur']){
- b.r('state.trip.destination='+JSON.stringify(dest));
- const html=b.r('pageExplore()');const directory=b.r('guideDirectory(recommendPlaces())');
- assert.match(directory,/<details class="card guide-directory">/);assert.equal((directory.match(/<details class="guide-directory-group">/g)||[]).length,3);
- assert.equal((directory.match(/class="recommend-card guide-card"/g)||[]).length,16);
- assert.equal((html.match(/class="recommend-card guide-card"/g)||[]).length,16);
- assert.equal((directory.match(/places · Your trip/g)||[]).length,['Jaipur','Goa','Lonavala'].includes(dest)?1:0);
- assert.doesNotMatch(html.split('<h3>Recommended activity ideas</h3>')[1],/class="recommend-card guide-card"/);
+for(const [dest,region] of [['Goa','goa'],['Jaipur','jaipur'],['Lonavala','lonavala'],['Pune',''],['','']]){
+ b.r('state.trip.destination='+JSON.stringify(dest));b.r("exploreRegion='auto';exploreFilter='all';exploreLimit=100");
+ const html=b.r('pageExplore()');
+ const expected=b.r('guideCatalog.filter(g=>guideRegion(g)==='+JSON.stringify(region)+').length');
+ assert.equal((html.match(/class="recommend-card guide-card"/g)||[]).length,expected);
+ b.r("exploreFilter='food'");assert.doesNotMatch(b.r('pageExplore()'),/class="recommend-card guide-card"/);assert.match(b.r('pageExplore()'),/General activity, not a specific venue/);
 }
-assert.equal(b.writes,writes);b.r("exploreMode='activities'");assert.doesNotMatch(b.r('pageExplore()'),/guide-directory/);b.r("exploreMode='guides'");assert.doesNotMatch(b.r('pageExplore()'),/Recommended activity ideas/);
-console.log('PR-014A passed: single closed directory, all 16 guides once, matched region labels, no named cards outside directory, no record writes, mode separation.');
+b.r("state.trip.destination='Jaipur';exploreFilter='all';exploreRegion='goa';exploreLimit=100");assert.match(b.r('pageExplore()'),/Candolim Beach/);assert.doesNotMatch(b.r('pageExplore()'),/Amber Palace/);assert.equal(b.r('state.trip.destination'),'Jaipur');assert.equal(b.writes,writes);assert.equal(b.r("dispatchAction('selectExploreRegion','__proto__')"),false);
+console.log('Unified Explore: location isolation, category filtering, manual browsing, no writes and invalid region rejection passed.');
