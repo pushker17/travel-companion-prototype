@@ -67,7 +67,7 @@ function validateStateShape(o){
  for(const k of RECORD_LISTS)if(Object.hasOwn(o,k)&&(!Array.isArray(o[k])||!o[k].every(plainRecord)))return false;
  const each=(key,check)=>(o[key]||[]).every(check);
  const rating=r=>r.rating==null||['string','number'].includes(typeof r.rating);
- return each('activities',validateActivityShape)&&each('savedPlaces',r=>fieldsAreStrings(r,['id','name','category','guideKey']))&&each('issues',r=>fieldsAreStrings(r,['id','tripId','category','status','notes','createdAt']))&&each('retrospectives',r=>rating(r)&&fieldsAreStrings(r,['id','tripId','tripName','wentWell','improve','lesson','createdAt','updatedAt']))&&each('feedback',r=>rating(r)&&fieldsAreStrings(r,['id','category','traveller','feature','missing','use','other','createdAt','updatedAt']))&&each('memories',r=>fieldsAreStrings(r,['id','text','source','retrospectiveId'])&&optionalBool(r,'approved')&&optionalBool(r,'demo'))&&each('tripArchive',r=>validateTripShape(r.trip)&&Array.isArray(r.activities)&&r.activities.every(validateActivityShape));
+ return each('activities',validateActivityShape)&&each('savedPlaces',r=>fieldsAreStrings(r,['id','name','category','guideKey']))&&each('issues',r=>fieldsAreStrings(r,['id','tripId','category','status','notes','createdAt']))&&each('retrospectives',r=>rating(r)&&fieldsAreStrings(r,['id','tripId','tripName','wentWell','improve','lesson','createdAt','updatedAt']))&&each('feedback',r=>rating(r)&&fieldsAreStrings(r,['id','category','traveller','feature','missing','use','other','createdAt','updatedAt']))&&each('memories',r=>fieldsAreStrings(r,['id','text','source','retrospectiveId'])&&optionalBool(r,'approved')&&optionalBool(r,'demo')&&(!Object.hasOwn(r,'learning')||validLearningRecord(r)))&&each('tripArchive',r=>validateTripShape(r.trip)&&Array.isArray(r.activities)&&r.activities.every(validateActivityShape));
 }
 function parseTravelData(raw){if(typeof raw!=='string'||raw.length>MAX_RECORD_CHARS)throw new Error('Invalid saved data size');const data=JSON.parse(raw);if(!validateStateShape(data))throw new Error('Invalid saved data structure');return data;}
 function loadState(){
@@ -311,16 +311,171 @@ function historyTags(){const result=new Set();historyActivities().forEach(a=>{co
 function memoryTags(){
  const map={sightseeing:/\b(history|historical|heritage|fort|monument|museum|sightseeing|architecture)\b/i,culture:/\b(culture|heritage|museum|art|architecture)\b/i,nature:/\b(nature|wildlife|scenic|garden|hiking)\b/i,adventure:/\b(adventure|trekking|water sports|snorkelling|diving)\b/i,food:/\b(food|cuisine|dining|restaurant|seafood|lunch|meal)\b/i,shopping:/\b(shopping|market|souvenir)\b/i,leisure:/\b(beach|beaches|coast|sunset)\b/i,relaxation:/\b(relaxed|quiet|peaceful|slow|rest|downtime)\b/i};
  const result=new Set();
- for(const m of state.memories.filter(m=>m.approved===true)){const t=String(m.text||'');if(!/\b(love|loved|like|liked|enjoy|enjoyed|prefer|preferred|favourite|favorite|want|enjoyable)\b/i.test(t)||/\b(avoid|dislike|hate|not|never|too crowded|unsafe|bad)\b/i.test(t))continue;Object.entries(map).forEach(([key,regex])=>{if(regex.test(t))result.add(key)});}
+ for(const m of state.memories.filter(m=>m.approved===true&&!m.learning)){const t=String(m.text||'');if(!/\b(love|loved|like|liked|enjoy|enjoyed|prefer|preferred|favourite|favorite|want|enjoyable)\b/i.test(t)||/\b(avoid|dislike|hate|not|never|too crowded|unsafe|bad)\b/i.test(t))continue;Object.entries(map).forEach(([key,regex])=>{if(regex.test(t))result.add(key)});}
  return result;
 }
 function labelInterest(tag){return interestOptions.find(x=>x[0]===tag)?.[1]||tag;}
 function personalisationEnabled(){return demoMode||(!temporaryMode&&ui.personalisationConsent===true);}
+/* PR-013A: explicit recommendation preferences. Reuses the existing memory list,
+   schema, transaction, privacy and workspace boundaries. No implicit learning. */
+function learningTarget(key){
+ if(typeof key!=='string'||key.length>64)return null;
+ if(key.startsWith('category:')){
+  const category=key.slice(9);
+  if(Object.hasOwn(DNA_FIELDS.focus.choices,category))return {key,label:labelInterest(category),category};
+ }
+ if(key.startsWith('place:')){
+  const g=guideByKey(key.slice(6));
+  if(g)return {key,label:g.name,category:placeSeed[g.index].interest};
+ }
+ return null;
+}
+function validLearningRecord(m){
+ const v=m.learning;
+ return plainRecord(v)&&Object.keys(v).length===4&&['target','direction','scope','tripId'].every(k=>Object.hasOwn(v,k))&&
+  !!learningTarget(v.target)&&['more','less'].includes(v.direction)&&['trip','future'].includes(v.scope)&&
+  typeof v.tripId==='string'&&v.tripId.length<=240&&(v.scope==='future'?v.tripId==='':!!v.tripId)&&
+  typeof m.id==='string'&&m.id.length>0&&m.id.length<=240&&typeof m.approved==='boolean';
+}
+function learningText(v){return (v.direction==='more'?'More: ':'Less: ')+learningTarget(v.target).label;}
+function learningScopeText(v){return v.scope==='future'?'Future trips':v.tripId===state.trip.id?'This trip':'Other trip';}
+function learningEligible(m){
+ if(!m.learning||!validLearningRecord(m)||m.approved!==true||(m.demo&&!demoMode))return false;
+ return m.learning.scope==='trip'?m.learning.tripId===state.trip.id:personalisationEnabled();
+}
+function learningActive(){
+ // Duplicate scoped keys are ambiguous. Ignore them rather than silently infer a preference.
+ const rows=state.memories.filter(m=>m.learning&&validLearningRecord(m)&&(!m.demo||demoMode));
+ const seen=new Map();
+ for(const m of rows){const v=m.learning,k=v.scope+'|'+v.tripId+'|'+v.target;const old=seen.get(k);seen.set(k,old===undefined?m:null);}
+ return [...seen.values()].filter(m=>m&&learningEligible(m));
+}
+function learningFit(p,guideKey=guideForIndex(p.key)?.key){
+ const keys=[guideKey?'place:'+guideKey:'','category:'+p.interest].filter(Boolean);
+ const active=learningActive();
+ // Current trip beats future defaults; within a scope, exact place beats category.
+ for(const scope of ['trip','future'])for(const key of keys){
+  const m=active.find(x=>x.learning.scope===scope&&x.learning.target===key);
+  if(m){const v=m.learning;return {direction:v.direction,boost:v.direction==='more'?6:-6,reason:(v.direction==='more'?'You asked for more: ':'You asked for less: ')+learningTarget(v.target).label+' · '+(scope==='trip'?'this trip':'approved future preference'),scope,target:key};}
+ }
+ return null;
+}
+function learningApply(p,guideKey){
+ const fit=learningFit(p,guideKey);
+ return fit?{...p,score:(p.score||0)+fit.boost,reason:[p.reason,fit.reason].filter(Boolean).join(' · '),learningFit:fit}:p;
+}
+function learningAutoAllowed(p,guideKey){return learningFit(p,guideKey)?.direction!=='less';}
+function learningCompare(a,b){return Number(a.learningFit?.direction==='less')-Number(b.learningFit?.direction==='less');}
+function learningSignature(){return learningActive().map(m=>m.learning).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));}
+let learningNotice='';
+function learningRerender(message){
+ learningNotice=message;assistantMessages=[];
+ // Recompute ranking, choices and Plan B serial without retaining stale cards.
+ return go(current,current==='explore',true,true);
+}
+function learningControls(target){
+ const t=learningTarget(target);if(!t)return '';
+ const choices=state.memories.filter(m=>m.learning&&validLearningRecord(m)&&m.learning.target===target&&(!m.demo||demoMode));
+ const label=scope=>{
+  const row=choices.find(m=>m.learning.scope===scope&&(scope==='future'||m.learning.tripId===state.trip.id));
+  if(!row)return 'No choice yet';
+  return (row.learning.direction==='more'?'More':'Less')+(row.approved?(scope==='future'&&!personalisationEnabled()?' · history off':' · approved'):' · paused');
+ };
+ const futureDisabled=temporaryMode&&!demoMode;
+ return '<div class="learning-choice"><b>'+esc(t.label)+'</b>'+
+  '<small>This trip · '+esc(label('trip'))+'</small><div class="learning-buttons"><button class="btn" data-action="learningChoice" data-arg="'+esc(target)+'" data-arg2="trip:more">More this trip</button><button class="btn" data-action="learningChoice" data-arg="'+esc(target)+'" data-arg2="trip:less">Less this trip</button></div>'+
+  '<small>Future trips · '+esc(label('future'))+'</small><div class="learning-buttons"><button class="btn" data-action="learningChoice" data-arg="'+esc(target)+'" data-arg2="future:more" '+(futureDisabled?'disabled':'')+'>More in future</button><button class="btn" data-action="learningChoice" data-arg="'+esc(target)+'" data-arg2="future:less" '+(futureDisabled?'disabled':'')+'>Less in future</button></div></div>';
+}
+function learningPanel(p,reason='',guideKey=guideForIndex(p.key)?.key){
+ const cat='category:'+p.interest,place=guideKey?'place:'+guideKey:'',fit=learningFit(p,guideKey);
+ if(!learningTarget(cat))return '';
+ const checks=dnaFit(p),details=[reason,...checks.limits,...checks.checks].filter(Boolean);
+ return '<details class="learning-panel"><summary>Why this? · Personalise</summary><div class="learning-body">'+
+  '<p>'+esc(details.length?[...new Set(details)].join(' · '):'An idea to consider within your current trip.')+'</p>'+
+  '<p class="muted">'+(planValidDuration(p.duration)?'Estimated visit: '+esc(p.duration)+' min. ':'')+'Actual route, costs, access and conditions are not verified.</p>'+
+  (fit?.direction==='less'?'<p class="learning-warning">Lower priority by your choice. Still available manually; excluded from automatic new suggestions.</p>':'')+
+  '<p class="muted">Choose more or less of an experience. Nothing is remembered until you confirm. “Less” excludes automatic additions, not manual browsing or existing plans.</p>'+
+  (place?'<details class="learning-sub"><summary>This specific place</summary>'+learningControls(place)+'</details>':'')+
+  learningControls(cat)+
+  '<p class="muted">'+(temporaryMode&&!demoMode?'Future preferences are unavailable in a temporary guest session.':demoMode?'Practice choices disappear on exit.':personalisationEnabled()?'Future choices become defaults for this and later trips when history personalisation is enabled, unless a trip choice overrides them.':'Future choices are defaults for this and later trips, but remain inactive until you enable history personalisation.')+'</p>'+
+  '<button class="btn" data-action="go" data-arg="memory">Manage preferences</button></div></details>';
+}
+function learningReviewCandidates(){
+ // Completion is evidence of participation only, never enjoyment. Historical
+ // review prompts require consent. Current completed activities can be reviewed
+ // without consent; no category is inferred from unrecognised or unfinished rows.
+ const completed=personalisationEnabled()?historyActivities():state.activities.filter(a=>a.status==='Completed'&&!(state.trip.id==='demo-goa-001'&&['act-1','act-2','act-3'].includes(a.id)&&a.completionConfirmed!==true));
+ const counts=new Map();
+ for(const a of completed){
+  const g=activityGuide(a),cat=learningTarget('category:'+a.category)?.category||(g?placeSeed[g.index].interest:'');
+  if(cat&&learningTarget('category:'+cat))counts.set(cat,(counts.get(cat)||0)+1);
+ }
+ const already=new Set(state.memories.filter(m=>m.learning&&validLearningRecord(m)&&m.learning.scope==='future'&&(!m.demo||demoMode)).map(m=>m.learning.target));
+ return [...counts].filter(([cat])=>!already.has('category:'+cat)).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,4).map(([category,count])=>({target:'category:'+category,count}));
+}
+function learningReviewMarkup(){
+ const rows=learningReviewCandidates();
+ return '<details class="card learning-review"><summary>Review completed experiences</summary><p class="muted">Completion does not tell us if you enjoyed an activity. Choose for yourself. '+(personalisationEnabled()?'Current and completed journey records inform these prompts.':'Only this trip is used while history personalisation is off.')+'</p>'+
+ (rows.length?rows.map(x=>'<div class="learning-review-item"><small>'+x.count+' completed '+(x.count===1?'activity':'activities')+' in this category</small>'+learningControls(x.target)+'</div>').join(''):'<p class="muted">No new categories to review yet. Complete activities or manage your existing choices.</p>')+'</details>';
+}
+function learningManagement(){
+ const rows=state.memories.filter(m=>m.learning&&validLearningRecord(m));
+ const groups=[['This trip',rows.filter(m=>m.learning.scope==='trip'&&m.learning.tripId===state.trip.id)],['Future trips',rows.filter(m=>m.learning.scope==='future')],['Other trips',rows.filter(m=>m.learning.scope==='trip'&&m.learning.tripId!==state.trip.id)]];
+ const controls=m=>{
+  const v=m.learning,status=!m.approved?'Paused':learningEligible(m)?'Active when applicable':v.scope==='future'?'Inactive · history personalisation off':'Inactive · different trip';
+  return '<div class="learning-manage-row"><b>'+esc(learningText(v))+'</b><small>'+esc(learningScopeText(v)+' · '+status)+'</small><div class="learning-buttons">'+
+   '<button class="btn" data-action="learningManage" data-arg="'+esc(m.id)+'" data-arg2="'+(v.direction==='more'?'less':'more')+'">Change to '+(v.direction==='more'?'less':'more')+'</button>'+
+   '<button class="btn" data-action="learningManage" data-arg="'+esc(m.id)+'" data-arg2="toggle">'+(m.approved?'Pause':'Approve')+'</button>'+
+   '<button class="btn danger" data-action="learningManage" data-arg="'+esc(m.id)+'" data-arg2="delete">Remove</button></div></div>';
+ };
+ return '<details class="card learning-review" '+(rows.length?'open':'')+'><summary>Recommendation preferences ('+rows.length+')</summary><p class="muted">This-trip choices override future choices. Exact place choices override categories within the same scope. Future choices are defaults for this and later trips; they only apply with history personalisation enabled. Pausing or changing preferences never edits your itinerary.</p>'+
+ (rows.length?groups.filter(x=>x[1].length).map(([label,list])=>'<details class="learning-sub"><summary>'+esc(label)+' ('+list.length+')</summary>'+list.map(controls).join('')+'</details>').join('')+'<button class="btn danger" data-action="resetLearning">Reset recommendation preferences</button>':'<p class="muted">No choices yet. Open Why this? on a recommendation, or review completed experiences below.</p>')+'</details>'+learningReviewMarkup();
+}
+function learningActionAllowed(){
+ return !entryPending&&!accountBusy()&&!navMoving&&['explore','planb','memory'].includes(current);
+}
+function learningChoice(target,selection){
+ const t=learningTarget(target);
+ if(!learningActionAllowed()||!t||!['trip:more','trip:less','future:more','future:less'].includes(selection))return false;
+ const [scope,direction]=selection.split(':');
+ if(scope==='future'&&temporaryMode&&!demoMode)return false;
+ if(current==='memory'&&!learningReviewCandidates().some(x=>x.target===target))return false;
+ if(current==='planb'&&(!planBContext||!planBPreview||!planBChoices(planBContext).some(o=>['add','replace'].includes(o.type)&&(target==='category:'+o.category||(o.guideKey&&target==='place:'+o.guideKey)))))return false;
+ if(current==='explore'&&navExtraDraft()){alert('Finish or cancel the open itinerary form before changing recommendation preferences.');return false;}
+ const tripId=scope==='trip'?state.trip.id:'';
+ if(typeof tripId!=='string'||tripId.length>240||(scope==='trip'&&!tripId))return false;
+ const v={target,direction,scope,tripId};
+ const matches=state.memories.filter(m=>m.learning&&validLearningRecord(m)&&m.learning.target===target&&m.learning.scope===scope&&m.learning.tripId===tripId);
+ if(matches.length>1){alert('Conflicting preference records. Remove the duplicate in My travel preferences first.');return false;}
+ if(matches.length&&matches[0].approved&&matches[0].learning.direction===direction){return learningRerender('That recommendation choice is already approved.');}
+ const scopeName=scope==='trip'?'this trip':'future trips';
+ if(!confirm((direction==='more'?'Show more: ':'Show less: ')+t.label+' for '+scopeName+'? '+(scope==='future'?'This is a default for this and later trips unless overridden. ':'')+(scope==='future'&&!personalisationEnabled()?'Saved but inactive while history personalisation is off. ':'')+'Existing activities stay unchanged.'))return false;
+ const source=current==='memory'?'Explicit completed-experience review':'Explicit recommendation feedback';
+ if(!commitRecordChange(()=>{
+  const record={id:matches[0]?.id||id('mem'),text:learningText(v),source,approved:true,demo:demoMode,learning:v};
+  if(matches.length)state.memories[state.memories.indexOf(matches[0])]=record;else state.memories.push(record);
+ })){alert('Preference not saved. Your previous records are unchanged.');return false;}
+ return learningRerender('Recommendation preference updated · '+scopeName+'. '+(scope==='future'&&!personalisationEnabled()?'Inactive until history personalisation is enabled.':demoMode||temporaryMode?'Session only.':inAccountMode()?'Choose Save to account to persist.':'Saved on this device.'));
+}
+function learningManage(memoryId,action){
+ if(!learningActionAllowed()||current!=='memory'||typeof memoryId!=='string'||memoryId.length>240||!['more','less','toggle','delete'].includes(action))return false;
+ const matches=state.memories.filter(m=>m.id===memoryId);
+ if(matches.length!==1||!matches[0].learning||!validLearningRecord(matches[0]))return false;
+ const m=matches[0],v=m.learning;
+ if(!confirm((action==='delete'?'Remove':action==='toggle'?(m.approved?'Pause':'Approve'):'Change to '+action)+' this recommendation preference: '+learningTarget(v.target).label+'? Existing activities will not change.'))return false;
+ if(!commitRecordChange(()=>{if(action==='delete')state.memories=state.memories.filter(x=>x!==m);else if(action==='toggle')m.approved=!m.approved;else{v.direction=action;m.text=learningText(v);}})){alert('Preference not saved. Your previous records are unchanged.');return false;}
+ return learningRerender('Recommendation preferences updated.');
+}
+function resetLearning(){
+ if(!learningActionAllowed()||current!=='memory'||!state.memories.some(m=>m.learning)||!confirm('Remove all recommendation preferences in this workspace? Travel DNA, ordinary lessons, trips and activities are retained.'))return false;
+ if(!commitRecordChange(()=>{state.memories=state.memories.filter(m=>!m.learning);})){alert('Reset was blocked. Your saved records are unchanged.');return false;}
+ return learningRerender('Recommendation preferences reset. Trips and other memories were retained.');
+}
 function relatedGuides(anchor,mode){
  const consent=personalisationEnabled(),visited=consent?visitedGuideKeys():new Set(),completed=consent?historyTags():new Set(),learned=consent?memoryTags():new Set(),preferences=new Set(chosenInterests());
  const saved=consent?new Set(state.savedPlaces.map(s=>String(s.name||'').toLowerCase())):new Set();
  const candidates=anchor.nearby.map(guideByKey).filter(Boolean).filter(g=>g.key!==anchor.key);
- if(mode==='new')return candidates.filter(g=>!visited.has(g.key)).map(g=>({...g,reason:g.theme!==anchor.theme?'A different type of experience from '+anchor.name:'Another place to discover in the North Goa area',visited:false}));
+ if(mode==='new')return candidates.filter(g=>!visited.has(g.key)).map(g=>learningApply({...g,interest:placeSeed[g.index].interest,reason:g.theme!==anchor.theme?'A different type of experience from '+anchor.name:'Another place to discover in the North Goa area',visited:false},g.key)).sort(learningCompare);
  return candidates.map(g=>{
   const fromHistory=g.tags.filter(t=>completed.has(t));
   const fromMemories=g.tags.filter(t=>learned.has(t));
@@ -328,9 +483,9 @@ function relatedGuides(anchor,mode){
   const isSaved=saved.has(g.name.toLowerCase());
   const score=fromHistory.length*4+fromMemories.length*3+fromPrefs.length*2+(isSaved?3:0);
   let reason=fromHistory.length?'Matches activities you completed: '+fromHistory.map(labelInterest).join(', '):fromMemories.length?'Matches approved preferences in your travel memories: '+fromMemories.map(labelInterest).join(', '):isSaved?'You saved this place earlier':fromPrefs.length?'Matches your current trip interests: '+fromPrefs.map(labelInterest).join(', '):'No recorded preference match';
-  if(hasDna()){const fit=dnaFit(placeSeed[g.index]);return {...g,score:score+fit.boost,dnaFit:fit,reason:dnaReason(placeSeed[g.index],reason,fit),visited:visited.has(g.key)};}
-  return {...g,score,reason,visited:visited.has(g.key)};
- }).filter(g=>g.score>0||hasDna()).sort((a,b)=>Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||b.score-a.score || Number(a.visited)-Number(b.visited));
+  if(hasDna()){const fit=dnaFit(placeSeed[g.index]);return learningApply({...g,interest:placeSeed[g.index].interest,score:score+fit.boost,dnaFit:fit,reason:dnaReason(placeSeed[g.index],reason,fit),visited:visited.has(g.key)},g.key);}
+  return learningApply({...g,interest:placeSeed[g.index].interest,score,reason,visited:visited.has(g.key)},g.key);
+ }).filter(g=>g.score>0||hasDna()||g.learningFit).sort((a,b)=>Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||learningCompare(a,b)||b.score-a.score || Number(a.visited)-Number(b.visited));
 }
 
 /* PR-011 ranking: qualitative category preferences and editable estimates.
@@ -362,11 +517,11 @@ function recommendPlaces() {
     if (state.trip.travellerType === 'solo' && p.solo) score += 1;
     if (state.trip.pace === 'relaxed' && p.duration <= 120) score += 1;
     const base=interests.includes(p.interest)?'Matches your selected interests':'An additional idea to consider';
-    if(!active)return {...p,score,reason:base,key:index};
+    if(!active)return learningApply({...p,score,reason:base,key:index});
     const fit=dnaFit(p,dna);
     if(learned.has(p.interest)){fit.reasons.push('Matches an approved positive travel memory');score+=3;}
-    return {...p,score:score+fit.boost,dnaFit:fit,reason:dnaReason(p,base,fit),key:index};
-  }).filter(p=>(p.score>0||active) && (!guideForIndex(p.key)||isGoaContext()||!state.trip.destination)).sort((a,b)=>Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||b.score-a.score);
+    return learningApply({...p,score:score+fit.boost,dnaFit:fit,reason:dnaReason(p,base,fit),key:index});
+  }).filter(p=>(p.score>0||active||p.learningFit) && (!guideForIndex(p.key)||isGoaContext()||!state.trip.destination)).sort((a,b)=>Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||learningCompare(a,b)||b.score-a.score);
 }
 function feasibilityForDay(dayDate) {
   const dayActivities = state.activities.filter(a => (a.dayDate || '') === dayDate && !['Skipped','Postponed'].includes(a.status));
@@ -590,7 +745,7 @@ function sampleState(){
  return sample;
 }
 function resetJourneySession(){
- resetDnaDraft();resetPlanB();
+ resetDnaDraft();resetPlanB();learningNotice='';
  navResetPending=true;
  clearPilotSession();
  journeyCategory='active';journeyLimit=8;journeyDetail=null;journeyActivityLimit=12;
@@ -927,12 +1082,12 @@ function guideSaveText(g){return state.savedPlaces.some(x=>x.name===g.name)?'Sav
 function guideCard(g, compact=false){
  const p=placeSeed[g.index],reason=g.reason||'Read the story and practical visit information.';
  const saved=state.savedPlaces.some(x=>x.name===g.name);
- return `<article class="recommend-card guide-card"><button type="button" class="guide-visual ${g.theme}" data-action="openGuide" data-arg="${g.key}" aria-label="Read guide for ${esc(g.name)}"><span aria-hidden="true">${p.icon}</span><span class="visual-label">${g.theme==='heritage'?'Historic place':'Coastal escape'}</span></button><div class="recommend-body"><span class="muted">${esc(g.area)}</span><button class="guide-title" data-action="openGuide" data-arg="${g.key}">${esc(g.name)} <span aria-hidden="true">↗</span></button><p class="guide-reason">${esc(reason)}</p>${g.dnaFit?dnaBadge(g.dnaFit):''}${compact?`<span class="tag">${esc(g.visited?'Previously visited':'Not recorded as visited')}</span>`:''}<div class="recommend-actions"><button class="btn primary" data-action="openGuide" data-arg="${g.key}">View guide</button><button class="btn" data-action="savePlace" data-arg="${g.index}" ${saved?'disabled':''}>${saved?'Saved ✓':'♡ Save'}</button></div></div></article>`;
+ return `<article class="recommend-card guide-card"><button type="button" class="guide-visual ${g.theme}" data-action="openGuide" data-arg="${g.key}" aria-label="Read guide for ${esc(g.name)}"><span aria-hidden="true">${p.icon}</span><span class="visual-label">${g.theme==='heritage'?'Historic place':'Coastal escape'}</span></button><div class="recommend-body"><span class="muted">${esc(g.area)}</span><button class="guide-title" data-action="openGuide" data-arg="${g.key}">${esc(g.name)} <span aria-hidden="true">↗</span></button><p class="guide-reason">${esc(reason)}</p>${g.dnaFit?dnaBadge(g.dnaFit):''}${compact?`<span class="tag">${esc(g.visited?'Previously visited':'Not recorded as visited')}</span>`:''}<div class="recommend-actions"><button class="btn primary" data-action="openGuide" data-arg="${g.key}">View guide</button><button class="btn" data-action="savePlace" data-arg="${g.index}" ${saved?'disabled':''}>${saved?'Saved ✓':'♡ Save'}</button></div>${learningPanel(p,reason,g.key)}</div></article>`;
 }
 function nearbyMarkup(g){
  const matches=relatedGuides(g,nearbyMode);
  const consent=personalisationEnabled(),hasHistory=consent&&(historyActivities().length>0||memoryTags().size>0||state.savedPlaces.length>0);
- return `<p class="muted guide-hint">${nearbyMode==='new'?(consent?'Explore places not recorded as completed in your travel history.':'Explore other nearby places. History personalisation is off, so previously visited places may appear.'):(consent?'Ranked by completed activities, approved positive travel memories, saved places and current trip preferences. '+(!hasHistory?'No confirmed visit history yet; current preferences are used.':'Complete your own activities and approve preferences to improve future suggestions.'):'Ranked using current trip interests only. Enable history personalisation in Privacy & Security to use past visits and approved lessons.')}</p>${hasDna()&&nearbyMode==='personal'?'<p class="muted">Travel DNA also adjusts the ranking and highlights estimated time limits; venue suitability must be confirmed.</p>':''}<div class="recommend-grid nearby-grid">${matches.length?matches.map(g=>guideCard(g,true)).join(''):`<div class="card"><b>${nearbyMode==='new'?'You have explored our available nearby catalogue.':'No matching preferences yet.'}</b><p class="muted">${nearbyMode==='new'?'Switch to Recommended for you to revisit a favourite.':'Add interests in My Trip or approve a preference in Travel Memory.'}</p><button class="btn" data-action="selectNearby" data-arg="${nearbyMode==='new'?'personal':'new'}">${nearbyMode==='new'?'Recommended for you':'Discover something new'}</button></div>`}</div>`;
+ return `<p class="muted guide-hint">${nearbyMode==='new'?(consent?'Explore places not recorded as completed in your travel history.':'Explore other nearby places. History personalisation is off, so previously visited places may appear.'):(consent?'Ranked by completed activities, approved travel memories, saved places and explicit recommendation preferences. '+(!hasHistory?'No confirmed visit history yet; current preferences are used.':'Complete your own activities and approve preferences to improve future suggestions.'):'Ranked using current trip interests and explicit current-trip choices. Enable history personalisation in Privacy & Security to use past visits and approved lessons.')}</p>${hasDna()&&nearbyMode==='personal'?'<p class="muted">Travel DNA also adjusts the ranking and highlights estimated time limits; venue suitability must be confirmed.</p>':''}<div class="recommend-grid nearby-grid">${matches.length?matches.map(g=>guideCard(g,true)).join(''):`<div class="card"><b>${nearbyMode==='new'?'You have explored our available nearby catalogue.':'No matching preferences yet.'}</b><p class="muted">${nearbyMode==='new'?'Switch to Recommended for you to revisit a favourite.':'Add interests in My Trip or approve a preference in Travel Memory.'}</p><button class="btn" data-action="selectNearby" data-arg="${nearbyMode==='new'?'personal':'new'}">${nearbyMode==='new'?'Recommended for you':'Discover something new'}</button></div>`}</div>`;
 }
 function amenityCard(g,icon,title,item,query){
  const entry=item||['Not verified','No reliable place-specific information is available in our catalogue. Confirm locally before your visit.',null];
@@ -961,6 +1116,7 @@ function pageDestinationGuide(g){
   <section id="guidePlanner" class="card guide-planner" hidden><h3>Add ${esc(g.name)} to My Trip</h3>${isCurrentGoa?'':'<div class="callout">This guide is for Goa, outside your current trip destination. Change the trip destination or explicitly confirm if you still want to add it.</div>'}<div class="grid"><label>Day<select class="field" id="guideDay"><option value="">Unscheduled</option>${arrivalOptions}</select></label><label>Start time (optional)<input type="time" class="field" id="guideTime"></label></div><label>Visit duration (minutes · estimate)<input class="field" type="number" id="guideDuration" min="15" max="600" value="${p.duration||90}"></label><button class="btn primary" data-action="addGuideToTrip" data-arg="${g.key}">Add activity</button><button class="btn" data-action="closeGuidePlanner">Cancel</button></section>
 
   ${hasDna()?dnaGuideSummary(p):''}
+  ${learningPanel(p,learningApply({...p,score:0,reason:'Curated destination guide'},g.key).reason,g.key)}
   <div class="guide-status-overview"><h3>Visit at a glance</h3><div class="status-summary">${statusList.map(([name,status])=>`<div><b>${esc(name)}</b><span class="status-pill ${status==='Documented'?'documented':'unverified'}">${esc(status)}</span></div>`).join('')}</div><p class="muted">Documented does not mean open now. Opening hours, charges and current conditions are not verified. ${esc(g.visit)}</p></div>
   <div class="view-tabs" aria-label="Destination information">${[['overview','Overview'],['nearby','Nearby'],['facilities','Facilities & transport'],['sources','Sources']].map(([v,l])=>`<button class="filter-btn ${guideView===v?'active':''}" aria-pressed="${guideView===v}" data-action="setGuideView" data-arg="${v}">${l}</button>`).join('')}</div>
   <section class="guide-tab-content">${guideView==='overview'?`<h3>Know before you go</h3>${history}`:guideView==='nearby'?`<h3>Explore nearby</h3>${nearby}`:guideView==='facilities'?`<h3>Travel essentials</h3>${essentials}`:`<h3>Information sources and limitations</h3><ul>${availableSources.map(k=>`<li>${sourceLink(k)}</li>`).join('')}</ul><p class="muted">Curated source review: 25 December 2026. Publication dates vary. The app does not fetch current availability or transport data. Suggested visit durations are editable estimates. Maps open externally.</p><button class="btn" data-action="reportGuide">Report outdated information</button>`}</section>
@@ -991,7 +1147,7 @@ function pageExplore(){
  return `<section class="panel"><h2>Explore ${esc(state.trip.destination||'your destination')}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${isGoaContext()?'Curated North Goa destination guides are available.':'Detailed guides currently cover North Goa only. Other ideas are general activities, not verified venues.'}</p><div class="view-tabs" data-tour="explore-nav"><button class="filter-btn ${exploreList==='ideas'?'active':''}" aria-pressed="${exploreList==='ideas'}" data-action="setExploreList" data-arg="ideas">Discover</button><button class="filter-btn ${exploreList==='saved'?'active':''}" aria-pressed="${exploreList==='saved'}" data-action="setExploreList" data-arg="saved">Saved places (${state.savedPlaces.length})</button></div><div ${exploreList==='ideas'?'':'hidden'}><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" data-action="setupTrip">Edit preferences</button></div></div>
  ${dnaEntryCard()}<div class="guide-tabs"><button class="filter-btn ${exploreMode==='all'?'active':''}" data-action="setExploreMode" data-arg="all" aria-pressed="${exploreMode==='all'}">All ideas</button><button class="filter-btn ${exploreMode==='guides'?'active':''}" data-action="setExploreMode" data-arg="guides" aria-pressed="${exploreMode==='guides'}">Destination guides</button><button class="filter-btn ${exploreMode==='activities'?'active':''}" data-action="setExploreMode" data-arg="activities" aria-pressed="${exploreMode==='activities'}">Activity ideas</button></div>
  <div class="filter-row category-chips" aria-label="Filter activity ideas">${filters.map(([key,label])=>`<button class="filter-btn ${exploreFilter===key?'active':''}" aria-pressed="${exploreFilter===key}" data-action="selectExploreFilter" data-arg="${key}">${esc(label)}</button>`).join('')}</div><div class="row"><h3>Recommended activity ideas</h3><span class="tag">${choices.length} ideas</span></div>
- <div class="recommend-grid">${choices.slice(0,exploreLimit).map(p=>guideForIndex(p.key)?guideCard({...guideForIndex(p.key),reason:p.reason,dnaFit:p.dnaFit}):`<article class="recommend-card"><div class="recommend-visual ${esc(p.interest)}" aria-hidden="true">${p.icon}</div><div class="recommend-body"><span class="muted">${esc(p.category)} · approx. ${p.duration} min</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.reason)} · General activity, not a specific venue.</p>${p.dnaFit?dnaBadge(p.dnaFit):''}<div class="recommend-actions"><button class="btn primary" data-action="addRecommendation" data-arg="${p.key}">Add to trip</button><button class="btn" data-action="savePlace" data-arg="${p.key}" ${state.savedPlaces.some(x=>x.name===p.name)?'disabled':''}>${state.savedPlaces.some(x=>x.name===p.name)?'Saved ✓':'♡ Save'}</button></div></div></article>`).join('')||'<p class="muted">No matching ideas. Try another category.</p>'}</div>${choices.length>exploreLimit?'<button class="btn" data-action="moreExplore">Show more ideas</button>':''}</div>
+ <div class="recommend-grid">${choices.slice(0,exploreLimit).map(p=>guideForIndex(p.key)?guideCard({...guideForIndex(p.key),reason:p.reason,dnaFit:p.dnaFit}):`<article class="recommend-card"><div class="recommend-visual ${esc(p.interest)}" aria-hidden="true">${p.icon}</div><div class="recommend-body"><span class="muted">${esc(p.category)} · approx. ${p.duration} min</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.reason)} · General activity, not a specific venue.</p>${p.dnaFit?dnaBadge(p.dnaFit):''}<div class="recommend-actions"><button class="btn primary" data-action="addRecommendation" data-arg="${p.key}">Add to trip</button><button class="btn" data-action="savePlace" data-arg="${p.key}" ${state.savedPlaces.some(x=>x.name===p.name)?'disabled':''}>${state.savedPlaces.some(x=>x.name===p.name)?'Saved ✓':'♡ Save'}</button></div>${learningPanel(p,p.reason)}</div></article>`).join('')||'<p class="muted">No matching ideas. Try another category.</p>'}</div>${choices.length>exploreLimit?'<button class="btn" data-action="moreExplore">Show more ideas</button>':''}</div>
  <section ${exploreList==='saved'?'':'hidden'} class="saved-list"><h3>Your saved places (${state.savedPlaces.length})</h3>${state.savedPlaces.length?state.savedPlaces.map(p=>{const g=guideCatalog.find(g=>g.name===p.name);return `<div class="place"><span>${esc(p.name)}</span><div class="row">${g?`<button class="btn" data-action="openGuide" data-arg="${g.key}">View guide</button>`:''}<button class="btn" data-action="removePlaceByIndex" data-arg="${state.savedPlaces.indexOf(p)}">Remove</button></div></div>`;}).join(''):'<p class="muted">Save a place to find it again later.</p>'}</section><p class="footer">Curated facts and regional suggestions; no live routes, opening hours or amenities checked.</p></section>`;
 }
 function assistantResponse(question) {
@@ -999,7 +1155,7 @@ function assistantResponse(question) {
   const trip=state.trip;
   const activities=state.activities||[];
   const pending=activities.filter(a=>a.status==='Planned');
-  const approved=personalisationEnabled()?(state.memories||[]).filter(m=>m.approved===true):[];
+  const approved=personalisationEnabled()?(state.memories||[]).filter(m=>m.approved===true&&(!m.learning||learningEligible(m))):[];
   if(/itinerary|schedule|plan|day/.test(q) && !/alternative|rain|weather|cancel|closed|change|delay|late|memory|memories|remember|learn/.test(q)) {
     const days=dateRange();
     const next=pending.slice().sort((a,b)=>(a.startTime||'').localeCompare(b.startTime||''))[0];
@@ -1009,15 +1165,15 @@ function assistantResponse(question) {
     return `If a plan changes, first protect any fixed commitments and move flexible activities around them. For your ${trip.pace||'balanced'} pace, consider keeping a buffer between activities. Open Plan B to compare estimated alternatives for a selected activity, or fill an open slot. I don't have live weather, traffic, venue availability or opening-hour data in this prototype, so please verify conditions before changing plans.`;
   }
   if(/family|child|kids|senior|slow|rest/.test(q)) {
-    const memory=approved.length?` One approved travel memory to consider: “${approved[0].text}”`:personalisationEnabled()?' You can approve useful lessons in My travel preferences.':' History personalisation is off; current trip details are still used.';
+    const memory=approved.length?` One approved travel memory to consider: “${approved[0].learning?learningText(approved[0].learning):approved[0].text}”`:personalisationEnabled()?' You can approve useful lessons in My travel preferences.':' History personalisation is off; current trip details are still used.';
     return `For a ${trip.travellerType==='solo'?'solo':'family'} trip, avoid stacking too many activities and leave time for meals, rest and unexpected delays. Your current pace is ${trip.pace||'balanced'}.${memory}`;
   }
   if(/recommend|explore|food|activity|place|visit/.test(q) && !/memory|memories|remember|learn/.test(q)) {
     return `Your current interests are ${(trip.interests||[]).join(', ')||'not yet selected'}. I can show sample ideas matched to these preferences. Choose Explore to review them and add suitable activities to your itinerary. The North Goa catalogue includes source-backed destination guides; generic activities and live availability remain unverified.${hasDna()?' Travel DNA also ranks matching experiences and flags activities outside your chosen time limits.':''}`;
   }
   if(/memory|memories|remember|previous|last trip|learn/.test(q)) {
-    if(!personalisationEnabled())return 'History personalisation is off. Your saved history and approvals are preserved. Enable it in Privacy & Security if you want them used for suggestions.';
-    return approved.length?`You have ${approved.length} approved travel ${approved.length===1?'memory':'memories'}. The first is: “${approved[0].text}” You can review or revoke approvals in Travel Memory.`:'There are no approved travel memories yet. After a trip, add a lesson in Trip Retrospective and approve it in Travel Memory when you want it used in future suggestions.';
+    if(!personalisationEnabled())return 'History personalisation is off. Your saved history and approvals are preserved. Explicit this-trip choices still apply. Enable it in Privacy & Security to use future preferences and past visits.';
+    return approved.length?`You have ${approved.length} approved travel ${approved.length===1?'memory':'memories'}. The first is: “${approved[0].learning?learningText(approved[0].learning):approved[0].text}” You can review or revoke approvals in Travel Memory.`:'There are no approved travel memories yet. After a trip, add a lesson in Trip Retrospective and approve it in Travel Memory when you want it used in future suggestions.';
   }
   return `I’m looking at your ${trip.destination||'current'} trip context. I can help you review the itinerary, think through alternatives, explore activity ideas or use approved travel memories when history personalisation is enabled. Tell me what you would like to change. Remember, this prototype uses local sample logic and does not connect to live travel services.`;
 }
@@ -1139,7 +1295,7 @@ function pageReview(){
  return `<section class="panel record-panel" data-tour="review-start"><h2>Review your trip</h2><p class="muted">Reflect on a trip in three small steps. You decide which lessons to use later.</p>${recordTabBar('review')}<div id="reviewMessage" class="record-message" role="status" tabindex="-1" ${forms.review.notice?'':'hidden'}>${esc(forms.review.notice)}</div><div id="reviewFormPanel" ${recordTabs.review==='history'?'hidden':''}><div class="card record-form"><div class="row"><h3>${editing?'Edit trip review':'New trip review'}</h3><button class="btn" type="button" data-action="resetRecordForm" data-arg="review">${editing?'Cancel edit':'Clear form'}</button></div><p class="tag" id="reviewStepLabel">Step ${reviewStep+1} of 3</p><form id="reviewForm" novalidate data-submit="saveRetrospective">
  <div id="reviewStep0" ${reviewStep===0?'':'hidden'}><h3>Which trip are you reviewing?</h3><label for="retroTrip">Trip *</label><select id="retroTrip" class="field" required data-change="reviewTripChanged">${optionMarkup(trips,v.tripId)}</select>${ratingMarkup('review',v)}<details class="card"><summary>Recorded issue outcomes</summary><div id="reviewIssues">${reviewIssues(v.tripId)}</div></details><button class="btn primary" type="button" data-action="nextReviewStep">Next →</button></div>
  <div id="reviewStep1" ${reviewStep===1?'':'hidden'}><h3>Tell us about your experience</h3>${textareaMarkup('review','wentWell','What went well?',v.wentWell,2000,'e.g. The beach visit was a highlight...')}${textareaMarkup('review','improve','What could be improved?',v.improve,2000,'e.g. More time between activities...')}<p class="muted">You can skip a question if you have nothing to add.</p><div class="row"><button class="btn" type="button" data-action="setReviewStep" data-arg="0">Back</button><button class="btn primary" type="button" data-action="nextReviewStep">Next →</button></div></div>
- <div id="reviewStep2" ${reviewStep===2?'':'hidden'}><h3>What should Companion remember?</h3>${textareaMarkup('review','lesson','Propose a lesson for next time',v.lesson,2000,'A useful lesson for next time...')}<p class="muted">Enter at least one reflection or lesson across these steps. Proposed lessons remain unapproved until you approve them.</p><button class="btn" type="button" data-action="setReviewStep" data-arg="1">Back</button>${recordActions('review')}</div></form></div></div><div id="reviewHistoryPanel" ${recordTabs.review==='form'?'hidden':''}>${recordHistory('review')}</div><p class="footer">Editing or deleting a review does not change approved lessons. Manage them separately in My travel preferences.</p><button class="btn" data-action="go" data-arg="memory">My travel preferences →</button></section>`;
+ <div id="reviewStep2" ${reviewStep===2?'':'hidden'}><h3>What should Companion remember?</h3>${textareaMarkup('review','lesson','Propose a lesson for next time',v.lesson,2000,'A useful lesson for next time...')}<p class="muted">Enter at least one reflection or lesson across these steps. Proposed lessons remain unapproved until you approve them.</p><button class="btn" type="button" data-action="setReviewStep" data-arg="1">Back</button>${recordActions('review')}</div></form></div></div><div id="reviewHistoryPanel" ${recordTabs.review==='form'?'hidden':''}>${recordHistory('review')}</div><p class="footer">Editing or deleting a review does not change approved lessons. Manage them separately in My travel preferences, where you can also review completed experience categories without assuming you enjoyed them.</p><button class="btn" data-action="go" data-arg="memory">My travel preferences →</button></section>`;
 }
 function pageFeedback(){
  const v=recordValue('feedback'),editing=forms.feedback.edit!==null;
@@ -1216,7 +1372,7 @@ function setPersonalisation(enabled){
  privacyNotice=(enabled?'Past visits, saved places and approved lessons may now inform suggestions.':'History personalisation is off. Existing travel data and approved lessons were not deleted.')+(inAccountMode()?' Choose Save to account to update your cloud preference.':uiStorageFailed?' This preference could not be saved; it applies only to this session.':'');
  if(current==='privacy')go('privacy',false,false,true);return true;
 }
-const PRIVACY_CATEGORIES=Object.freeze({savedPlaces:'saved places',feedback:'feedback',issues:'recorded issues',retrospectives:'trip reviews',memories:'approved and pending lessons'});
+const PRIVACY_CATEGORIES=Object.freeze({savedPlaces:'saved places',feedback:'feedback',issues:'recorded issues',retrospectives:'trip reviews',memories:'approved and pending lessons and recommendation preferences'});
 function eraseCategory(category){
  if(!privacyUsable()||storageReadFailed||!Object.hasOwn(PRIVACY_CATEGORIES,category))return;
  const count=state[category].length;if(!count){privacyNotice='There are no '+PRIVACY_CATEGORIES[category]+' to delete.';go('privacy');return;}
@@ -1246,7 +1402,7 @@ function eraseAllLocalData(){
 function pagePrivacy(){
  const isolated=!privacyUsable(),context=demoMode?'Sample trip':temporaryMode?'Temporary session':inAccountMode()?'Account mode':'Saved browser mode';
  const status=storageReadFailed&&!isolated?'Saved records require recovery. The original data has not been overwritten.':isolated?'You are using memory-only records; exit to manage real saved data.':inAccountMode()?'Your account records are held in this tab and saved to your authenticated cloud workspace only when you choose Save to account. Device-local guest records are separate.':'Guest records are stored on this browser, not in an authenticated vault. You can optionally sign in to use a private account workspace when the backend is configured.';
- const labels=[['savedPlaces','Saved places'],['feedback','Feedback'],['issues','Recorded issues'],['retrospectives','Trip reviews'],['memories','Travel lessons']];
+ const labels=[['savedPlaces','Saved places'],['feedback','Feedback'],['issues','Recorded issues'],['retrospectives','Trip reviews'],['memories','Travel lessons &amp; recommendation preferences']];
  return `<section class="panel privacy-panel"><div class="row"><h2>Privacy &amp; Security</h2><span class="tag">${context}</span></div><p class="muted">Understand where your information is stored and choose how it is used.</p>${privacyNotice?`<div class="record-message" role="status">${esc(privacyNotice)}</div>`:''}
  <section class="privacy-card"><h3>Where your data lives</h3><p>${esc(status)}</p><p class="muted">People with access to this browser profile, an active session, or scripts on the same website origin may be able to read records. Do not enter passwords, payment details, passport numbers, precise home addresses or sensitive family information.</p>
  ${isolated?'<div class="callout">Exit the '+(demoMode?'sample trip':'temporary session')+' to manage saved records.</div>':'<button class="btn primary" data-action="enterTemporary">Start a temporary session</button><p class="muted">Starts an empty session with no saved travel data. Changes disappear on exit or refresh; existing records remain unchanged.</p>'}</section>
@@ -1304,7 +1460,7 @@ function exportPlainBackup(){
  downloadData(JSON.stringify(state,null,2),'travel-companion-unencrypted-'+new Date().toISOString().slice(0,10)+'.json');navDismissOverlay('backupDialog');
 }
 function pageMemory(){
- const groups=[{key:'approved',title:'Approved memories',rows:state.memories.filter(m=>m.approved)},{key:'pending',title:'Awaiting approval',rows:state.memories.filter(m=>!m.approved)}];
+ const groups=[{key:'approved',title:'Approved memories',rows:state.memories.filter(m=>m.approved&&!m.learning)},{key:'pending',title:'Awaiting approval',rows:state.memories.filter(m=>!m.approved&&!m.learning)}];
  const groupMarkup=groups.map(group=>{
   const cards=group.rows.map((m,i)=>{
    const index=state.memories.indexOf(m);
@@ -1313,9 +1469,9 @@ function pageMemory(){
   }).join('');
   return disclosure('memory:'+group.key,group.title+' ('+group.rows.length+')',cards||'<p class="muted">No memories in this category.</p>',group.key==='pending'||group.rows.length>0,'memory-group');
  }).join('');
- return `<section class="panel" data-tour="memory-start"><h2>My travel preferences</h2>${dnaEntryCard()}<p class="muted">Only lessons you approve can be used for future suggestions, and only when history personalisation is enabled. Expand a category or lesson to manage it.</p><div class="callout">History personalisation: <b>${personalisationEnabled()?'On':'Off'}</b> · <button class="btn" data-action="go" data-arg="privacy">Privacy settings</button></div>${state.memories.length?groupMarkup:'<div class="empty-state"><h3>Make future trips more personal</h3><p>Review a trip and save a lesson. Choose whether to approve it for future suggestions.</p><button class="btn primary" data-action="go" data-arg="review">Review a trip</button></div>'}<div class="callout" style="margin-top:12px;font-size:13px">Memory is stored locally in this browser only. It is not shared across devices or accounts.</div></section>`;
+ return `<section class="panel" data-tour="memory-start"><h2>My travel preferences</h2>${dnaEntryCard()}<p class="muted">Only lessons you approve can be used for future suggestions, and only when history personalisation is enabled. Expand a category or lesson to manage it.</p><div class="callout">History personalisation: <b>${personalisationEnabled()?'On':'Off'}</b> · <button class="btn" data-action="go" data-arg="privacy">Privacy settings</button></div>${learningManagement()}${state.memories.some(m=>!m.learning)?groupMarkup:'<div class="empty-state"><h3>Make future trips more personal</h3><p>Review a trip and save a lesson. Choose whether to approve it for future suggestions.</p><button class="btn primary" data-action="go" data-arg="review">Review a trip</button></div>'}<div class="callout" style="margin-top:12px;font-size:13px">${demoMode||temporaryMode?'Practice or temporary memories disappear on exit.':inAccountMode()?'Preferences are staged in your account session. Choose Save to account to persist them.':'Memory is stored locally in this browser only. It is not shared across devices or accounts.'}</div></section>`;
 }
-function memoryAction(index,action){const m=state.memories[index];if(!m)return;if(action==='toggle'){rememberSection('memory:'+(m.approved?'pending':'approved'),true);toggleMemory(m.id);}else if(action==='edit')editMemory(m.id);else if(action==='delete')deleteMemory(m.id);}
+function memoryAction(index,action){const m=state.memories[index];if(!m||m.learning)return;if(action==='toggle'){rememberSection('memory:'+(m.approved?'pending':'approved'),true);toggleMemory(m.id);}else if(action==='edit')editMemory(m.id);else if(action==='delete')deleteMemory(m.id);}
 let assistantMessages = [];
 function quickAssistant(promptText) {
   assistantMessages.push({role:'user',text:promptText});
@@ -1408,10 +1564,10 @@ function buildDnaPlan(days,recs,d){
  const times=perDay===3?['09:30','13:30','17:00']:['10:00','15:00'];
  const usedIds=new Set(state.activities.map(planIdentityActivity)),usedNames=new Set(state.activities.map(a=>planName(a.title))),usedCategories=new Map();
  state.activities.forEach(a=>{if(planActive(a))usedCategories.set(a.category,(usedCategories.get(a.category)||0)+1);});
- const options=recs.filter(p=>planValidDuration(p.duration)&&!dnaFit(p,d).limits.length&&(!guideForIndex(p.key)||isGoaContext()));
+ const options=recs.filter(p=>planValidDuration(p.duration)&&!dnaFit(p,d).limits.length&&learningAutoAllowed(p)&&(!guideForIndex(p.key)||isGoaContext()));
  // Only add clear, flexible generic ideas under explicit time limits and when
  // a catalogue candidate cannot fit. Do not invent named venues or pad a plan.
- const short=(d.visit||d.daily)?shortPlanIdeas(d).filter(p=>(chosenInterests().includes(p.interest)||d.focus===p.interest)&&!dnaFit(p,d).limits.length):[];
+ const short=(d.visit||d.daily)?shortPlanIdeas(d).filter(p=>(chosenInterests().includes(p.interest)||d.focus===p.interest||p.learningFit?.direction==='more')&&learningAutoAllowed(p)&&!dnaFit(p,d).limits.length):[];
  let shortfall=false,duplicateLimited=false;
  // Fill one slot across all days before attempting a second slot. With a
  // small eligible catalogue, this spreads distinct ideas rather than front-loading.
@@ -1471,14 +1627,14 @@ function planSlot(day,earliest,duration,d,rows,ignoreId=null){
  return null;
 }
 function shortPlanIdeas(d=effectiveDna()){
- return SHORT_IDEAS.map(p=>({...p,kind:'generic',score:(chosenInterests().includes(p.interest)?3:0)+dnaFit(p,d).boost,reason:dnaReason(p,p.why)}));
+ return SHORT_IDEAS.map(p=>learningApply({...p,kind:'generic',score:(chosenInterests().includes(p.interest)?3:0)+dnaFit(p,d).boost,reason:dnaReason(p,p.why)}));
 }
 function planIdeaCandidates(d=effectiveDna()){
  // Curated places only for confirmed Goa context. Short ideas are generic, not venues.
  const ranked=recommendPlaces().filter(p=>!guideForIndex(p.key)||isGoaContext());
  const ordinary=ranked.map(p=>({...p,kind:'catalogue'}));
  const short=shortPlanIdeas(d);
- return [...ordinary,...short];
+ return [...ordinary,...short].filter(p=>learningAutoAllowed(p));
 }
 let planBContext=null,planBPreview=null,planBSerial=0;
 function resetPlanB(){planBContext=null;planBPreview=null;}
@@ -1562,7 +1718,7 @@ function planBChoices(ctx){
  // Prefer distinct categories; if only one category fits, never invent more.
  return [...suggestions,...choices];
 }
-function planBSignature(ctx){return JSON.stringify({trip:state.trip,activities:state.activities,dna:effectiveDna(),ctx,consent:personalisationEnabled()});}
+function planBSignature(ctx){return JSON.stringify({trip:state.trip,activities:state.activities,dna:effectiveDna(),ctx,consent:personalisationEnabled(),learning:learningSignature()});}
 function pagePlanB(){
  if(!planBContext||planBContext.tripId!==state.trip.id)planBContext=planBInit();
  const ctx=planBContext,targets=planBTargets(),target=planBTarget(ctx),days=dateRange().map(dateKey);
@@ -1575,7 +1731,7 @@ function pagePlanB(){
  <label><b>Why are you changing it?</b><select class="field" id="planBReason" data-change="planBField" data-arg="reason">${Object.entries(PLAN_B_REASONS).map(([v,l])=>`<option value="${v}" ${ctx.reason===v?'selected':''}>${esc(l)}</option>`).join('')}</select></label></div>
  <div class="callout">${ctx.fromToday===true?'From Today: elapsed device-clock slots are excluded. Confirm destination time zone. ':''}${ctx.reason==='weather'?'For weather disruption, only consider a verified sheltered option if safe. ':ctx.reason==='budget'?'Prices are not known; check actual charges before choosing. ':ctx.reason==='access'?'Access and transport are not verified; confirm suitability before choosing. ':ctx.reason.startsWith('delay')?'Delay starts from the planned activity time (or 09:00 for an open slot), not live traffic. ':''}Estimated activity intervals only. Check actual time, weather, opening hours, bookings, costs, travel, terrain and accessibility yourself. If conditions are unsafe, do not travel.</div>
  <h3>Compare options</h3>${!days.includes(day)?'<p class="muted">Set travel dates and assign the activity to a day for timed alternatives.</p>':''}
- ${options.length?options.map((o,i)=>`<article class="card planb-option"><div class="row"><h3>${esc(o.title)}</h3><span class="tag">${o.type==='postpone'?'Free time':o.type==='move'?'Move':o.generic?'Generic idea':o.type==='add'?'Add':'Alternative'}</span></div><p class="muted">${esc(o.description)}</p>${o.time?`<p><b>${esc(displayDate(o.day))} · ${esc(o.time)} · ${o.duration} min</b></p><p class="muted">Fits the checked intervals and declared limits; live travel time is unknown.</p>`:''}<button class="btn ${o.type==='postpone'?'':'primary'}" data-action="applyPlanB" data-arg="${i}" data-arg2="${planBPreview.serial}">${o.type==='postpone'?'Postpone activity':o.type==='move'?'Review move':o.type==='replace'?'Review replacement':'Review addition'}</button></article>`).join(''):'<div class="card"><b>No estimated option fits yet.</b><p>Keep the slot open, review timings and limits, or add a manual activity after checking conditions.</p></div>'}
+ ${options.length?options.map((o,i)=>`<article class="card planb-option"><div class="row"><h3>${esc(o.title)}</h3><span class="tag">${o.type==='postpone'?'Free time':o.type==='move'?'Move':o.generic?'Generic idea':o.type==='add'?'Add':'Alternative'}</span></div><p class="muted">${esc(o.description)}</p>${o.time?`<p><b>${esc(displayDate(o.day))} · ${esc(o.time)} · ${o.duration} min</b></p><p class="muted">Fits the checked intervals and declared limits; live travel time is unknown.</p>`:''}<button class="btn ${o.type==='postpone'?'':'primary'}" data-action="applyPlanB" data-arg="${i}" data-arg2="${planBPreview.serial}">${o.type==='postpone'?'Postpone activity':o.type==='move'?'Review move':o.type==='replace'?'Review replacement':'Review addition'}</button>${['replace','add'].includes(o.type)?learningPanel({interest:o.category,duration:o.duration},o.description,o.guideKey):''}</article>`).join(''):'<div class="card"><b>No estimated option fits yet.</b><p>Keep the slot open, review timings and limits, or add a manual activity after checking conditions.</p></div>'}
  ${options.length&&options.every(o=>['move','postpone'].includes(o.type))?'<p class="muted">No distinct replacement fits the available time and choices. You can keep time free or review preferences.</p>':''}
  <div class="row planb-actions"><button class="btn" data-action="go" data-arg="trip">Keep my plan / My trip</button><button class="btn" data-action="go" data-arg="dna">Review Travel DNA</button></div><p class="footer">Local rule-based suggestions. No automatic travel changes, booking actions, or new data sharing.</p></section>`;
 }
@@ -1609,7 +1765,7 @@ function applyPlanB(index,serial){
 
 /* PR-010B: pilot reports. Explicit, editable, memory-only handoff; no owner inbox,
    telemetry, automatic uploads, live data or private travel-record export. */
-const APP_RELEASE='PR-013';
+const APP_RELEASE='PR-013A';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -1967,7 +2123,8 @@ function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   if(!entryPending&&p!=='home'&&p!=='privacy'&&!ui.welcomeDone)saveWelcome();
   if(current==='dna'&&p!=='dna')resetDnaDraft();
   if(current==='planb'&&p!=='planb')resetPlanB();
-  const priorRoute=renderedRoute;current=p;renderedRoute=routeKey(p);if(document.documentElement?.dataset)document.documentElement.dataset.entryMode=entryPending?'yes':'no'; renderMarkup(content,(storageReadFailed&&!entryPending&&!temporaryMode&&!demoMode?'<div class="callout" role="alert">Saved data could not be read. Saving is disabled to protect existing browser storage. Do not clear site data until you have backed it up.</div>':'')+(demoMode?'<div class="sample-banner" role="status"><div><b>Sample trip · practice mode</b><small>Changes are temporary and never affect your real trips.</small></div><button class="btn" data-action="exitSample">Exit sample</button></div>':temporaryMode?temporaryBanner():'')+(inAccountMode()?tcAccount.banner():'')+'<div id="tourRegion">'+tourCoach()+'</div>'+pages[p]()+'<p class="pilot-release">Travel Companion · Pilot release '+APP_RELEASE+'</p>');
+  if(current!==p||(renderedRoute!==routeKey(p)&&current==='explore'))learningNotice='';
+  const priorRoute=renderedRoute;current=p;renderedRoute=routeKey(p);if(document.documentElement?.dataset)document.documentElement.dataset.entryMode=entryPending?'yes':'no'; renderMarkup(content,(storageReadFailed&&!entryPending&&!temporaryMode&&!demoMode?'<div class="callout" role="alert">Saved data could not be read. Saving is disabled to protect existing browser storage. Do not clear site data until you have backed it up.</div>':'')+(demoMode?'<div class="sample-banner" role="status"><div><b>Sample trip · practice mode</b><small>Changes are temporary and never affect your real trips.</small></div><button class="btn" data-action="exitSample">Exit sample</button></div>':temporaryMode?temporaryBanner():'')+(inAccountMode()?tcAccount.banner():'')+'<div id="tourRegion">'+tourCoach()+'</div>'+(learningNotice?'<p class="callout" role="status">'+esc(learningNotice)+'</p>':'')+pages[p]()+'<p class="pilot-release">Travel Companion · Pilot release '+APP_RELEASE+'</p>');
   document.querySelectorAll('[data-page]').forEach(b=>{
     const active=b.dataset.page===p||(p==='today'&&b.dataset.page==='home')||(p==='planb'&&b.dataset.page==='trip')||((p==='pilot'&&b.dataset.page==='feedback')||(p==='dna'&&b.dataset.page==='memory')); b.classList.toggle('active',active);
     if(b.setAttribute)b.setAttribute('aria-current',active?'page':'false');
@@ -2043,8 +2200,8 @@ function removePlace(placeId){if(!state.savedPlaces.some(x=>x.id===placeId))retu
 function removePlaceByIndex(i){const place=state.savedPlaces[i];if(place)removePlace(place.id);}
 function showIssue(v) { issue=v; const el=document.getElementById('issueResult'); if(el)renderMarkup(el,issueMarkup()); }
 function recordIssue(status) { if(!issue||!['Resolved','Partially resolved','Unresolved'].includes(status))return;const notes=document.getElementById('issueNotes')?.value.trim()||'';if(notes.length>2000){alert('Issue notes must be at most 2,000 characters.');return;}if(commitRecordChange(()=>state.issues.push({id:id('issue'),category:issue,status,notes,createdAt:new Date().toLocaleString(),tripId:state.trip.id}))){issue='';go('help');} }
-function toggleMemory(memoryId) { const m=state.memories.find(x=>x.id===memoryId);if(m&&commitRecordChange(()=>{m.approved=!m.approved;}))go('memory'); }
-function editMemory(memoryId) { const m=state.memories.find(x=>x.id===memoryId);if(!m)return;const value=prompt('Edit this travel lesson:',m.text);if(value===null)return;if(!value.trim()||value.trim().length>2000){alert('A memory must contain 1–2,000 characters.');return;}if(commitRecordChange(()=>{m.text=value.trim();}))go('memory'); }
+function toggleMemory(memoryId) { const m=state.memories.find(x=>x.id===memoryId);if(m&&!m.learning&&commitRecordChange(()=>{m.approved=!m.approved;}))go('memory'); }
+function editMemory(memoryId) { const m=state.memories.find(x=>x.id===memoryId);if(!m||m.learning)return;const value=prompt('Edit this travel lesson:',m.text);if(value===null)return;if(!value.trim()||value.trim().length>2000){alert('A memory must contain 1–2,000 characters.');return;}if(commitRecordChange(()=>{m.text=value.trim();}))go('memory'); }
 function deleteMemory(memoryId) { if(!confirm('Delete this travel memory?'))return;if(commitRecordChange(()=>{state.memories=state.memories.filter(x=>x.id!==memoryId);}))go('memory'); }
 /* All view strings come from local templates. Escape every external/user value
    at interpolation, then reject unexpected DOM structure before insertion.
@@ -2079,7 +2236,7 @@ const NO_ARG_ACTIONS=Object.freeze({
  enterSample,enterTemporary,eraseAllLocalData,exitSample,exitTemporary,exportLocalData,exportPlainBackup,
  generateItinerary,goToday,moreExplore,nextFeedbackStep,nextReviewStep,openGuidePlanner,openHelpCenter,
  openManualForDay,openToday,todayDay,todayPlanB,todayGuide,refreshToday,openUiSettings,resetUiSettings,savePlannerProfile,setupTrip,startNewTrip,visitTourStep,
- openPlanB,openPlanBSlot,saveDna,clearDna,eraseAllDna,entryBrand,entryBack,entryGuest,entryLogin,entryRecover:recoverGuest,entryWelcome,reportGuide,clearPilotDraft,copyPilotReport,sharePilotReport,downloadPilotReport,openJourneys,backJourneys,journeyMore,journeyMoreActivities,homeNewTrip,
+ openPlanB,openPlanBSlot,resetLearning,saveDna,clearDna,eraseAllDna,entryBrand,entryBack,entryGuest,entryLogin,entryRecover:recoverGuest,entryWelcome,reportGuide,clearPilotDraft,copyPilotReport,sharePilotReport,downloadPilotReport,openJourneys,backJourneys,journeyMore,journeyMoreActivities,homeNewTrip,
  helpAppearance:()=>{closeHelpCenter();openUiSettings();}
 });
 const INDEX_ACTIONS=Object.freeze({pilotFromFeedback,addRecommendation,deleteActivityByIndex,editActivityByIndex,jumpToDay,openDayIndex,removePlaceByIndex,rescheduleActivity,savePlace,setActivityDone});
@@ -2092,6 +2249,8 @@ function dispatchAction(name,arg='',arg2=''){
  if(Object.hasOwn(NO_ARG_ACTIONS,name)&&arg===''&&arg2===''){NO_ARG_ACTIONS[name]();return true;}
  if(Object.hasOwn(INDEX_ACTIONS,name)&&indexArg(arg)&&arg2===''){INDEX_ACTIONS[name](Number(arg));return true;}
  switch(name){
+  case 'learningChoice':return learningChoice(arg,arg2);
+  case 'learningManage':return learningManage(arg,arg2);
   case 'openPlanBForActivity':if(indexArg(arg)&&!arg2){return openPlanB(Number(arg));}break;
   case 'applyPlanB':if(indexArg(arg)&&/^[1-9][0-9]{0,12}$/.test(arg2)){return applyPlanB(Number(arg),arg2);}break;
   case 'dnaScope':if(['trip','profile'].includes(arg)&&!arg2){setDnaScope(arg);return true;}break;

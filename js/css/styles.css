@@ -392,3 +392,19 @@ html[data-entry-mode="yes"] body{padding-bottom:16px}
 .today-list-item{display:grid;grid-template-columns:minmax(60px,auto) minmax(0,1fr);align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
 .today-panel .time-chip{align-self:start;text-align:center}
 @media(max-width:480px){.today-actions>.btn{flex:1 1 auto}.today-panel .row>.btn{max-width:100%}.today-panel .today-name{font-size:1.15em}}
+
+/* PR-013A — compact, progressively disclosed recommendation learning. */
+.learning-panel{margin-top:10px;border:1px solid var(--line);border-radius:10px;min-width:0;overflow-wrap:anywhere;background:var(--surface-secondary)}
+.learning-panel>summary,.learning-review>summary,.learning-sub>summary{cursor:pointer;padding:10px 12px;font-weight:650;line-height:1.4}
+.learning-panel>summary:focus-visible,.learning-review>summary:focus-visible,.learning-sub>summary:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.learning-body{padding:0 12px 12px;min-width:0}
+.learning-body p,.learning-review p{margin:8px 0;font-size:.92em}
+.learning-choice,.learning-manage-row,.learning-review-item{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.learning-choice>small,.learning-manage-row>small,.learning-review-item>small{display:block;color:var(--muted);margin:6px 0}
+.learning-buttons{display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;margin:4px 0 8px}
+.learning-buttons>.btn{font-size:.88em;white-space:normal;flex:1 1 auto;min-width:0;max-width:100%;padding:8px 10px}
+.learning-review,.learning-sub{min-width:0;overflow-wrap:anywhere}
+.learning-sub{border:1px solid var(--line);border-radius:10px;margin:8px 0;padding:0 10px}
+.learning-sub>summary{padding:9px 0}
+.learning-warning{border-left:3px solid var(--orange);padding-left:8px;font-weight:600}
+@media(max-width:360px){.learning-buttons>.btn{flex:1 1 100%}}
