@@ -627,7 +627,94 @@ function nextAction(){
  return {title:'Your itinerary is ready to review',text:'Check activity timings and planning warnings before you travel.',action:"setTripView",arg:"day",label:'Review itinerary'};
 }
 function openDayIndex(i){jumpToDay(i);}
-function openToday(){const i=dayGroups().findIndex(d=>d.key===dateKey(new Date()));if(i>=0)jumpToDay(i);else setTripView('day');}
+function openToday(){if(entryPending||accountBusy())return false;return go('today',false,false,true);}
+/* PR-013: Today is a read-only projection of the active workspace.
+   Device-local dates/times, never a location, route ETA or inferred completion. */
+function todayClock(minutes){
+ return String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
+}
+function todayModel(now=new Date()){
+ const day=dateKey(now),mins=now.getHours()*60+now.getMinutes(),t=state.trip;
+ const valid=!!t.startDate&&!!t.endDate&&validDateValue(t.startDate)&&validDateValue(t.endDate)&&t.startDate<=t.endDate;
+ const dates=valid?dateRange().map(dateKey):[];
+ const stage=!valid||!t.destination||t.destination==='Destination to be confirmed'?'setup':day<t.startDate?'before':day>t.endDate?'after':dates.includes(day)?'during':'setup';
+ if(stage!=='during')return {stage,day,mins};
+ const rows=state.activities.map((a,i)=>({a,i,start:planMins(a.startTime)})).filter(x=>x.a.dayDate===day);
+ const pending=rows.filter(x=>x.a.status==='Planned');
+ const timed=pending.filter(x=>x.start!==null).sort((a,b)=>a.start-b.start||a.i-b.i);
+ const unknown=pending.filter(x=>x.start===null);
+ const upcoming=timed.filter(x=>x.start>=mins);
+ const earlier=timed.filter(x=>x.start<mins);
+ const scheduledNow=timed.find(x=>x.start<=mins&&planValidDuration(x.a.durationMinutes)&&x.start+Number(x.a.durationMinutes)>mins);
+ const next=scheduledNow||upcoming[0]||null;
+ const lead=Number(effectiveDna().buffer||30);
+ const checkTime=next?Math.max(0,next.start-lead):null;
+ const reminder=!next?'':scheduledNow?'Scheduled window now · confirm actual progress':mins>=checkTime?'Check readiness now': 'Check readiness at '+todayClock(checkTime);
+ const completed=rows.filter(x=>x.a.status==='Completed').length;
+ const postponed=rows.filter(x=>x.a.status==='Postponed').length;
+ const skipped=rows.filter(x=>x.a.status==='Skipped').length;
+ const other=rows.length-pending.length-completed-postponed-skipped;
+ const unassigned=state.activities.filter(a=>a.status==='Planned'&&!dates.includes(a.dayDate||'')).length;
+ const priorPending=state.activities.filter(a=>a.status==='Planned'&&dates.includes(a.dayDate)&&a.dayDate<day).length;
+ const issues=state.issues.filter(x=>x.tripId===t.id&&x.status!=='Resolved').length;
+ return {stage,day,mins,dayNumber:dates.indexOf(day)+1,dayCount:dates.length,rows,completed,postponed,skipped,other,pending,earlier,unknown,upcoming,scheduledNow,next,lead,checkTime,reminder,unassigned,priorPending,issues,warnings:feasibilityForDay(day).warnings};
+}
+function todayHomeCard(model=todayModel()){
+ if(model.stage!=='during')return '';
+ const item=model.next, title=item?esc(item.a.title):model.pending.length?'Review unfinished activities':'No pending activity today';
+ return `<section class="card next-best today-home"><div class="row"><div><h3>What’s happening today?</h3><p class="muted">Day ${model.dayNumber} of ${model.dayCount} · ${esc(displayDate(model.day))}</p></div><span class="tag">${model.completed} of ${model.rows.length} done</span></div><div class="today-home-next"><b>${title}</b><small>${item?esc(item.a.startTime)+' · '+esc(model.reminder):'See today’s plan and decide what to do next.'}</small></div><button class="btn primary" data-action="openToday">View today →</button></section>`;
+}
+function todayNextAction(m){
+ if(m.next)return {title:m.scheduledNow?'Check your current activity':m.mins>=m.checkTime?'Get ready for your next activity':'Your next activity',text:m.reminder,action:'todayDay',label:'View today’s itinerary'};
+ if(m.pending.length||m.other)return {title:'Review unfinished activities',text:'Check earlier plans or activities without a confirmed time. No activity changes automatically.',action:'todayDay',label:'Review today’s itinerary'};
+ if(m.unassigned||m.priorPending)return {title:'Review unfinished activities',text:'Check earlier days and unassigned activities. No activity changes automatically.',action:'setTripView',arg:'overview',label:'Review all days'};
+ if(m.issues)return {title:'Review an open travel issue',text:'You have a recorded issue that may need attention.',action:'go',arg:'help',label:'Ask Companion'};
+ return {title:m.rows.length?'Enjoy your free time':'No activities scheduled today',text:'Keep some time free or compare flexible ideas with Plan B.',action:'todayPlanB',label:'Compare ideas'};
+}
+function todayDay(){
+ if(current!=='today'||entryPending||accountBusy())return false;
+ const model=todayModel(),i=dayGroups().findIndex(d=>d.key===model.day);
+ if(model.stage!=='during'||i<0)return false;
+ jumpToDay(i);return current==='trip';
+}
+function todayPlanB(){
+ if(current!=='today'||entryPending||accountBusy())return false;
+ const model=todayModel();
+ if(model.stage!=='during')return false;
+ const target=model.next||model.earlier[0]||model.unknown[0];
+ if(target&&planBTargets().some(x=>x.i===target.i))return openPlanB(target.i,false,null,true);
+ // An explicit open slot on TODAY, independent of the previously focused day.
+ return openPlanB(null,true,model.day,true);
+}
+function todayGuide(){
+ if(current!=='today'||entryPending||accountBusy())return false;
+ const model=todayModel(),item=model.next||model.earlier?.[0]||model.unknown?.[0],guide=item&&activityGuide(item.a);
+ if(model.stage!=='during'||!guide)return false;
+ openGuide(guide.key);
+ if(current==='explore'&&selectedGuideKey===guide.key){setGuideView('facilities');return true;}
+ return false;
+}
+function refreshToday(){if(current==='today'&&!entryPending&&!accountBusy())return go('today',false,true,false);return false;}
+function pageToday(){
+ const m=todayModel();
+ if(m.stage!=='during')return `<section class="panel today-panel"><h2>Today</h2><p>No current trip day matches your device date. Set your dates or open your trip to plan ahead.</p><div class="row"><button class="btn primary" data-action="setupTrip">Trip settings</button><button class="btn" data-action="go" data-arg="home">Home</button></div></section>`;
+ const next=m.next,context=next||m.earlier[0]||m.unknown[0],guide=context&&activityGuide(context.a),d=effectiveDna(),action=todayNextAction(m);
+ const status=(x)=>x.start===null?'Time not set':planValidDuration(x.a.durationMinutes)&&x.start<=m.mins&&x.start+Number(x.a.durationMinutes)>m.mins?'Scheduled window':x.start<m.mins?'Start passed · check status':'Upcoming';
+ const list=[...m.upcoming,...m.earlier,...m.unknown].filter(x=>x!==next).slice(0,3);
+ const transport=d.transport?DNA_FIELDS.transport.choices[d.transport]:null;
+ const prepare=[transport?'Check '+transport.toLowerCase()+' availability and actual travel time.':'Check transport, travel time and parking before leaving.',d.access==='stepfree'?'Confirm step-free access and suitable toilets.':d.walking==='low'?'Check walking distance, seating and rest options.':'Check opening hours, food, water and toilets.',d.cost==='budget'?'Check actual charges and free alternatives.':'Check tickets, booking details and actual costs.'];
+ const counts=m.pending.length+' planned · '+m.completed+' completed'+(m.postponed?' · '+m.postponed+' postponed':'')+(m.skipped?' · '+m.skipped+' skipped':'')+(m.other?' · '+m.other+' other status':'');
+ return `<section class="panel today-panel"><div class="row"><div><h2>Today</h2><p class="muted">${esc(state.trip.destination||'Destination not set')} · ${esc(displayDate(m.day))} · Day ${m.dayNumber} of ${m.dayCount}</p></div><button class="btn" data-action="refreshToday">Refresh time</button></div>
+ <p class="muted today-clock">Device time: ${todayClock(m.mins)} · Check your clock and destination time zone.</p>
+ <div class="today-progress"><b>${m.completed} of ${m.rows.length} activities done today</b><div class="progress" role="progressbar" aria-label="Today’s activity completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.rows.length?Math.round(100*m.completed/m.rows.length):0}"><span style="width:${m.rows.length?Math.round(100*m.completed/m.rows.length):0}%"></span></div><small>${esc(counts)}</small></div>
+ <article class="card today-next"><h3>${esc(action.title)}</h3>${next?`<h3 class="today-name">${esc(next.a.title)}</h3><p>${esc(next.a.startTime)} · ${planValidDuration(next.a.durationMinutes)?esc(next.a.durationMinutes)+' min':'Duration not set'} · ${esc(status(next))}</p><p><b>${esc(m.reminder)}</b></p><small class="muted">${m.lead} min planning buffer (${d.buffer?'Travel DNA':'default'}); not a departure time or travel estimate.</small>`:`<p>${esc(action.text)}</p>`}
+ <div class="row today-actions"><button class="btn primary" data-action="${action.action}" data-arg="${esc(action.arg||'')}">${esc(action.label)}</button>${action.action!=='todayPlanB'?'<button class="btn" data-action="todayPlanB">Plan B</button>':''}</div></article>
+ ${m.earlier.length||m.unknown.length||m.unassigned||m.priorPending||m.issues||m.other||m.warnings.length?`<div class="callout today-attention"><b>Needs your attention</b><ul>${m.earlier.length?'<li>'+m.earlier.length+' planned start(s) already passed — check actual status.</li>':''}${m.unknown.length?'<li>'+m.unknown.length+' activity time(s) not set.</li>':''}${m.unassigned?'<li>'+m.unassigned+' planned activity(s) outside assigned trip days.</li>':''}${m.priorPending?'<li>'+m.priorPending+' earlier-day activity(s) still planned.</li>':''}${m.issues?'<li>'+m.issues+' unresolved or partially resolved trip issue(s).</li>':''}${m.other?'<li>'+m.other+' activity record(s) with other status.</li>':''}${m.warnings.slice(0,2).map(w=>'<li>'+esc(w)+'</li>').join('')}${m.warnings.length>2?'<li>More planning warnings in My trip.</li>':''}</ul><div class="row today-actions"><button class="btn" data-action="todayDay">Review day</button><button class="btn" data-action="setTripView" data-arg="overview">All days</button></div></div>`:''}
+ ${list.length?`<section class="card today-list"><div class="row"><h3>More on today’s plan</h3><button class="btn" data-action="todayDay">Full day</button></div>${list.map(x=>`<div class="today-list-item"><span class="time-chip">${esc(x.start===null?'TBD':x.a.startTime)}</span><div><b>${esc(x.a.title)}</b><small>${esc(status(x))}</small></div></div>`).join('')}${m.pending.length-(next?1:0)>list.length?'<p class="muted">More activities in My trip.</p>':''}</section>`:''}
+ <section class="card today-essentials"><h3>Before you head out</h3>${guide?`<p><b>${esc(guide.name)}</b> · curated guide, current conditions not checked.</p><button class="btn" data-action="todayGuide">Facilities &amp; transport</button>`:'<p class="muted">No matched destination guide for the selected activity. Check these basics locally.</p>'}<ul>${prepare.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul>${guide?.theme==='coast'?'<p class="muted">Coastal activity: verify weather, sea conditions and local signs.</p>':''}</section>
+ <div class="row today-actions"><button class="btn" data-action="go" data-arg="help">Ask Companion</button><button class="btn" data-action="go" data-arg="explore">Explore nearby ideas</button><button class="btn" data-action="go" data-arg="dna">Travel DNA</button></div><p class="footer">Local planning only. No live traffic, weather, availability or device notifications. Nothing is marked done, moved or shared automatically.</p></section>`;
+}
+
 /* PR-010A | Journeys are views of the existing current trip and archive.
    Dates classify journeys, never used as proof of an actual visit/completion. */
 const JOURNEY_CATEGORIES=Object.freeze({active:'Active',upcoming:'Upcoming',past:'Past journeys',planning:'Planning'});
@@ -748,12 +835,12 @@ function pageHome(){
  ${journeyEntries().length?journeyPanel():'<p class="muted">No trips planned yet. Start planning a new trip.</p>'}
  ${inAccountMode()&&!temporaryMode&&tcAccount.canCopyLocal()?'<section class="card"><h3>Already planned a trip on this device?</h3><p>Optionally copy your guest records into this empty account. Nothing is uploaded automatically.</p><button class="btn" data-action="go" data-arg="account">Manage guest record copy</button></section>':''}<div class="intent-grid">${choices.map(([key,icon,name,description])=>`<button class="intent-card" data-action="chooseIntent" data-arg="${key}"><span class="quick-icon" aria-hidden="true">${icon}</span><span><b>${name}</b><small>${description}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div><div class="row welcome-actions">${tourButton()}<button class="text-control" data-action="go" data-arg="privacy">Privacy &amp; Security</button></div><p class="footer">${inAccountMode()?'Account changes are kept in this session until you choose Save to account.':temporaryMode?'Temporary changes are discarded on exit or reload.':'Guest records stay on this browser; no account needed.'} Do not enter sensitive personal information.</p>${!inAccountMode()&&!temporaryMode?'<button class="text-control" data-action="entryWelcome">Return to welcome</button>':''}</section>`;
  }
- const count=completedCount(),total=state.activities.length,percent=total?Math.round(count/total*100):0,stage=tripStage(),suggestion=nextAction();
+ const count=completedCount(),total=state.activities.length,percent=total?Math.round(count/total*100):0,stage=tripStage(),suggestion=nextAction(),today=todayModel();
  const next=state.activities.filter(a=>a.status==='Planned'&&(stage!=='during'||a.dayDate===dateKey(new Date()))).sort((a,b)=>(a.dayDate||'9999').localeCompare(b.dayDate||'9999')||(a.startTime||'99:99').localeCompare(b.startTime||'99:99')).slice(0,2);
  return `<div class="home-heading row" data-tour="home-start"><div><h2>${inAccountMode()&&!demoMode&&!temporaryMode?'Welcome back, traveller!':stage==='during'?'Enjoy your journey':stage==='after'?'Welcome back':'Where to next?'}</h2><p class="muted">${demoMode?'You are exploring a practice trip.':temporaryMode?'You are in a temporary session.':stage==='setup'?'Start with one simple step.':'Your Companion adapts to your trip stage.'}</p></div><button class="btn" data-action="openUiSettings">⚙ Appearance</button></div>
  <section class="panel trip-hero guided-hero"><div><span class="tag">${stage==='setup'?'Getting started':stage==='before'?'Before your trip':stage==='during'?'Travelling now':'After your trip'}</span><h2>${esc(state.trip.name||'Your next trip')}</h2><p class="muted">${esc(state.trip.destination||'No destination yet')} · ${esc(state.trip.dates||'Dates not set')}</p><div class="hero-progress"><div class="row"><b>Trip progress</b><span id="progressLabel">${count} of ${total} activities</span></div><div class="progress"><span id="progressBar" style="width:${percent}%"></span></div></div><button class="btn primary" data-action="setTripView" data-arg="day">${stage==='after'?'View my trip':stage==='during'?'Resume my trip':'My trip'} →</button></div><div class="trip-art" aria-hidden="true"><div class="orb"><span>🧭</span></div></div></section>
- <section class="card next-best"><h3>${esc(suggestion.title)}</h3><p>${esc(suggestion.text)}</p><button class="btn primary" data-action="${suggestion.action}" data-arg="${esc(suggestion.arg??'')}">${esc(suggestion.label)} →</button></section>
- ${next.length?`<section class="card compact-upcoming"><div class="row"><h3>${stage==='during'?'Today’s upcoming activities':'Coming up in your plan'}</h3><button class="btn" data-action="setTripView" data-arg="day">View plan</button></div>${next.map(a=>`<div class="next-item"><div class="time-chip">${esc(a.startTime||'TBD')}</div><div><b>${esc(a.title)}</b><div class="muted">${esc(a.dayDate?displayDate(a.dayDate):a.timing||'Not scheduled')}</div></div></div>`).join('')}</section>`:''}
+ ${today.stage==='during'?todayHomeCard(today):`<section class="card next-best"><h3>${esc(suggestion.title)}</h3><p>${esc(suggestion.text)}</p><button class="btn primary" data-action="${suggestion.action}" data-arg="${esc(suggestion.arg??'')}">${esc(suggestion.label)} →</button></section>`}
+ ${next.length&&today.stage!=='during'?`<section class="card compact-upcoming"><div class="row"><h3>${stage==='during'?'Today’s upcoming activities':'Coming up in your plan'}</h3><button class="btn" data-action="setTripView" data-arg="day">View plan</button></div>${next.map(a=>`<div class="next-item"><div class="time-chip">${esc(a.startTime||'TBD')}</div><div><b>${esc(a.title)}</b><div class="muted">${esc(a.dayDate?displayDate(a.dayDate):a.timing||'Not scheduled')}</div></div></div>`).join('')}</section>`:''}
  ${!demoMode&&!temporaryMode?journeyPanel():''}${homeRecommendations()}
  <div class="quick-grid"><button class="quick-card" data-action="go" data-arg="explore"><span class="quick-icon peach">⌖</span><strong>Explore places</strong><small>Stories and ideas</small></button><button class="quick-card" data-action="go" data-arg="help"><span class="quick-icon lilac">✦</span><strong>Ask Companion</strong><small>Help with your plans</small></button><button class="quick-card" data-action="openHelpCenter"><span class="quick-icon">?</span><strong>How to use the app</strong><small>Help and guided tour</small></button></div>
  <div class="row welcome-actions">${demoMode||(temporaryMode&&!entryScratch)?'':`<button class="btn" data-action="enterSample">Try a sample trip</button>`}${tourButton()}</div><p class="footer">${inAccountMode()?'Account records stay in this session until you choose Save to account.':'Your data stays in this browser.'} No live travel information is fetched.</p>`;
@@ -782,7 +869,7 @@ function pageTrip(){
  return `<section class="panel trip-panel"><div class="row"><div><h2>${esc(state.trip.name||'My Trip')}</h2><p class="muted">${esc(state.trip.destination||'Destination not set')} · ${esc(state.trip.dates||'Dates not set')}</p></div><button class="btn" data-action="openHelpCenter">?</button></div><div class="trip-compact-progress"><b>${completedCount()} of ${state.activities.length} done</b><div class="progress"><span style="width:${state.activities.length?Math.round(completedCount()/state.activities.length*100):0}%"></span></div>${totalWarnings?`<button class="warning-link" data-action="setTripView" data-arg="overview">⚠ ${totalWarnings} planning warning(s) across your trip</button>`:''}</div>
  ${nav}
  ${tripNotice?`<div class="record-message" role="status">${esc(tripNotice)}</div>`:''}
- ${tripView==='day'?`<div class="day-nav">${dayNav}${grouped.some(d=>d.key===dateKey(new Date()))?'<button class="text-control" data-action="goToday">Today</button>':''}</div>${!dates.length?'<div class="callout">Set travel dates in Trip settings to organise your plan by day. Your activities are preserved. <button class="btn" data-action="setupTrip">Set dates</button></div>':''}${activeBody}`:tripView==='overview'?'<p class="muted">Choose any day to view its activities and warnings.</p><div class="day-overview">'+overview+'</div>':''}
+ ${tripView==='day'?`<div class="day-nav">${dayNav}${grouped.some(d=>d.key===dateKey(new Date()))?'<button class="text-control" data-action="goToday">Today</button><button class="text-control" data-action="openToday">Today dashboard</button>':''}</div>${!dates.length?'<div class="callout">Set travel dates in Trip settings to organise your plan by day. Your activities are preserved. <button class="btn" data-action="setupTrip">Set dates</button></div>':''}${activeBody}`:tripView==='overview'?'<p class="muted">Choose any day to view its activities and warnings.</p><div class="day-overview">'+overview+'</div>':''}
  <div id="tripSettingsView" ${tripView==='settings'?'':'hidden'}><div class="view-tabs" aria-label="Trip settings">${[['details','Trip details'],['build','Build plan'],['manual','Add activity']].map(([v,l])=>`<button class="filter-btn ${tripSettingsTab===v?'active':''}" aria-pressed="${tripSettingsTab===v}" data-action="setSettingsTab" data-arg="${v}">${l}</button>`).join('')}</div><div class="card" ${tripSettingsTab==='details'?'':'hidden'}><h3>Trip details</h3><p class="muted">Choose where, when and how you want to travel.</p>${profile}${dnaEntryCard()}</div><div class="card" ${tripSettingsTab==='build'?'':'hidden'}><h3>Build your itinerary</h3>${builder}<button class="btn" data-action="setSettingsTab" data-arg="details">Edit trip details</button></div><div class="card" ${tripSettingsTab==='manual'?'':'hidden'}><h3>Add your own activity</h3>${manual}</div></div>
  ${tripView!=='settings'?'<div class="row trip-secondary"><button class="btn" data-action="go" data-arg="explore">Explore places</button><button class="btn" data-action="go" data-arg="review">Review trip</button></div>':''}<p class="footer">Planning warnings use estimated durations and buffers, not live travel times.</p></section>`;
 }
@@ -1409,10 +1496,12 @@ function planBTarget(ctx=planBContext){
  if(!ctx||ctx.tripId!==state.trip.id||!ctx.targetId)return null;
  return planBTargets().find(t=>t.a.id===ctx.targetId)?.a||null;
 }
-function openPlanB(index=null,open=false){
+function openPlanB(index=null,open=false,dayOverride=null,fromToday=false){
  if(entryPending||accountBusy())return false;
  if(index!==null&&!planBTargets().some(t=>t.i===index))return false;
  const next=planBInit(index,open),old=planBContext;
+ if(dayOverride!==null){if(!open||index!==null||!dateRange().map(dateKey).includes(dayOverride))return false;next.day=dayOverride;}
+ if(fromToday){if(current!=='today'||todayModel().stage!=='during')return false;next.fromToday=true;}
  planBContext=next;planBPreview=null;
  if(!go('planb',false,false,true)){planBContext=old;return false;}
  return true;
@@ -1438,14 +1527,18 @@ function planBChoices(ctx){
  if(target)choices.push({type:'postpone',title:'Leave the time free',description:'Postpone this activity; keep its original record. No new activity or booking.',day:target.dayDate||''});
  // A missing or out-of-range date/time prevents timed choices. No guessed interval.
  if(!days.includes(day)||targetStart===null)return choices;
- const earliest=targetStart+delay;
- const laterDay=days.slice(days.indexOf(day)+1);
+ const clock=new Date(),actualDay=dateKey(clock),actualMins=clock.getHours()*60+clock.getMinutes();
+ // For Plan B entered from Today, never propose a time whose start is in the past.
+ // A manually planned future trip (ordinary Plan B) retains its existing behaviour.
+ const lowerBound=k=>ctx.fromToday===true?(k<actualDay?Infinity:k===actualDay?actualMins+1:0):0;
+ const earliest=Math.max(targetStart+delay,lowerBound(day));
+ const laterDay=days.slice(days.indexOf(day)+1).filter(k=>Number.isFinite(lowerBound(k)));
  // Weather/closure/access/comfort/budget: no assumption that waiting resolves it.
  // Reschedule is a conditional option on a later day; delay/change may move today.
  if(target&&planValidDuration(target.durationMinutes)){
   const moveDays=['change','delay30','delay60','delay120'].includes(reason)?[day,...laterDay]:laterDay;
   for(const moveDay of moveDays){
-   const start=planSlot(moveDay,moveDay===day?Math.max(earliest,targetStart+30):540,Number(target.durationMinutes),d,state.activities,exclude);
+   const start=planSlot(moveDay,moveDay===day?Math.max(earliest,targetStart+30):Math.max(540,lowerBound(moveDay)),Number(target.durationMinutes),d,state.activities,exclude);
    if(start){choices.push({type:'move',title:'Move the existing activity',description:'Keep the same activity; verify it will be possible at the proposed time. No booking is changed.',day:moveDay,time:start,duration:Number(target.durationMinutes)});break;}
   }
  }
@@ -1473,14 +1566,14 @@ function planBSignature(ctx){return JSON.stringify({trip:state.trip,activities:s
 function pagePlanB(){
  if(!planBContext||planBContext.tripId!==state.trip.id)planBContext=planBInit();
  const ctx=planBContext,targets=planBTargets(),target=planBTarget(ctx),days=dateRange().map(dateKey);
- if(ctx.targetId&&!target){planBContext=planBInit(null,true);return pagePlanB();}
+ if(ctx.targetId&&!target){planBContext=planBInit(null,true);if(ctx.fromToday===true)planBContext.fromToday=true;return pagePlanB();}
  const options=planBChoices(ctx);planBPreview={serial:String(++planBSerial),signature:planBSignature(ctx),options};
  const day=target?target.dayDate:ctx.day;
  return `<section class="panel planb-panel"><h2>Plan B · Change your plan</h2><p class="muted">Compare alternatives before changing your itinerary. Nothing changes until you confirm a choice.</p>
  <div class="card"><label><b>What needs to change?</b><select class="field" id="planBTarget" data-change="planBField" data-arg="target"><option value="open" ${!ctx.targetId?'selected':''}>Fill an open slot</option>${targets.map(({a,i})=>`<option value="${i}" ${ctx.targetId===a.id?'selected':''}>${esc(a.title||'Activity')} · ${esc(a.dayDate||'Unscheduled')} ${esc(a.startTime||'')}</option>`).join('')}</select></label>
  ${target?`<p class="muted">Current plan: ${esc(target.dayDate||'Unscheduled')} · ${esc(target.startTime||'Time not set')} · ${esc(target.durationMinutes||'Unknown')} min.</p>`:`<label><b>Day to plan</b><select class="field" id="planBDay" data-change="planBField" data-arg="day" ${days.length?'':'disabled'}>${days.length?days.map(k=>`<option value="${esc(k)}" ${ctx.day===k?'selected':''}>${esc(displayDate(k))}</option>`).join(''):'<option value="">Set trip dates first</option>'}</select></label>`}
  <label><b>Why are you changing it?</b><select class="field" id="planBReason" data-change="planBField" data-arg="reason">${Object.entries(PLAN_B_REASONS).map(([v,l])=>`<option value="${v}" ${ctx.reason===v?'selected':''}>${esc(l)}</option>`).join('')}</select></label></div>
- <div class="callout">${ctx.reason==='weather'?'For weather disruption, only consider a verified sheltered option if safe. ':ctx.reason==='budget'?'Prices are not known; check actual charges before choosing. ':ctx.reason==='access'?'Access and transport are not verified; confirm suitability before choosing. ':ctx.reason.startsWith('delay')?'Delay starts from the planned activity time (or 09:00 for an open slot), not live traffic. ':''}Estimated activity intervals only. Check actual time, weather, opening hours, bookings, costs, travel, terrain and accessibility yourself. If conditions are unsafe, do not travel.</div>
+ <div class="callout">${ctx.fromToday===true?'From Today: elapsed device-clock slots are excluded. Confirm destination time zone. ':''}${ctx.reason==='weather'?'For weather disruption, only consider a verified sheltered option if safe. ':ctx.reason==='budget'?'Prices are not known; check actual charges before choosing. ':ctx.reason==='access'?'Access and transport are not verified; confirm suitability before choosing. ':ctx.reason.startsWith('delay')?'Delay starts from the planned activity time (or 09:00 for an open slot), not live traffic. ':''}Estimated activity intervals only. Check actual time, weather, opening hours, bookings, costs, travel, terrain and accessibility yourself. If conditions are unsafe, do not travel.</div>
  <h3>Compare options</h3>${!days.includes(day)?'<p class="muted">Set travel dates and assign the activity to a day for timed alternatives.</p>':''}
  ${options.length?options.map((o,i)=>`<article class="card planb-option"><div class="row"><h3>${esc(o.title)}</h3><span class="tag">${o.type==='postpone'?'Free time':o.type==='move'?'Move':o.generic?'Generic idea':o.type==='add'?'Add':'Alternative'}</span></div><p class="muted">${esc(o.description)}</p>${o.time?`<p><b>${esc(displayDate(o.day))} · ${esc(o.time)} · ${o.duration} min</b></p><p class="muted">Fits the checked intervals and declared limits; live travel time is unknown.</p>`:''}<button class="btn ${o.type==='postpone'?'':'primary'}" data-action="applyPlanB" data-arg="${i}" data-arg2="${planBPreview.serial}">${o.type==='postpone'?'Postpone activity':o.type==='move'?'Review move':o.type==='replace'?'Review replacement':'Review addition'}</button></article>`).join(''):'<div class="card"><b>No estimated option fits yet.</b><p>Keep the slot open, review timings and limits, or add a manual activity after checking conditions.</p></div>'}
  ${options.length&&options.every(o=>['move','postpone'].includes(o.type))?'<p class="muted">No distinct replacement fits the available time and choices. You can keep time free or review preferences.</p>':''}
@@ -1516,9 +1609,9 @@ function applyPlanB(index,serial){
 
 /* PR-010B: pilot reports. Explicit, editable, memory-only handoff; no owner inbox,
    telemetry, automatic uploads, live data or private travel-record export. */
-const APP_RELEASE='PR-012';
+const APP_RELEASE='PR-013';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
-const PILOT_SCREENS=Object.freeze({home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
+const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
 const PILOT_SEVERITY=Object.freeze({'':'Not sure',blocked:'Cannot complete a task',major:'Task difficult or incorrect',minor:'Small improvement'});
 const PILOT_FIELDS=Object.freeze({kind:'pilotKind',screen:'pilotScreen',device:'pilotDevice',severity:'pilotSeverity',summary:'pilotSummary',details:'pilotDetails',expected:'pilotExpected',place:'pilotPlace',evidence:'pilotEvidence'});
@@ -1666,7 +1759,7 @@ function downloadPilotReport(){
  catch{pilotMessage('Download unavailable. Copy the preview text instead.');}
 }
 
-const pages = { planb:pagePlanB, dna:pageDna, entry: pageEntry, journeys: pageJourneys, home: pageHome, trip: pageTrip, explore: pageExplore, help: pageHelp, review: pageReview, memory: pageMemory, feedback: pageFeedback, pilot: pagePilot, privacy: pagePrivacy, account:()=>typeof tcAccount==='undefined'?'<section class="panel"><h2>My account</h2><p>Account connection is unavailable.</p></section>':tcAccount.page() };
+const pages = { today:pageToday, planb:pagePlanB, dna:pageDna, entry: pageEntry, journeys: pageJourneys, home: pageHome, trip: pageTrip, explore: pageExplore, help: pageHelp, review: pageReview, memory: pageMemory, feedback: pageFeedback, pilot: pagePilot, privacy: pagePrivacy, account:()=>typeof tcAccount==='undefined'?'<section class="panel"><h2>My account</h2><p>Account connection is unavailable.</p></section>':tcAccount.page() };
 /* PR-010B.1: same-document navigation. Only an opaque document marker and
    integer cursor are put in browser history. Route metadata is memory-only;
    no workspace, record, credential, draft or URL/query is stored there. */
@@ -1876,7 +1969,7 @@ function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   if(current==='planb'&&p!=='planb')resetPlanB();
   const priorRoute=renderedRoute;current=p;renderedRoute=routeKey(p);if(document.documentElement?.dataset)document.documentElement.dataset.entryMode=entryPending?'yes':'no'; renderMarkup(content,(storageReadFailed&&!entryPending&&!temporaryMode&&!demoMode?'<div class="callout" role="alert">Saved data could not be read. Saving is disabled to protect existing browser storage. Do not clear site data until you have backed it up.</div>':'')+(demoMode?'<div class="sample-banner" role="status"><div><b>Sample trip · practice mode</b><small>Changes are temporary and never affect your real trips.</small></div><button class="btn" data-action="exitSample">Exit sample</button></div>':temporaryMode?temporaryBanner():'')+(inAccountMode()?tcAccount.banner():'')+'<div id="tourRegion">'+tourCoach()+'</div>'+pages[p]()+'<p class="pilot-release">Travel Companion · Pilot release '+APP_RELEASE+'</p>');
   document.querySelectorAll('[data-page]').forEach(b=>{
-    const active=b.dataset.page===p||(p==='planb'&&b.dataset.page==='trip')||((p==='pilot'&&b.dataset.page==='feedback')||(p==='dna'&&b.dataset.page==='memory')); b.classList.toggle('active',active);
+    const active=b.dataset.page===p||(p==='today'&&b.dataset.page==='home')||(p==='planb'&&b.dataset.page==='trip')||((p==='pilot'&&b.dataset.page==='feedback')||(p==='dna'&&b.dataset.page==='memory')); b.classList.toggle('active',active);
     if(b.setAttribute)b.setAttribute('aria-current',active?'page':'false');
   });
   const localNote=document.getElementById('localNote');if(localNote)localNote.textContent=demoMode||temporaryMode?'Temporary session · not saved':inAccountMode()?'Account workspace · save explicitly':'Saved on this device';
@@ -1985,7 +2078,7 @@ const NO_ARG_ACTIONS=Object.freeze({
  addPlannedActivity,closeGuide,closeGuidePlanner,appBack,pilotBack,closeBackup:()=>navDismissOverlay('backupDialog'),closeHelpCenter:()=>navDismissOverlay('helpCenter'),closeUiSettings:()=>navDismissOverlay('uiSettings'),
  enterSample,enterTemporary,eraseAllLocalData,exitSample,exitTemporary,exportLocalData,exportPlainBackup,
  generateItinerary,goToday,moreExplore,nextFeedbackStep,nextReviewStep,openGuidePlanner,openHelpCenter,
- openManualForDay,openToday,openUiSettings,resetUiSettings,savePlannerProfile,setupTrip,startNewTrip,visitTourStep,
+ openManualForDay,openToday,todayDay,todayPlanB,todayGuide,refreshToday,openUiSettings,resetUiSettings,savePlannerProfile,setupTrip,startNewTrip,visitTourStep,
  openPlanB,openPlanBSlot,saveDna,clearDna,eraseAllDna,entryBrand,entryBack,entryGuest,entryLogin,entryRecover:recoverGuest,entryWelcome,reportGuide,clearPilotDraft,copyPilotReport,sharePilotReport,downloadPilotReport,openJourneys,backJourneys,journeyMore,journeyMoreActivities,homeNewTrip,
  helpAppearance:()=>{closeHelpCenter();openUiSettings();}
 });
