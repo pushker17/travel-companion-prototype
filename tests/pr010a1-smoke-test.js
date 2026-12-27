@@ -119,7 +119,7 @@ const read=x=>JSON.parse(x);
  accounts.run("dispatchAction('entryGuest')");assertBlank(accounts);assert.equal(accounts.storage[K],saved);
  const returning=boot(accounts.storage);await signIn(returning,'first@example.test');assert.match(returning.html,/First account private trip/);assert.doesNotMatch(returning.html,hasOld);
  const second=boot(accounts.storage);await signIn(second,'second@example.test');assertBlank(second);assert.doesNotMatch(second.html,/First account private trip/);assert.equal(second.storage[K],saved);
- const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.equal((html.match(/\?v=013a"/g)||[]).length,5);
+ const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.equal((html.match(/\?v=014"/g)||[]).length,5);
  if(process.env.MARKUP_DUMP)fs.writeFileSync(process.env.MARKUP_DUMP,JSON.stringify(snapshots));
  console.log('PR-010A.1 passed: one-click fresh guest despite saved data, all routes isolated, explicit recovery/cancel, temporary sample, new saved trip, reload, concurrent-write safety, malformed/unavailable recovery, account isolation, and coherent asset versions.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
