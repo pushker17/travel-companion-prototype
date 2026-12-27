@@ -1,5 +1,5 @@
-/* PR-010B: Pilot readiness and private, explicit feedback handoff on PR-010A.1.
-   Keeps the existing HTML shell, navigation, storage key and PR-004 feature flows. */
+/* PR-014: region-scoped destination discovery and suitability on PR-013A.
+   Keeps the existing HTML shell, navigation, storage key and all previous flows. */
 const content = document.getElementById('content');
 const STORAGE_KEY = 'travelCompanion.pr004.v1';
 /* PR-011: optional, explicit preferences, never inferred from identity or age. */
@@ -185,7 +185,18 @@ const placeSeed = [
   { name: 'Sinquerim Beach', category: 'Beach and leisure', icon: '🏖️', interest: 'leisure', duration: 90, family: true, solo: true },
   { name: 'Calangute Beach', category: 'Beach and leisure', icon: '🌊', interest: 'leisure', duration: 120, family: true, solo: true },
   { name: 'Baga Beach', category: 'Beach and leisure', icon: '🌅', interest: 'leisure', duration: 120, family: true, solo: true },
-  { name: 'Reis Magos Fort', category: 'Historic attraction', icon: '🏛️', interest: 'sightseeing', duration: 90, family: true, solo: true }
+  { name: 'Reis Magos Fort', category: 'Historic attraction', icon: '🏛️', interest: 'sightseeing', duration: 90, family: true, solo: true },
+  /* PR-014: append only; existing numeric indices remain stable. */
+  {"name":"Chapora Fort","category":"Historic attraction","icon":"🏛️","interest":"sightseeing","duration":90,"family":false,"solo":true},
+  {"name":"Anjuna Beach","category":"Beach and leisure","icon":"🏖️","interest":"leisure","duration":90,"family":true,"solo":true},
+  {"name":"Amber Palace","category":"Historic attraction","icon":"🏛️","interest":"sightseeing","duration":150,"family":true,"solo":true},
+  {"name":"Hawa Mahal","category":"Historic attraction","icon":"🏛️","interest":"culture","duration":60,"family":true,"solo":true},
+  {"name":"Jantar Mantar","category":"Scientific heritage","icon":"☀️","interest":"sightseeing","duration":75,"family":true,"solo":true},
+  {"name":"City Palace, Jaipur","category":"Palace and museum","icon":"🏛️","interest":"culture","duration":120,"family":true,"solo":true},
+  {"name":"Lohagad Fort","category":"Hill fort","icon":"🥾","interest":"adventure","duration":180,"family":false,"solo":true},
+  {"name":"Karla Caves","category":"Ancient heritage","icon":"🏛️","interest":"culture","duration":90,"family":true,"solo":true},
+  {"name":"Bhaja Caves","category":"Ancient heritage","icon":"🏛️","interest":"sightseeing","duration":90,"family":false,"solo":true},
+  {"name":"Pawna Lake","category":"Lakeside scenery","icon":"🌿","interest":"nature","duration":90,"family":true,"solo":true}
 ];
 const interestOptions = [
   ['sightseeing','Sightseeing'],['nature','Nature'],['adventure','Adventure'],['culture','Culture'],
@@ -231,7 +242,22 @@ const guideSources={
   infrastructure:{name:'Government of Goa · 2019 coastal infrastructure release, p. 2',url:'https://www.goa.gov.in/wp-content/uploads/2019/09/Swadesh-Darshan-Project-Inaugration.pdf#page=2'},
   toilets:{name:'Goa Legislative Assembly · GTDC toilet-block list',url:'https://static.goavidhansabha.gov.in/goalpub/docs/question_docs/file_20fd42b2-2a80-4458-b498-d82584c67e0c.pdf#page=1'},
   audit:{name:'Goa government · Audit report (photo evidence 2024)',url:'https://www.goabudget.gov.in/assets/documents/AuditReports/2025-26/Rep-1-of-2025-CAG.pdf#page=28'},
-  transport:{name:'Goa Tourism · Getting around',url:'https://goa-tourism.com/getting-around/'}
+  transport:{name:'Goa Tourism · Getting around',url:'https://goa-tourism.com/getting-around/'},
+  /* PR-014: reviewed public tourism sources; no live requests. */
+  chapora:{"name":"Goa Tourism · Chapora Fort","url":"https://goa-tourism.com/fort/chapora-fort/"},
+  anjuna:{"name":"Goa Tourism · Anjuna Beach","url":"https://goa-tourism.com/beach/anjuna/"},
+  anjunaMarket:{"name":"Goa Tourism · North Goa markets","url":"https://goa-tourism.com/siteseeing/markets-of-north-goa/"},
+  goaSeason:{"name":"Goa Tourism · Seasonal climate","url":"https://goa-tourism.com/weather-of-goa/"},
+  amber:{"name":"Rajasthan Tourism · Amber Palace","url":"https://www.tourism.rajasthan.gov.in/content/rajasthan-tourism/en/tourist-destinations/amber-palace.html"},
+  hawa:{"name":"Rajasthan Tourism · Hawa Mahal","url":"https://www.tourism.rajasthan.gov.in/hawa-mahal.html"},
+  jantar:{"name":"Rajasthan Tourism · Jantar Mantar","url":"https://www.tourism.rajasthan.gov.in/jantar-mantar.html"},
+  citypalace:{"name":"Rajasthan Tourism · City Palace","url":"https://www.tourism.rajasthan.gov.in/city-palace.html"},
+  jaipurSeason:{"name":"Rajasthan Tourism · Visiting seasons","url":"https://www.tourism.rajasthan.gov.in/best-time-to-visit.html"},
+  jaipurCluster:{"name":"Rajasthan Tourism · Jaipur","url":"https://www.tourism.rajasthan.gov.in/jaipur.html"},
+  lonavala:{"name":"Maharashtra Tourism · Lonavala region","url":"https://maharashtratourism.gov.in/nature/lonavala/"},
+  lohagad:{"name":"Maharashtra Tourism · Lohagad Fort","url":"https://maharashtratourism.gov.in/fort/lohagad/"},
+  karla:{"name":"Maharashtra Tourism · Buddhist heritage brochure, p. 5","url":"https://www.maharashtratourism.gov.in/wp-content/uploads/2024/07/MH-Leaflet-Buddhist-Heritage-Circuit-Slides.pdf#page=5"},
+  bhaja:{"name":"Maharashtra Tourism · Bhaja Caves","url":"https://maharashtratourism.gov.in/cave/bhaja/"}
 };
 const guideCatalog=[
  {key:'candolim',name:'Candolim Beach',area:'Candolim, North Goa',index:1,tags:['leisure','relaxation','food','adventure'],interests:['beach','sunset','food'],theme:'coast',
@@ -292,16 +318,70 @@ const guideCatalog=[
  sources:['reis'],nearby:['aguada','sinquerim','candolim'],
  access:'The fort is in Verem. Confirm road access, taxi options and bus routes before departure.',
  parking:null,toilet:null,food:null,accessibility:null,essentials:null,
- visit:'Suggested: 60–90 min. Check opening details, entry charges and physical access.'}
+ visit:'Suggested: 60–90 min. Check opening details, entry charges and physical access.'},
+ /* PR-014: append stable keys, no persisted-data migration. */
+ {"key":"chapora","name":"Chapora Fort","region":"goa","area":"Chapora, North Goa","index":12,"tags":["sightseeing","culture","nature"],"interests":[],"theme":"heritage","history":"The fort occupies a headland near the mouth of the Chapora River. Its hilltop position mattered during Portuguese rule because the river marked a frontier. Today the remaining walls frame a broad coastal landscape.","famous":"River and sea views from a historic hill fort.","fact":"The fort looks towards Vagator and the Chapora River.","sources":["chapora"],"nearby":["anjuna","baga","calangute","reis"],"access":"Goa Tourism describes buses from Mapusa towards Anjuna and Vagator, including a stop near the fort. Confirm actual routes and timings.","accessSource":"chapora","parking":null,"toilet":null,"food":null,"accessibility":["Check before visiting","A climb is described; an alternative step-free route is not verified.","chapora"],"essentials":null,"visit":"Suggested: 60–90 min, excluding transport. Confirm access, daylight and conditions.","reviewed":"2026-12-27","effort":["climb","There is a climb to reach the fort; the approach can be demanding.","chapora"],"fee":null},
+ {"key":"anjuna","name":"Anjuna Beach","region":"goa","area":"Anjuna, North Goa","index":13,"tags":["leisure","shopping","culture","relaxation"],"interests":[],"theme":"coast","history":"Anjuna attracted counterculture travellers during the 1960s and 1970s. It subsequently became associated with music and a community market, alongside its natural rocky and sandy shoreline.","famous":"Rocky coves, beach scenery and a well-known flea market.","fact":"The local flea market grew out of a traveller trading tradition. Check its current operating days.","sources":["anjuna","anjunaMarket"],"nearby":["chapora","baga","calangute","candolim"],"access":"Regional road options include taxis and buses; exact last-mile service is not verified.","accessSource":"transport","parking":null,"toilet":null,"food":["Area information","Goa Tourism mentions dining near the market; individual eateries and opening hours are not checked.","anjunaMarket"],"accessibility":null,"essentials":null,"visit":"Suggested: 60–90 min. Confirm market schedule and current beach conditions.","reviewed":"2026-12-27","effort":null,"fee":null},
+ {"key":"jaipur-amber","name":"Amber Palace","region":"jaipur","area":"Amer, Jaipur, Rajasthan","index":14,"tags":["sightseeing","culture","nature"],"interests":[],"theme":"heritage","history":"Amber Palace developed as a royal hill complex before Jaipur became the capital. Sandstone and marble buildings enclose a series of courtyards where royal and ceremonial life took place.","famous":"Palace courtyards, decorated halls and the Sheesh Mahal.","fact":"The historic complex has four main sections arranged around courtyards.","sources":["amber","jaipurCluster"],"nearby":["jaipur-city","jaipur-hawa","jaipur-jantar"],"access":"Rajasthan Tourism lists bus connections from Jaipur and auto-rickshaw or car options. Confirm last-mile arrangements.","accessSource":"amber","parking":null,"toilet":null,"food":null,"accessibility":["Check before visiting","The complex is on a hill; verify step-free routes and assistance directly.","amber"],"essentials":null,"visit":"Suggested: 120–150 min. Hilltop site; check access, tickets and transport separately.","reviewed":"2026-12-27","effort":["variable","Hilltop palace with several courtyards; allow for walking and confirm entry routes.","amber"],"fee":null},
+ {"key":"jaipur-hawa","name":"Hawa Mahal","region":"jaipur","area":"Walled city, Jaipur, Rajasthan","index":15,"tags":["culture","sightseeing"],"interests":[],"theme":"heritage","history":"This distinctive palace facade was designed so members of the royal household could observe public life discreetly. Its many screened windows also admit air, creating the architectural identity of the Palace of Winds.","famous":"Honeycomb-like pink facade and decorative window screens.","fact":"Its design combines Rajput and Mughal architectural elements.","sources":["hawa"],"nearby":["jaipur-city","jaipur-jantar","jaipur-amber"],"access":"The tourism department lists local buses, taxis and auto-rickshaws in Jaipur. Verify your stop and fares.","accessSource":"hawa","parking":null,"toilet":null,"food":null,"accessibility":["Check before visiting","Interior levels and step-free routes have not been verified.","hawa"],"essentials":null,"visit":"Suggested: 45–60 min. Decide whether to view the exterior or enter; confirm hours and admission.","reviewed":"2026-12-27","effort":["variable","Multi-storey building; exterior viewing and interior access have different walking needs.","hawa"],"fee":null},
+ {"key":"jaipur-jantar","name":"Jantar Mantar","region":"jaipur","area":"Walled city, Jaipur, Rajasthan","index":16,"tags":["sightseeing","culture"],"interests":[],"theme":"heritage","history":"Sawai Jai Singh II commissioned this observatory in the eighteenth century to study celestial positions and time. Its monumental instruments turn astronomical calculations into structures that visitors can examine.","famous":"Large astronomical instruments and a UNESCO-listed observatory.","fact":"The instruments were designed to measure quantities such as local time and celestial angles.","sources":["jantar","jaipurCluster"],"nearby":["jaipur-city","jaipur-hawa","jaipur-amber"],"access":"The tourism department lists local buses, taxis and auto-rickshaws. Confirm drop-off and transport details.","accessSource":"jantar","parking":null,"toilet":null,"food":null,"accessibility":null,"essentials":null,"visit":"Suggested: 60–75 min. Allow time for outdoor exhibits and check admission.","reviewed":"2026-12-27","effort":null,"fee":["Documented reference","The Rajasthan Tourism listing quotes ₹50 for Indian visitors and ₹200 for foreign visitors. This is a reference, not a current quote; verify rates, eligibility and extras.","jantar"]},
+ {"key":"jaipur-city","name":"City Palace, Jaipur","region":"jaipur","area":"Walled city, Jaipur, Rajasthan","index":17,"tags":["culture","sightseeing"],"interests":[],"theme":"heritage","history":"Jaipur founder Sawai Jai Singh II commissioned the palace complex, which later rulers expanded. Part of the royal residence is private; visitor spaces include courtyards and collections.","famous":"Royal architecture, museum collections and historic textiles.","fact":"Mubarak Mahal houses a museum collection of garments and textiles.","sources":["citypalace"],"nearby":["jaipur-hawa","jaipur-jantar","jaipur-amber"],"access":"Rajasthan Tourism describes bus, auto-rickshaw and taxi connections within the city. Verify drop-off and access.","accessSource":"citypalace","parking":null,"toilet":null,"food":null,"accessibility":null,"essentials":null,"visit":"Suggested: 90–120 min. Confirm museum sections, opening arrangements and fees.","reviewed":"2026-12-27","effort":["variable","Several visitor areas; walking needs depend on which collections and courtyards you choose.","citypalace"],"fee":null},
+ {"key":"lonavala-lohagad","name":"Lohagad Fort","region":"lonavala","area":"Lohagadwadi, Lonavala region, Maharashtra","index":18,"tags":["adventure","sightseeing","nature"],"interests":[],"theme":"heritage","history":"Lohagad protected important routes through the Sahyadri hills and has links to Maratha history. Its gates, ramparts and reservoirs reflect the engineering of a fortified hilltop.","famous":"Hilltop fortifications and a distinctive narrow ridge.","fact":"Approaches include a longer trail and a road towards the base; neither proves step-free visitor access.","sources":["lohagad"],"nearby":["lonavala-bhaja","lonavala-karla","lonavala-pawna"],"access":"Maharashtra Tourism describes Malavli rail access and local road options to the base villages. Confirm service and return arrangements.","accessSource":"lohagad","parking":null,"toilet":null,"food":null,"accessibility":["Check before visiting","Hiking terrain is described. A step-free visitor route is not verified.","lohagad"],"essentials":null,"visit":"Suggested: 180 min from a suitable base, adjustable; the longer approach can take substantially more time. Verify your route.","reviewed":"2026-12-27","effort":["climb","Fort exploration involves a climb or uneven trail; rain can make routes slippery.","lohagad"],"fee":null},
+ {"key":"lonavala-karla","name":"Karla Caves","region":"lonavala","area":"Karla, Lonavala region, Maharashtra","index":19,"tags":["culture","sightseeing"],"interests":[],"theme":"heritage","history":"Karla is an ancient Buddhist rock-cut complex near Lonavala. Its prayer hall and monastic spaces reveal the skill of craftspeople who carved structures out of the hillside.","famous":"Large rock-cut prayer hall and carved pillars.","fact":"The tourism brochure describes a complex of sixteen caves.","sources":["karla","lonavala"],"nearby":["lonavala-bhaja","lonavala-lohagad","lonavala-pawna"],"access":"The region is served by road and rail via Lonavala. Verify the last-mile route to the cave complex.","accessSource":"lonavala","parking":null,"toilet":null,"food":null,"accessibility":["Check before visiting","Step-free access is not verified.","karla"],"essentials":null,"visit":"Suggested: 60–90 min. Confirm approach, access, opening arrangements and admission.","reviewed":"2026-12-27","effort":["variable","The cave complex is set into a hillside; confirm approach steps and walking before your visit.","karla"],"fee":null},
+ {"key":"lonavala-bhaja","name":"Bhaja Caves","region":"lonavala","area":"Bhaja, Lonavala region, Maharashtra","index":20,"tags":["sightseeing","culture","nature"],"interests":[],"theme":"heritage","history":"The Bhaja rock-cut caves preserve evidence of early Buddhist religious and monastic life. Their prayer halls, dwellings and water-storage features connect ancient architecture with the hillside setting.","famous":"Rock-cut carvings, monastic spaces and hill scenery.","fact":"The approach includes a hike up the hill, as described by Maharashtra Tourism.","sources":["bhaja"],"nearby":["lonavala-karla","lonavala-lohagad","lonavala-pawna"],"access":"Malavli is a nearby railway station. Last-mile road transport and the hillside approach need checking.","accessSource":"bhaja","parking":null,"toilet":null,"food":null,"accessibility":["Check before visiting","A climb is reported; a step-free route is unverified.","bhaja"],"essentials":null,"visit":"Suggested: 60–90 min, excluding travel. Allow for the climb and verify access and weather.","reviewed":"2026-12-27","effort":["climb","The tourism department describes a hillside hike; rocky paths may become slippery.","bhaja"],"fee":null},
+ {"key":"lonavala-pawna","name":"Pawna Lake","region":"lonavala","area":"Pawna reservoir, Lonavala region, Maharashtra","index":21,"tags":["nature","relaxation","leisure"],"interests":[],"theme":"nature","history":"Pawna is a reservoir in a landscape of hills and historic forts. The surrounding area has become a leisure destination for scenic visits and privately operated outdoor experiences.","famous":"Lakeside landscapes and broad hill views.","fact":"The lake is artificial rather than a natural lake.","sources":["lonavala"],"nearby":["lonavala-lohagad","lonavala-bhaja","lonavala-karla"],"access":"Lonavala has regional rail and road connections. Confirm a specific lawful lakeside access point and onward transport.","accessSource":"lonavala","parking":null,"toilet":null,"food":null,"accessibility":null,"essentials":null,"visit":"Suggested: 60–90 min for a scenic stop, not camping or water activities. Confirm access and local conditions.","reviewed":"2026-12-27","effort":null,"fee":null}
 ];
 /* Catalogue links and inference are separate from factual fields. */
 function guideByKey(key){return guideCatalog.find(g=>g.key===key);}
 function guideForIndex(index){return guideCatalog.find(g=>g.index===index);}
-function isGoaContext(){return /\b(goa|candolim|calangute|sinquerim|baga|panaji|panjim|bardez|aguada|verem|anjuna|vagator|arambol|mapusa|porvorim|margao|vasco|colva|palolem|reis magos)\b/i.test(String(state.trip.destination||''));}
-function sourceLink(key,label){const s=guideSources[key];return s?`<a class="source-link" target="_blank" rel="noopener noreferrer" href="${esc(s.url)}">${esc(label||s.name)} ↗</a>`:'';}
-function mapSearch(g,query=''){const q=[query,g.name,g.area,'Goa, India'].filter(Boolean).join(', ');return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);}
+function isGoaContext(destination=state.trip.destination){return /\b(goa|candolim|calangute|sinquerim|baga|panaji|panjim|bardez|aguada|verem|anjuna|vagator|arambol|mapusa|porvorim|margao|vasco|colva|palolem|reis magos)\b/i.test(String(destination||''));}
+/* PR-014: destination matching is deliberately scoped to named coverage. A
+   multi-cluster or unrecognised trip never gets automatic named-place additions. */
+const GUIDE_REGIONS=Object.freeze({
+ goa:{label:'North Goa',address:'Goa, India',season:'October–March is typically drier and popular; check current sea and weather conditions.',source:'goaSeason'},
+ jaipur:{label:'Jaipur',address:'Rajasthan, India',season:'Winter generally offers milder conditions in Rajasthan; check actual weather and venue schedules.',source:'jaipurSeason'},
+ lonavala:{label:'Lonavala region',address:'Maharashtra, India',season:'October–February is generally cooler. Monsoon conditions can make paths slippery; check restrictions and conditions.',source:'lonavala'}
+});
+function guideRegion(g){return g?.region||'goa';}
+function destinationRegion(destination=state.trip.destination){
+ const value=String(destination||'').trim();
+ const matches=[isGoaContext(value)&&'goa',/\b(jaipur|amer|amber palace|hawa mahal|jantar mantar jaipur)\b/i.test(value)&&'jaipur',/\b(lonavala|lonavla|khandala|lohagad|karla caves|bhaja caves|pawna lake|pawana lake|pavana lake)\b/i.test(value)&&'lonavala'].filter(Boolean);
+ return matches.length===1?matches[0]:'';
+}
+function guideInTrip(g){return !!g&&destinationRegion()===guideRegion(g);}
+function guideRecommendable(p,allowBlank=false){
+ const g=guideForIndex(p.key);return !g||guideInTrip(g)||(allowBlank&&!String(state.trip.destination||'').trim()&&guideRegion(g)==='goa');
+}
+function guideReviewDate(g){return g.reviewed||'2026-12-25';}
+const GUIDE_TIME_TIPS=Object.freeze({chapora:['Tourism information recommends later in the day when the heat eases; allow safe daylight for the descent.','chapora'],'lonavala-lohagad':['Tourism information recommends early morning or later in the day; leave enough daylight to return.','lohagad'],'lonavala-bhaja':['The tourism department recommends an early visit to reduce heat exposure; confirm opening hours.','bhaja']});
+function guideEffort(g){
+ if(g.effort)return g.effort;
+ if(g.key==='aguada')return ['variable','A steep footpath is documented; the source also describes road access. Verify visitor routes.','aguada'];
+ return ['unknown','Walking effort and terrain are not verified for the visit. Check before going.',null];
+}
+function guideForIdea(p){return guideForIndex(p.key)||guideCatalog.find(g=>placeSeed[g.index]===p);}
+function guideComfortLimit(p,d){
+ const g=guideForIdea(p);if(!g||guideEffort(g)[0]!=='climb')return '';
+ if(d.walking==='low'||d.access==='stepfree')return 'Climb documented; excluded from automatic suggestions for your walking or step-free preference. Manual browsing remains available';
+ return '';
+}
+function guideSuitability(g,d=effectiveDna()){
+ const p=placeSeed[g.index],effort=guideEffort(g),fit=dnaFit(p,d),limit=guideComfortLimit(p,d);
+ const status=limit?'Outside comfort preference':fit.limits.length?'Outside time limit':'Check before visiting';
+ return {status,effort,fit,limit};
+}
+function guideAutoAllowed(p,d=effectiveDna()){return guideRecommendable(p)&&!guideComfortLimit(p,d);}
+function guideRegionLabel(g){return GUIDE_REGIONS[guideRegion(g)].label;}
+function guideContextDescription(){
+ const region=destinationRegion(),destination=String(state.trip.destination||'').trim();
+ if(region)return 'Curated '+GUIDE_REGIONS[region].label+' destination guides are available. Verify travel between places.';
+ if(!destination)return 'Browse sample North Goa guides or explore other covered regions below. Set your trip destination for tailored ideas.';
+ return 'No single supported destination matched this trip. General activities only; browse our guide catalogue below.';
+}
+function sourceLink(key,label){const s=Object.hasOwn(guideSources,key)?guideSources[key]:null;return s?`<a class="source-link" target="_blank" rel="noopener noreferrer" href="${esc(s.url)}">${esc(label||s.name)} ↗</a>`:'';}
+function mapSearch(g,query=''){const q=[query,g.name,g.area,guideRegion(g)==='goa'?'Goa, India':'India'].filter(Boolean).join(', ');return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);}
 function mapLink(g,query,label){return `<a class="source-link" target="_blank" rel="noopener noreferrer" href="${esc(mapSearch(g,query))}">${esc(label)} ↗</a>`;}
-function activityGuide(a){if(a.guideKey&&guideByKey(a.guideKey))return guideByKey(a.guideKey);return guideCatalog.find(g=>String(a.title||'').toLowerCase().includes(g.name.toLowerCase()));}
+function activityGuide(a){if(a.guideKey&&guideByKey(a.guideKey))return guideByKey(a.guideKey);return guideCatalog.find(g=>g.index<12&&String(a.title||'').toLowerCase().includes(g.name.toLowerCase())); /* Preserve legacy inference; new guides require explicit stable IDs. */}
 function historyActivities(){
   const collect=(trip,activities)=>activities.filter(a=>a&&a.status==='Completed'&&!(trip?.id==='demo-goa-001'&&['act-1','act-2','act-3'].includes(a.id)&&a.completionConfirmed!==true));
   return [...collect(state.trip,state.activities),...state.tripArchive.flatMap(x=>x&&Array.isArray(x.activities)?collect(x.trip,x.activities):[])];
@@ -474,8 +554,9 @@ function resetLearning(){
 function relatedGuides(anchor,mode){
  const consent=personalisationEnabled(),visited=consent?visitedGuideKeys():new Set(),completed=consent?historyTags():new Set(),learned=consent?memoryTags():new Set(),preferences=new Set(chosenInterests());
  const saved=consent?new Set(state.savedPlaces.map(s=>String(s.name||'').toLowerCase())):new Set();
- const candidates=anchor.nearby.map(guideByKey).filter(Boolean).filter(g=>g.key!==anchor.key);
- if(mode==='new')return candidates.filter(g=>!visited.has(g.key)).map(g=>learningApply({...g,interest:placeSeed[g.index].interest,reason:g.theme!==anchor.theme?'A different type of experience from '+anchor.name:'Another place to discover in the North Goa area',visited:false},g.key)).sort(learningCompare);
+ const links=anchor.key==='baga'||anchor.key==='calangute'?[...anchor.nearby,'anjuna','chapora']:anchor.nearby;
+ const candidates=links.map(guideByKey).filter(Boolean).filter(g=>g.key!==anchor.key&&guideRegion(g)===guideRegion(anchor));
+ if(mode==='new')return candidates.filter(g=>!visited.has(g.key)).map(g=>learningApply({...g,interest:placeSeed[g.index].interest,reason:g.theme!==anchor.theme?'A different type of experience from '+anchor.name:'Another place to discover in the '+guideRegionLabel(anchor)+' area',dnaFit:hasDna()?dnaFit(placeSeed[g.index]):undefined,visited:false},g.key)).sort((a,b)=>Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||learningCompare(a,b));
  return candidates.map(g=>{
   const fromHistory=g.tags.filter(t=>completed.has(t));
   const fromMemories=g.tags.filter(t=>learned.has(t));
@@ -503,6 +584,7 @@ function dnaFit(p,d=effectiveDna()){
  if(d.cost)checks.push('Actual costs not verified');
  if(d.visit&&p.duration>Number(d.visit))limits.push('Estimated visit exceeds your per-activity limit');
  if(d.daily&&p.duration>Number(d.daily))limits.push('Estimated visit exceeds your daily limit');
+ const comfort=guideComfortLimit(p,d);if(comfort)limits.push(comfort);
  return {boost,limits,checks,reasons,fit:limits.length?'Outside your time limit':checks.length?'Check before visiting':'Matches planning preferences'};
 }
 function dnaReason(p,base,fit=dnaFit(p)){
@@ -521,7 +603,7 @@ function recommendPlaces() {
     const fit=dnaFit(p,dna);
     if(learned.has(p.interest)){fit.reasons.push('Matches an approved positive travel memory');score+=3;}
     return learningApply({...p,score:score+fit.boost,dnaFit:fit,reason:dnaReason(p,base,fit),key:index});
-  }).filter(p=>(p.score>0||active||p.learningFit) && (!guideForIndex(p.key)||isGoaContext()||!state.trip.destination)).sort((a,b)=>Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||learningCompare(a,b)||b.score-a.score);
+  }).filter(p=>(p.score>0||active||p.learningFit) && guideRecommendable(p,true)).sort((a,b)=>Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||learningCompare(a,b)||b.score-a.score);
 }
 function feasibilityForDay(dayDate) {
   const dayActivities = state.activities.filter(a => (a.dayDate || '') === dayDate && !['Skipped','Postponed'].includes(a.status));
@@ -1082,7 +1164,7 @@ function guideSaveText(g){return state.savedPlaces.some(x=>x.name===g.name)?'Sav
 function guideCard(g, compact=false){
  const p=placeSeed[g.index],reason=g.reason||'Read the story and practical visit information.';
  const saved=state.savedPlaces.some(x=>x.name===g.name);
- return `<article class="recommend-card guide-card"><button type="button" class="guide-visual ${g.theme}" data-action="openGuide" data-arg="${g.key}" aria-label="Read guide for ${esc(g.name)}"><span aria-hidden="true">${p.icon}</span><span class="visual-label">${g.theme==='heritage'?'Historic place':'Coastal escape'}</span></button><div class="recommend-body"><span class="muted">${esc(g.area)}</span><button class="guide-title" data-action="openGuide" data-arg="${g.key}">${esc(g.name)} <span aria-hidden="true">↗</span></button><p class="guide-reason">${esc(reason)}</p>${g.dnaFit?dnaBadge(g.dnaFit):''}${compact?`<span class="tag">${esc(g.visited?'Previously visited':'Not recorded as visited')}</span>`:''}<div class="recommend-actions"><button class="btn primary" data-action="openGuide" data-arg="${g.key}">View guide</button><button class="btn" data-action="savePlace" data-arg="${g.index}" ${saved?'disabled':''}>${saved?'Saved ✓':'♡ Save'}</button></div>${learningPanel(p,reason,g.key)}</div></article>`;
+ return `<article class="recommend-card guide-card"><button type="button" class="guide-visual ${g.theme}" data-action="openGuide" data-arg="${g.key}" aria-label="Read guide for ${esc(g.name)}"><span aria-hidden="true">${p.icon}</span><span class="visual-label">${g.theme==='heritage'?'Historic place':g.theme==='nature'?'Nature &amp; scenery':'Coastal escape'}</span></button><div class="recommend-body"><span class="muted">${esc(g.area)}</span><button class="guide-title" data-action="openGuide" data-arg="${g.key}">${esc(g.name)} <span aria-hidden="true">↗</span></button><p class="guide-reason">${esc(reason)}</p>${g.dnaFit?dnaBadge(g.dnaFit):''}${compact?`<span class="tag">${esc(g.visited?'Previously visited':'Not recorded as visited')}</span>`:''}<div class="recommend-actions"><button class="btn primary" data-action="openGuide" data-arg="${g.key}">View guide</button><button class="btn" data-action="savePlace" data-arg="${g.index}" ${saved?'disabled':''}>${saved?'Saved ✓':'♡ Save'}</button></div>${learningPanel(p,reason,g.key)}</div></article>`;
 }
 function nearbyMarkup(g){
  const matches=relatedGuides(g,nearbyMode);
@@ -1093,11 +1175,36 @@ function amenityCard(g,icon,title,item,query){
  const entry=item||['Not verified','No reliable place-specific information is available in our catalogue. Confirm locally before your visit.',null];
  return `<article class="essential-card"><div class="essential-head"><span aria-hidden="true">${icon}</span><b>${esc(title)}</b></div><span class="status-pill ${entry[0]==='Documented'?'documented':'unverified'}">${esc(entry[0])}</span><p>${esc(entry[1])}</p><div class="essential-links">${entry[2]?sourceLink(entry[2],'Source'):''}${query?mapLink(g,query,'Check nearby'):''}</div></article>`;
 }
+/* PR-014: collapsed guide suitability and manual catalogue browsing. No location,
+   personal preference or guide browsing data is stored by these read-only views. */
+function guideSuitabilityMarkup(g){
+ const p=placeSeed[g.index],d=effectiveDna(),meta=guideSuitability(g,d),region=GUIDE_REGIONS[guideRegion(g)],fee=g.fee;
+ const match=chosenInterests().includes(p.interest)||d.focus===p.interest;
+ const effort=meta.effort,fit=meta.fit;
+ const profile=state.trip.travellerType==='family'?'Family trip: check walking, rest breaks and facilities for every traveller.':state.trip.travellerType==='solo'?'Solo trip: confirm return transport, access and conditions.':'Check the needs of your travelling group.';
+ const row=(label,value,source)=>`<div class="suitability-row"><b>${esc(label)}</b><p>${esc(value)}${source?' '+sourceLink(source,'Source'):''}</p></div>`;
+ return `<details class="card guide-suitability"><summary>Visit suitability <span class="status-pill unverified">${esc(meta.status)}</span></summary>
+ <p class="muted">${match?'Matches your chosen interests. ':'An additional type of experience to consider. '}${esc(profile)} This is planning guidance, not an access or safety guarantee.</p>
+ ${meta.limit?'<p class="callout">'+esc(meta.limit)+'. Confirm your own arrangements if you choose to add this manually.</p>':''}
+ ${row('Estimated visit',p.duration+' min · editable; travel and queues are not included.',null)}
+ ${row('Walking & terrain',effort[1],effort[2])}
+ ${row('When to visit',region.season,region.source)}
+ ${Object.hasOwn(GUIDE_TIME_TIPS,g.key)?row('Time of day',GUIDE_TIME_TIPS[g.key][0],GUIDE_TIME_TIPS[g.key][1]):''}
+ ${row('Cost & admission',fee?fee[1]:'Current admission, transport and other costs are not verified. Check before budgeting.',fee?.[2])}
+ ${row('Practical tip',g.visit,null)}
+ ${fit.limits.filter(x=>x!==meta.limit).length?'<p class="callout">'+esc(fit.limits.filter(x=>x!==meta.limit).join(' · '))+'</p>':''}
+ <p class="muted">Regional season guidance reviewed 27 December 2026; guide content reviewed ${esc(guideReviewDate(g))}. No live updates.</p>
+ </details>`;
+}
+function guideDirectory(){
+ return `<details class="card guide-directory"><summary>Browse all covered destinations <span class="tag">${guideCatalog.length} guides</span></summary><p class="muted">Browse any region without changing your trip. Automatic suggestions stay within the matched trip destination.</p>
+ ${Object.entries(GUIDE_REGIONS).map(([key,region])=>`<details class="guide-directory-group"><summary>${esc(region.label)} · ${guideCatalog.filter(g=>guideRegion(g)===key).length} places</summary><div class="row guide-directory-links">${guideCatalog.filter(g=>guideRegion(g)===key).map(g=>`<button class="btn" data-action="openGuide" data-arg="${esc(g.key)}">${esc(g.name)}</button>`).join('')}</div></details>`).join('')}</details>`;
+}
 function pageDestinationGuide(g){
  const p=placeSeed[g.index],days=dateRange(),saved=state.savedPlaces.some(s=>s.name===g.name);
- const isCurrentGoa=isGoaContext();
+ const isCurrentRegion=guideInTrip(g);
  const arrivalOptions=days.map((d,i)=>`<option value="${dateKey(d)}" ${dateKey(d)===focusedDay()?'selected':''}>Day ${i+1} · ${esc(displayDate(dateKey(d)))}</option>`).join('');
- const availableSources=[...new Set([...g.sources,g.accessSource||'transport',...['parking','toilet','food','accessibility','essentials'].map(key=>g[key]?.[2]).filter(Boolean)])];
+ const availableSources=[...new Set([...g.sources,g.accessSource||'transport',GUIDE_REGIONS[guideRegion(g)].source,guideEffort(g)[2],g.fee?.[2],...['parking','toilet','food','accessibility','essentials'].map(key=>g[key]?.[2]).filter(Boolean)])].filter(Boolean);
  const history=`<div class="insight-grid"><article class="card insight-history"><h4>History &amp; significance</h4><p>${esc(g.history)}</p></article><article class="card"><h4>Why it is famous</h4><p>${esc(g.famous)}</p><h4>Did you know?</h4><p>${esc(g.fact)}</p></article></div><p class="source-trail">${g.sources.map(k=>sourceLink(k)).join(' · ')}</p>`;
  const essentials=`<p class="muted guide-hint">Documented = reported in a source, not a live guarantee. A place-specific availability check is still needed.</p><div class="essentials-grid">
    ${amenityCard(g,'🚕','Transport',['Regional guidance',g.access,g.accessSource||'transport'],'transport bus stop taxi')}
@@ -1113,28 +1220,30 @@ function pageDestinationGuide(g){
   <div class="guide-breadcrumb"><button class="btn" data-action="closeGuide">← ${guideBackStack.at(-1)?.page==='trip'?'My Trip':guideBackStack.at(-1)?.key?'Previous guide':'Explore'}</button><span class="muted">Destination guide</span></div>
   <div class="destination-hero ${g.theme}"><div class="destination-hero-content"><span class="guide-hero-kicker">${esc(g.area)}, India</span><h2>${esc(g.name)}</h2><p>${esc(g.famous)}</p><div class="guide-tags">${g.tags.slice(0,3).map(t=>`<span class="tag">${esc(labelInterest(t))}</span>`).join('')}<span class="tag">${esc(guideStatus(g))}</span></div></div><span class="guide-hero-icon" aria-hidden="true">${p.icon}</span></div>
   <div class="guide-actions"><button class="btn primary" data-action="openGuidePlanner">+ Add to itinerary</button><button class="btn" data-action="savePlace" data-arg="${g.index}" ${saved?'disabled':''}>${guideSaveText(g)}</button><a class="btn" href="${esc(mapSearch(g))}" target="_blank" rel="noopener noreferrer">Open map ↗</a></div>
-  <section id="guidePlanner" class="card guide-planner" hidden><h3>Add ${esc(g.name)} to My Trip</h3>${isCurrentGoa?'':'<div class="callout">This guide is for Goa, outside your current trip destination. Change the trip destination or explicitly confirm if you still want to add it.</div>'}<div class="grid"><label>Day<select class="field" id="guideDay"><option value="">Unscheduled</option>${arrivalOptions}</select></label><label>Start time (optional)<input type="time" class="field" id="guideTime"></label></div><label>Visit duration (minutes · estimate)<input class="field" type="number" id="guideDuration" min="15" max="600" value="${p.duration||90}"></label><button class="btn primary" data-action="addGuideToTrip" data-arg="${g.key}">Add activity</button><button class="btn" data-action="closeGuidePlanner">Cancel</button></section>
+  <section id="guidePlanner" class="card guide-planner" hidden><h3>Add ${esc(g.name)} to My Trip</h3>${isCurrentRegion?'':'<div class="callout">This guide is for '+esc(guideRegionLabel(g))+', outside or not matched to your current trip destination. Change the trip destination or explicitly confirm if you still want to add it.</div>'}<div class="grid"><label>Day<select class="field" id="guideDay"><option value="">Unscheduled</option>${arrivalOptions}</select></label><label>Start time (optional)<input type="time" class="field" id="guideTime"></label></div><label>Visit duration (minutes · estimate)<input class="field" type="number" id="guideDuration" min="15" max="600" value="${p.duration||90}"></label><button class="btn primary" data-action="addGuideToTrip" data-arg="${g.key}">Add activity</button><button class="btn" data-action="closeGuidePlanner">Cancel</button></section>
 
   ${hasDna()?dnaGuideSummary(p):''}
+  ${guideSuitabilityMarkup(g)}
   ${learningPanel(p,learningApply({...p,score:0,reason:'Curated destination guide'},g.key).reason,g.key)}
   <div class="guide-status-overview"><h3>Visit at a glance</h3><div class="status-summary">${statusList.map(([name,status])=>`<div><b>${esc(name)}</b><span class="status-pill ${status==='Documented'?'documented':'unverified'}">${esc(status)}</span></div>`).join('')}</div><p class="muted">Documented does not mean open now. Opening hours, charges and current conditions are not verified. ${esc(g.visit)}</p></div>
   <div class="view-tabs" aria-label="Destination information">${[['overview','Overview'],['nearby','Nearby'],['facilities','Facilities & transport'],['sources','Sources']].map(([v,l])=>`<button class="filter-btn ${guideView===v?'active':''}" aria-pressed="${guideView===v}" data-action="setGuideView" data-arg="${v}">${l}</button>`).join('')}</div>
-  <section class="guide-tab-content">${guideView==='overview'?`<h3>Know before you go</h3>${history}`:guideView==='nearby'?`<h3>Explore nearby</h3>${nearby}`:guideView==='facilities'?`<h3>Travel essentials</h3>${essentials}`:`<h3>Information sources and limitations</h3><ul>${availableSources.map(k=>`<li>${sourceLink(k)}</li>`).join('')}</ul><p class="muted">Curated source review: 25 December 2026. Publication dates vary. The app does not fetch current availability or transport data. Suggested visit durations are editable estimates. Maps open externally.</p><button class="btn" data-action="reportGuide">Report outdated information</button>`}</section>
+  <section class="guide-tab-content">${guideView==='overview'?`<h3>Know before you go</h3>${history}`:guideView==='nearby'?`<h3>Explore nearby</h3>${nearby}`:guideView==='facilities'?`<h3>Travel essentials</h3>${essentials}`:`<h3>Information sources and limitations</h3><ul>${availableSources.map(k=>`<li>${sourceLink(k)}</li>`).join('')}</ul><p class="muted">Guide content reviewed: ${esc(guideReviewDate(g))}. Regional season guidance reviewed: 27 December 2026. Source publication dates vary; these dates are editorial review dates, not live verification. The app does not fetch current availability or transport data. Suggested visit durations are editable estimates. Maps open externally.</p><button class="btn" data-action="reportGuide">Report outdated information</button>`}</section>
  </section>`;
 }
 function openGuidePlanner(){const el=document.getElementById('guidePlanner');if(el){el.hidden=false;if(el.scrollIntoView)el.scrollIntoView({block:'nearest',behavior:'smooth'});}}
 function closeGuidePlanner(){const el=document.getElementById('guidePlanner');if(el)el.hidden=true;}
 function addGuideToTrip(key){
  const g=guideByKey(key);if(!g)return;
- if(!isGoaContext()&&!confirm('This place is in Goa, but your current trip does not name Goa. Add anyway?'))return;
+ if(!guideInTrip(g)&&!confirm('This place is in '+guideRegionLabel(g)+', which does not match your current trip destination. Add anyway?'))return;
  const day=String(document.getElementById('guideDay')?.value||'');
  const time=String(document.getElementById('guideTime')?.value||'');
  const duration=Number(document.getElementById('guideDuration')?.value||placeSeed[g.index].duration);
  if(day&&!dateRange().some(d=>dateKey(d)===day)){alert('Choose a valid trip day.');return;}
  if(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){alert('Enter a valid time.');return;}
  if(!Number.isFinite(duration)||duration<15||duration>600){alert('Enter a visit duration from 15 to 600 minutes.');return;}
+ if(guideComfortLimit(placeSeed[g.index],effectiveDna())&&!confirm('This place has a documented climb and conflicts with your walking or step-free preference. Add manually after checking access?'))return;
  if(state.activities.some(a=>activityGuide(a)?.key===key && (a.dayDate||'')===day)&&!confirm('This place is already on that day. Add another visit?'))return;
- const activity={id:id('act'),guideKey:key,title:g.name,dayDate:day,startTime:time,durationMinutes:Math.round(duration),category:placeSeed[g.index].interest,timing:(time||'Flexible time')+' · Destination guide',status:'Planned',recommendationReason:'Added from PR-008 destination guide'};
+ const activity={id:id('act'),guideKey:key,title:g.name,dayDate:day,startTime:time,durationMinutes:Math.round(duration),category:placeSeed[g.index].interest,timing:(time||'Flexible time')+' · Destination guide',status:'Planned',recommendationReason:'Added from destination guide'};
  state.activities.push(activity);
  if(!persist()){state.activities.pop();return;}
  closeGuidePlanner();selectedGuideKey='';rememberDay(day||'__unassigned__');tripView='day';go('trip',false,false,true);
@@ -1144,8 +1253,8 @@ function pageExplore(){
  const recs=recommendPlaces(),filtered=exploreFilter==='all'?recs:recs.filter(p=>p.interest===exploreFilter);
  const filters=[['all','All ideas'],...interestOptions];
  const choices=filtered.filter(p=>exploreMode==='all'||(exploreMode==='guides'?!!guideForIndex(p.key):!guideForIndex(p.key)));
- return `<section class="panel"><h2>Explore ${esc(state.trip.destination||'your destination')}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${isGoaContext()?'Curated North Goa destination guides are available.':'Detailed guides currently cover North Goa only. Other ideas are general activities, not verified venues.'}</p><div class="view-tabs" data-tour="explore-nav"><button class="filter-btn ${exploreList==='ideas'?'active':''}" aria-pressed="${exploreList==='ideas'}" data-action="setExploreList" data-arg="ideas">Discover</button><button class="filter-btn ${exploreList==='saved'?'active':''}" aria-pressed="${exploreList==='saved'}" data-action="setExploreList" data-arg="saved">Saved places (${state.savedPlaces.length})</button></div><div ${exploreList==='ideas'?'':'hidden'}><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" data-action="setupTrip">Edit preferences</button></div></div>
- ${dnaEntryCard()}<div class="guide-tabs"><button class="filter-btn ${exploreMode==='all'?'active':''}" data-action="setExploreMode" data-arg="all" aria-pressed="${exploreMode==='all'}">All ideas</button><button class="filter-btn ${exploreMode==='guides'?'active':''}" data-action="setExploreMode" data-arg="guides" aria-pressed="${exploreMode==='guides'}">Destination guides</button><button class="filter-btn ${exploreMode==='activities'?'active':''}" data-action="setExploreMode" data-arg="activities" aria-pressed="${exploreMode==='activities'}">Activity ideas</button></div>
+ return `<section class="panel"><h2>Explore ${esc(state.trip.destination||'your destination')}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${esc(guideContextDescription())}</p><div class="view-tabs" data-tour="explore-nav"><button class="filter-btn ${exploreList==='ideas'?'active':''}" aria-pressed="${exploreList==='ideas'}" data-action="setExploreList" data-arg="ideas">Discover</button><button class="filter-btn ${exploreList==='saved'?'active':''}" aria-pressed="${exploreList==='saved'}" data-action="setExploreList" data-arg="saved">Saved places (${state.savedPlaces.length})</button></div><div ${exploreList==='ideas'?'':'hidden'}><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" data-action="setupTrip">Edit preferences</button></div></div>
+ ${dnaEntryCard()}${guideDirectory()}<div class="guide-tabs"><button class="filter-btn ${exploreMode==='all'?'active':''}" data-action="setExploreMode" data-arg="all" aria-pressed="${exploreMode==='all'}">All ideas</button><button class="filter-btn ${exploreMode==='guides'?'active':''}" data-action="setExploreMode" data-arg="guides" aria-pressed="${exploreMode==='guides'}">Destination guides</button><button class="filter-btn ${exploreMode==='activities'?'active':''}" data-action="setExploreMode" data-arg="activities" aria-pressed="${exploreMode==='activities'}">Activity ideas</button></div>
  <div class="filter-row category-chips" aria-label="Filter activity ideas">${filters.map(([key,label])=>`<button class="filter-btn ${exploreFilter===key?'active':''}" aria-pressed="${exploreFilter===key}" data-action="selectExploreFilter" data-arg="${key}">${esc(label)}</button>`).join('')}</div><div class="row"><h3>Recommended activity ideas</h3><span class="tag">${choices.length} ideas</span></div>
  <div class="recommend-grid">${choices.slice(0,exploreLimit).map(p=>guideForIndex(p.key)?guideCard({...guideForIndex(p.key),reason:p.reason,dnaFit:p.dnaFit}):`<article class="recommend-card"><div class="recommend-visual ${esc(p.interest)}" aria-hidden="true">${p.icon}</div><div class="recommend-body"><span class="muted">${esc(p.category)} · approx. ${p.duration} min</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.reason)} · General activity, not a specific venue.</p>${p.dnaFit?dnaBadge(p.dnaFit):''}<div class="recommend-actions"><button class="btn primary" data-action="addRecommendation" data-arg="${p.key}">Add to trip</button><button class="btn" data-action="savePlace" data-arg="${p.key}" ${state.savedPlaces.some(x=>x.name===p.name)?'disabled':''}>${state.savedPlaces.some(x=>x.name===p.name)?'Saved ✓':'♡ Save'}</button></div>${learningPanel(p,p.reason)}</div></article>`).join('')||'<p class="muted">No matching ideas. Try another category.</p>'}</div>${choices.length>exploreLimit?'<button class="btn" data-action="moreExplore">Show more ideas</button>':''}</div>
  <section ${exploreList==='saved'?'':'hidden'} class="saved-list"><h3>Your saved places (${state.savedPlaces.length})</h3>${state.savedPlaces.length?state.savedPlaces.map(p=>{const g=guideCatalog.find(g=>g.name===p.name);return `<div class="place"><span>${esc(p.name)}</span><div class="row">${g?`<button class="btn" data-action="openGuide" data-arg="${g.key}">View guide</button>`:''}<button class="btn" data-action="removePlaceByIndex" data-arg="${state.savedPlaces.indexOf(p)}">Remove</button></div></div>`;}).join(''):'<p class="muted">Save a place to find it again later.</p>'}</section><p class="footer">Curated facts and regional suggestions; no live routes, opening hours or amenities checked.</p></section>`;
@@ -1169,7 +1278,7 @@ function assistantResponse(question) {
     return `For a ${trip.travellerType==='solo'?'solo':'family'} trip, avoid stacking too many activities and leave time for meals, rest and unexpected delays. Your current pace is ${trip.pace||'balanced'}.${memory}`;
   }
   if(/recommend|explore|food|activity|place|visit/.test(q) && !/memory|memories|remember|learn/.test(q)) {
-    return `Your current interests are ${(trip.interests||[]).join(', ')||'not yet selected'}. I can show sample ideas matched to these preferences. Choose Explore to review them and add suitable activities to your itinerary. The North Goa catalogue includes source-backed destination guides; generic activities and live availability remain unverified.${hasDna()?' Travel DNA also ranks matching experiences and flags activities outside your chosen time limits.':''}`;
+    return `Your current interests are ${(trip.interests||[]).join(', ')||'not yet selected'}. I can show sample ideas matched to these preferences. Choose Explore to review them and add suitable activities to your itinerary. Our North Goa, Jaipur and Lonavala-region catalogues include source-backed destination guides; generic activities and live availability remain unverified.${hasDna()?' Travel DNA also ranks matching experiences and flags activities outside your chosen time limits.':''}`;
   }
   if(/memory|memories|remember|previous|last trip|learn/.test(q)) {
     if(!personalisationEnabled())return 'History personalisation is off. Your saved history and approvals are preserved. Explicit this-trip choices still apply. Enable it in Privacy & Security to use future preferences and past visits.';
@@ -1530,12 +1639,12 @@ function dnaEntryCard(){
  return `<div class="dna-entry"><div><b>Travel DNA</b><small>${n?esc(n+' active preference'+(n===1?'':'s')):'Optional · plan around what suits you'}</small></div><button class="btn" data-action="go" data-arg="dna">${n?'Manage':'Personalise'}</button></div>`;
 }
 function dnaBadge(fit){
- const label=fit.limits.length?'Outside time limit':fit.checks.length?'Check first':fit.reasons.length?'Preference match':'General idea';
+ const label=fit.limits.some(x=>x.startsWith('Climb documented'))?'Outside comfort preference':fit.limits.length?'Outside time limit':fit.checks.length?'Check first':fit.reasons.length?'Preference match':'General idea';
  return `<span class="tag dna-fit ${fit.limits.length?'dna-warn':''}">${esc(label)}</span>`;
 }
 function dnaGuideSummary(p){
  const fit=dnaFit(p);
- return `<div class="dna-entry dna-guide"><div><b>Travel DNA · ${esc(fit.limits.length?'Outside time limit':fit.checks.length?'Check first':fit.reasons.length?'Preference match':'Estimated visit')}</b><small>${esc(dnaReason(p,'Estimated visit: '+p.duration+' min',fit))}. Confirm actual conditions.</small></div><button class="btn" data-action="go" data-arg="dna">Manage</button></div>`;
+ return `<div class="dna-entry dna-guide"><div><b>Travel DNA · ${esc(fit.limits.some(x=>x.startsWith('Climb documented'))?'Outside comfort preference':fit.limits.length?'Outside time limit':fit.checks.length?'Check first':fit.reasons.length?'Preference match':'Estimated visit')}</b><small>${esc(dnaReason(p,'Estimated visit: '+p.duration+' min',fit))}. Confirm actual conditions.</small></div><button class="btn" data-action="go" data-arg="dna">Manage</button></div>`;
 }
 function dnaDaySummary(check){
  const d=effectiveDna();if(!d.daily&&!d.visit&&!d.buffer)return '';
@@ -1564,7 +1673,7 @@ function buildDnaPlan(days,recs,d){
  const times=perDay===3?['09:30','13:30','17:00']:['10:00','15:00'];
  const usedIds=new Set(state.activities.map(planIdentityActivity)),usedNames=new Set(state.activities.map(a=>planName(a.title))),usedCategories=new Map();
  state.activities.forEach(a=>{if(planActive(a))usedCategories.set(a.category,(usedCategories.get(a.category)||0)+1);});
- const options=recs.filter(p=>planValidDuration(p.duration)&&!dnaFit(p,d).limits.length&&learningAutoAllowed(p)&&(!guideForIndex(p.key)||isGoaContext()));
+ const options=recs.filter(p=>planValidDuration(p.duration)&&!dnaFit(p,d).limits.length&&learningAutoAllowed(p)&&guideAutoAllowed(p,d));
  // Only add clear, flexible generic ideas under explicit time limits and when
  // a catalogue candidate cannot fit. Do not invent named venues or pad a plan.
  const short=(d.visit||d.daily)?shortPlanIdeas(d).filter(p=>(chosenInterests().includes(p.interest)||d.focus===p.interest||p.learningFit?.direction==='more')&&learningAutoAllowed(p)&&!dnaFit(p,d).limits.length):[];
@@ -1630,8 +1739,8 @@ function shortPlanIdeas(d=effectiveDna()){
  return SHORT_IDEAS.map(p=>learningApply({...p,kind:'generic',score:(chosenInterests().includes(p.interest)?3:0)+dnaFit(p,d).boost,reason:dnaReason(p,p.why)}));
 }
 function planIdeaCandidates(d=effectiveDna()){
- // Curated places only for confirmed Goa context. Short ideas are generic, not venues.
- const ranked=recommendPlaces().filter(p=>!guideForIndex(p.key)||isGoaContext());
+ // Curated places only for a matched trip region and compatible comfort preferences. Short ideas are generic, not venues.
+ const ranked=recommendPlaces().filter(p=>guideAutoAllowed(p,d));
  const ordinary=ranked.map(p=>({...p,kind:'catalogue'}));
  const short=shortPlanIdeas(d);
  return [...ordinary,...short].filter(p=>learningAutoAllowed(p));
@@ -1765,7 +1874,7 @@ function applyPlanB(index,serial){
 
 /* PR-010B: pilot reports. Explicit, editable, memory-only handoff; no owner inbox,
    telemetry, automatic uploads, live data or private travel-record export. */
-const APP_RELEASE='PR-013A';
+const APP_RELEASE='PR-014';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -1841,7 +1950,7 @@ function pagePilot(){
  <details><summary>How do I begin a trip?</summary><p>Home → Create a new trip. Add dates and preferences, then build a day-wise plan. Try a sample trip if you want to practise.</p></details>
  <details><summary>Where did my saved guest trip go?</summary><p>Continue as guest always opens a blank Home. If this browser has earlier records, the new session is temporary. Choose Recover saved guest trips to access the earlier workspace. To keep a new trip on this device, recover first and then create a new trip. The previous trip is archived. Do not clear browser data.</p></details>
  <details><summary>Is feedback sent automatically?</summary><p>No. Your feedback form saves locally or in your current account/session. To send feedback to the pilot owner, prepare a report, review the text, then use Copy, Share or Download and send it through your agreed contact channel. There is no connected feedback inbox.</p></details>
- <details><summary>Are facilities and travel times live?</summary><p>No. The initial guides cover selected North Goa places. Documented amenities are not a guarantee of current availability. Route durations and current conditions are not verified; confirm with official sources or a suitable provider.</p></details>
+ <details><summary>Are facilities and travel times live?</summary><p>No. Curated guides cover selected places in North Goa, Jaipur and the Lonavala region. Documented amenities are not a guarantee of current availability. Route durations and current conditions are not verified; confirm with official sources or a suitable provider.</p></details>
  <details><summary>Can I access my records on other devices?</summary><p>Guest records belong to this browser profile only. Temporary or sample records disappear on exit. Account sign-in and cloud storage are optional and may not be connected in this pilot. A protected data backup is available in Privacy &amp; Security for saved workspaces, but automatic restore is not yet available.</p></details>
  <details><summary>What if I lose internet access?</summary><p>An open page may continue to operate with its local data, but reopening offline is not guaranteed. Live maps and external sources require connectivity. Full offline support is planned, not yet implemented.</p></details>
  </details>
@@ -2183,7 +2292,7 @@ function addActivityForDay(dayDate){
  if(dayDate&&!dateRange().some(d=>dateKey(d)===dayDate))return;
  if(commitRecordChange(()=>state.activities.push({id:id('act'),title:title.trim(),dayDate,startTime:time,durationMinutes:duration,category:'activity',timing:time+' · activity',status:'Planned'})))go('trip');
 }
-function addRecommendation(index){const p=placeSeed[index];if(!p)return;const dates=dateRange();const selected=focusedDay();const dayDate=selected==='__unassigned__'?'':selected;state.activities.push({id:id('act'),title:p.name,guideKey:guideForIndex(index)?.key||undefined,dayDate,startTime:'10:00',durationMinutes:p.duration||90,category:p.interest,timing:'10:00 · Suggested',status:'Planned',recommendationReason:p.reason||'Added from Explore'});if(!persist()){state.activities.pop();return;}tripView='day';alert('Added to your trip itinerary.');go('trip');}
+function addRecommendation(index){const p=placeSeed[index];if(!p)return;const g=guideForIndex(index);if(g){openGuide(g.key);if(current==='explore'&&selectedGuideKey===g.key)openGuidePlanner();return;}const dates=dateRange();const selected=focusedDay();const dayDate=selected==='__unassigned__'?'':selected;state.activities.push({id:id('act'),title:p.name,guideKey:guideForIndex(index)?.key||undefined,dayDate,startTime:'10:00',durationMinutes:p.duration||90,category:p.interest,timing:'10:00 · Suggested',status:'Planned',recommendationReason:p.reason||'Added from Explore'});if(!persist()){state.activities.pop();return;}tripView='day';alert('Added to your trip itinerary.');go('trip');}
 function toggleActivity(activityId, checked) { const a=state.activities.find(x=>x.id===activityId); if(a&&commitRecordChange(()=>{a.status=checked?'Completed':'Planned';a.completionConfirmed=!!checked;a.statusReason='';a.statusChangedAt=new Date().toISOString();}))go('trip'); }
 function saveTripDetails(){return savePlannerProfile();}
 function addActivity(){return addPlannedActivity();}
