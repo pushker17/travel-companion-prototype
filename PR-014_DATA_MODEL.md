@@ -1,0 +1,20 @@
+# PR-014 data model — additive static catalogue, no user-data migration
+
+## Static guide definitions in js/app.js
+- Existing placeSeed indices 0–11 remain immutable; appended indices 12–21. Existing stable guide keys: candolim, aguada, sinquerim, calangute, baga, reis. Ten additional unique keys: chapora, anjuna, jaipur-amber, jaipur-hawa, jaipur-jantar, jaipur-city, lonavala-lohagad, lonavala-karla, lonavala-bhaja, lonavala-pawna.
+- Existing fields: key, index, name, area, tags, theme, history, famous, fact, sources[], nearby[], access, accessSource, parking/toilet/food/accessibility/essentials (nullable status/text/source tuples), visit. New optional region (goa, jaipur, lonavala; legacy defaults to goa), reviewed ISO date, effort (climb, variable, unknown plus text/source), fee (source-qualified description, nullable). Immutable-by-convention local GUIDE_REGIONS supplies seasonal text and source; GUIDE_TIME_TIPS supplies supported time-of-day advice. No live status enum/free-text externally accepted.
+- Visit duration and family/solo activity tags are editable planning defaults or qualitative hints, not measured accessibility. Only documented climb with explicit walking=low or access=stepfree conservatively blocks automatic addition. It does not imply a definitive accessibility assessment.
+- A unique supported region match is required for automatic named recommendations; blank destination only browses prior Goa examples. More than one matching region or unsupported input -> generic suggestions. A directory is manual, cross-region add is explicitly confirmed. Related guides use same-region local links; not a proximity/route calculation.
+- Source metadata: official source title and fixed HTTPS URL, editorial review date (not provider updated date or field verification). A known admission reference is labelled and never ranked as a verified low-cost fit. Unavailable parking, toilets, food, access or essential fields are null and render Not verified. No arbitrary user-specified URLs.
+
+## Persistent state unchanged
+- travelCompanion.pr004.v1 / schemaVersion 1 and existing UI preference key. No new storage keys/record collections.
+- Activities and savedPlaces reuse optional string guideKey. Signed-in config/staged save unchanged; guest and sample writes follow existing boundaries. Existing learned exact-place targets use stable key; new approved choices use existing memories[].learning {target,scope,direction,tripId}. No inference of enjoyment; future application still requires consent. Booking/navigation/consent buttons are existing routes.
+- Old keys/indices, records, archived trips, IDs, existing memos and profile preferences are retained and read without rewriting. Unknown newly entered guide names without explicit key are not inferred as visits to a new region.
+- Downgrading after saving a new exact-place learning key can trigger PR-013A's protective rejection of unknown targets; compatibility patch or repair forward is required, never wipe saved data.
+
+## Source register (reviewed 27 December 2026)
+- Goa Tourism: https://goa-tourism.com/fort/chapora-fort/ ; https://goa-tourism.com/beach/anjuna/ ; https://goa-tourism.com/siteseeing/markets-of-north-goa/ ; https://goa-tourism.com/weather-of-goa/
+- Rajasthan Tourism: https://www.tourism.rajasthan.gov.in/content/rajasthan-tourism/en/tourist-destinations/amber-palace.html ; https://www.tourism.rajasthan.gov.in/hawa-mahal.html ; https://www.tourism.rajasthan.gov.in/jantar-mantar.html ; https://www.tourism.rajasthan.gov.in/city-palace.html ; https://www.tourism.rajasthan.gov.in/jaipur.html ; https://www.tourism.rajasthan.gov.in/best-time-to-visit.html
+- Maharashtra Tourism: https://maharashtratourism.gov.in/nature/lonavala/ ; https://maharashtratourism.gov.in/fort/lohagad/ ; https://maharashtratourism.gov.in/cave/bhaja/ ; https://www.maharashtratourism.gov.in/wp-content/uploads/2024/07/MH-Leaflet-Buddhist-Heritage-Circuit-Slides.pdf#page=5
+- Legacy Goa guide facts from prior PR-008 catalogue retained; sources may change, no facility or current rate verified in person. All guide summaries are newly written paraphrases where additional.
