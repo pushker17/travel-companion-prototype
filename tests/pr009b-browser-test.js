@@ -42,7 +42,7 @@ async function continueGuest(page){
   await button('Previous day').click();assert.doesNotMatch(await page.locator('#focusedDay').innerText(),/Real activity on day 20/);
   await button('All days').click();assert.equal(await page.locator('.day-summary').count(),31);assert.equal(await page.locator('#focusedDay').count(),0);
   await page.locator('.day-summary').nth(19).click();await page.reload();await continueGuest(page);await nav('trip');assert.equal(await page.locator('#daySelect').inputValue(),'19');
-  await nav('explore');await button('Destination guides').click();await button('Read guide for Candolim Beach').click();
+  await nav('explore');await button('Destination guides').click();await page.locator('details.guide-directory > summary').click();await page.locator('details.guide-directory-group').filter({hasText:'North Goa'}).locator(':scope > summary').click();await button('Read guide for Candolim Beach').click();
   assert.match(await page.locator('.guide-status-overview').innerText(),/not verified/);
   await button('Nearby').click();assert.equal(await page.locator('#nearbyResults').count(),1);assert.equal(await page.locator('.insight-grid').count(),0);
   await button('Facilities & transport').click();assert.match(await page.locator('.essentials-grid').innerText(),/Parking/);
