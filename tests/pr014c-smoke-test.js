@@ -1,0 +1,46 @@
+/* PR-014C offline journey context: actual runtime, synthetic locations only. */
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const app=fs.readFileSync(__dirname+'/../js/app.js','utf8'),source=fs.readFileSync(__dirname+'/pr014-smoke-test.js','utf8'),K='travelCompanion.pr004.v1';
+const boot=new Function('vm','app',source.slice(source.indexOf('function boot('),source.indexOf('const b=boot()'))+';return boot;')(vm,app);
+const b=boot(),{r,j}=b;
+const fields=(target,values={})=>{const base={journeyStayName:'Synthetic hotel',journeyStayArea:'Viman Nagar',journeyArrivalName:'Synthetic airport',journeyArrivalArea:'Arrival area',journeyArrivalType:'airport',journeyMode:'taxi',journeyKm:'8.25',journeyMinutes:'25'};for(const [key,v] of Object.entries({...base,...values}))target.field(key).value=v;};
+assert.equal(r("saveJourneyContext()"),false);
+r('entryGuest();setupTrip();setSettingsTab("locations")');assert.match(b.html,/Save your trip destination first/);assert.equal(r('saveJourneyContext()'),false);
+r("state.trip.destination='Pune';state.trip.name='Synthetic Pune';state.trip.locationContext={provider:'google-maps',destination:'Pune',regionId:'region_1',accommodationId:'hotel_1'};state.activities=[{id:'a',title:'Synthetic lunch',status:'Planned',category:'food',dayDate:'',startTime:'12:00',durationMinutes:60}];state.savedPlaces=[{id:'p',name:'Previously saved'}];persist();go('trip')");
+const before=j('state'),raw=b.storage[K];fields(b,{journeyArrivalType:'unknown'});assert.equal(r('saveJourneyContext()'),false);
+fields(b,{journeyKm:'Infinity'});assert.equal(r('saveJourneyContext()'),false);
+fields(b,{journeyMinutes:'0'});assert.equal(r('saveJourneyContext()'),false);
+fields(b,{journeyArrivalName:'',journeyArrivalArea:'',journeyArrivalType:''});assert.equal(r('saveJourneyContext()'),false);
+assert.equal(b.storage[K],raw);
+fields(b);b.fail(true);assert.equal(r('saveJourneyContext()'),false);assert.equal(b.storage[K],raw);assert.deepEqual(j('state'),before);b.fail(false);
+assert.equal(r('saveJourneyContext()'),true);const saved=b.storage[K],loc=j('state.trip.journeyContext');
+assert.deepEqual(loc.transfer,{distanceKm:8.25,minutes:25});assert.deepEqual(j('state.activities'),before.activities);assert.deepEqual(j('state.savedPlaces'),before.savedPlaces);assert.deepEqual(j('state.trip.locationContext'),before.trip.locationContext);
+assert.equal(r('state.schemaVersion'),1);assert.equal(r('state.onboardingComplete'),true);
+r("setTripView('day')");assert.match(b.html,/Your estimate · 8.25 km · 25 min · Taxi \/ ride. Not a live route/);assert.match(b.html,/Synthetic lunch · exact venue\/location not verified · distance and time unknown/);
+assert.match(r("assistantResponse('How far is the airport from my hotel?')"),/Your estimate · 8.25 km/);
+assert.equal(r("dispatchAction('journeyExplore')"),true);assert.match(b.html,/Explore around Viman Nagar/);assert.match(b.html,/specific venues, proximity and opening hours are not verified/);assert.doesNotMatch(b.html,/class="recommend-card guide-card"/);
+r("selectExploreFilter('food')");assert.match(b.html,/Consider options in Viman Nagar; proximity not checked/);assert.equal(b.storage[K],saved);
+b.field('exploreDestination').value='Jaipur';r('searchExploreDestination()');assert.doesNotMatch(b.html,/Viman Nagar|Synthetic hotel|Synthetic airport/);assert.equal(b.storage[K],saved);
+r("selectExploreRegion('auto')");assert.match(b.html,/Explore around Viman Nagar/);assert.equal(b.storage[K],saved);
+r("go('trip');setSettingsTab('locations')");fields(b,{journeyMode:'car'});b.allow(false);assert.equal(r('saveJourneyContext()'),false);assert.equal(b.storage[K],saved);b.allow(true);assert.equal(r('saveJourneyContext()'),true);assert.equal(r("Object.hasOwn(state.trip.journeyContext,'transfer')"),false);
+fields(b,{journeyMode:'car',journeyKm:'0',journeyMinutes:''});assert.equal(r('saveJourneyContext()'),true);assert.equal(r('state.trip.journeyContext.transfer.distanceKm'),0);assert.match(r('journeyTransferText(journeyCurrent())'),/0 km · time unknown/);
+r("state.trip.destination='Jaipur';persist();go('trip')");const stale=b.storage[K];assert.equal(r('journeyCurrent()'),null);assert.match(b.html,/inactive for this destination/);
+r("go('explore')");assert.doesNotMatch(b.html,/Viman Nagar|Synthetic hotel/);assert.equal(b.storage[K],stale);
+r("go('trip');setSettingsTab('locations')");fields(b,{journeyStayName:'<img src=x onerror=alert(1)>',journeyStayArea:'Walled city',journeyKm:'',journeyMinutes:''});b.allow(false);assert.equal(r('saveJourneyContext()'),false);assert.equal(b.storage[K],stale);b.allow(true);assert.equal(r('saveJourneyContext()'),true);assert.match(b.html,/&lt;img src=x onerror=alert\(1\)&gt;/);assert.doesNotMatch(b.html,/<img src=x/);
+r("selectExploreRegion('auto');selectExploreFilter('all')");assert.match(b.html,/Explore around Walled city/);assert.match(b.html,/Catalogue locality matches your stay area/);assert.equal(r("journeyGuideMatch(guideByKey('jaipur-hawa'),'WALLED CITY','jaipur')"),true);assert.equal(r("journeyGuideMatch(guideByKey('jaipur-hawa'),'city','jaipur')"),false);assert.equal(r("journeyGuideMatch(guideByKey('jaipur-hawa'),'Walled city','goa')"),false);
+const updated=b.storage[K];r("go('trip');setTripView('day');startNewTrip()");assert.equal(r("Object.hasOwn(state.trip,'journeyContext')"),false);assert.equal(r('state.tripArchive[0].trip.journeyContext.stayArea'),'Walled city');
+r("openJourneys();viewJourney(0)");assert.match(b.html,/Saved journey locations/);assert.match(b.html,/Walled city/);assert.doesNotMatch(b.html,/<img src=x/);
+r('resumeJourney(0)');assert.equal(r('state.trip.journeyContext.stayArea'),'Walled city');assert.deepEqual(j('state.activities'),before.activities);
+const persisted=b.storage[K],old=boot({[K]:persisted});old.r('recoverGuest()');assert.equal(old.storage[K],persisted);assert.equal(old.r('state.trip.journeyContext.stayArea'),'Walled city');
+old.r("enterSample('goa');go('trip');setSettingsTab('locations')");fields(old,{journeyStayArea:'Temporary location',journeyKm:'',journeyMinutes:''});assert.equal(old.r('saveJourneyContext()'),true);old.r('exitSample()');assert.equal(old.storage[K],persisted);
+old.r("enterTemporary();state.trip.destination='Temporary city';go('trip');setSettingsTab('locations')");fields(old,{journeyKm:'',journeyMinutes:''});assert.equal(old.r('saveJourneyContext()'),true);old.r('exitTemporary()');assert.equal(old.storage[K],persisted);
+old.r("go('trip');setSettingsTab('locations')");old.allow(false);assert.equal(old.r('clearJourneyContext()'),false);old.allow(true);old.fail(true);assert.equal(old.r('clearJourneyContext()'),false);assert.equal(old.storage[K],persisted);old.fail(false);assert.equal(old.r('clearJourneyContext()'),true);assert.equal(old.r("Object.hasOwn(state.trip,'journeyContext')"),false);assert.deepEqual(old.j('state.trip.locationContext'),before.trip.locationContext);
+for(const bad of [{...loc,mode:['taxi']},{...loc,arrivalType:['airport']},{...loc,unknown:true},{...loc,stayName:'x'.repeat(121)},{...loc,transfer:{distanceKm:-1}},{...loc,transfer:{minutes:'5'}},{...loc,transfer:{minutes:5.5}},{...loc,transfer:{minutes:1,provider:'fake'}},{...loc,destination:''}]){
+ assert.equal(r('validJourneyContext('+JSON.stringify(bad)+')'),false);assert.equal(r('validateTripShape({journeyContext:'+JSON.stringify(bad)+'})'),false);
+}
+const damaged=JSON.parse(persisted);damaged.trip.journeyContext.mode=['taxi'];const badRaw=JSON.stringify(damaged),bad=boot({[K]:badRaw});bad.r('recoverGuest()');assert.equal(bad.r('storageReadFailed'),true);assert.equal(bad.storage[K],badRaw);
+const legacy=boot({[K]:raw});legacy.r('recoverGuest()');assert.equal(legacy.storage[K],raw);assert.deepEqual(legacy.j('state.activities'),before.activities);assert.equal(legacy.r('state.trip.journeyContext'),undefined);
+assert.equal(r("dispatchAction('clearJourneyContext','wrong')"),false);assert.equal(r("dispatchAction('journeyExplore','wrong')"),false);
+const block=app.slice(app.indexOf('/* PR-014C:'),app.indexOf('function pageTrip()'));assert.doesNotMatch(block,/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage)\b\s*[.(]/);
+const html=fs.readFileSync(__dirname+'/../index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/data-discovery-origin=""/);
+console.log('PR-014C passed: manual trip anchors, explicit estimates, validation, rollback, locality suggestions, cross-city isolation, archived read-only detail, recovery, practice isolation, legacy bytes, CSP and no new network calls.');
