@@ -58,10 +58,11 @@ function optionalBool(obj,key){return obj[key]==null||typeof obj[key]==='boolean
 function optionalNumeric(obj,key){return obj[key]==null||((typeof obj[key]==='number'||typeof obj[key]==='string')&&String(obj[key]).trim()!==''&&Number.isFinite(Number(obj[key])));}
 function validDateValue(s){if(s==null||s==='')return true;if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+'T00:00:00Z');return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===s;}
 function validClock(s){return s==null||s===''||(typeof s==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(s));}
-function validateTripShape(t){return plainRecord(t)&&(!Object.hasOwn(t,'dna')||validDna(t.dna))&&fieldsAreStrings(t,['id','name','dates','type','destination','travellerType','pace','budgetRange','startDate','endDate'])&&validDateValue(t.startDate)&&validDateValue(t.endDate)&&optionalNumeric(t,'travellerCount')&&(t.interests==null||(Array.isArray(t.interests)&&t.interests.length<=100&&t.interests.every(v=>typeof v==='string')));}
+const JOURNEY_OUTCOMES=Object.freeze({completed:'Completed',cancelled:'Cancelled',postponed:'Postponed'});
+function validateTripShape(t){return plainRecord(t)&&(!Object.hasOwn(t,'lifecycle')||(typeof t.lifecycle==='string'&&Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle)))&&(!Object.hasOwn(t,'dna')||validDna(t.dna))&&fieldsAreStrings(t,['id','name','dates','type','destination','travellerType','pace','budgetRange','startDate','endDate'])&&validDateValue(t.startDate)&&validDateValue(t.endDate)&&optionalNumeric(t,'travellerCount')&&(t.interests==null||(Array.isArray(t.interests)&&t.interests.length<=100&&t.interests.every(v=>typeof v==='string')));}
 function validateActivityShape(a){return plainRecord(a)&&fieldsAreStrings(a,['id','title','status','dayDate','startTime','timing','category','guideKey','statusReason','statusChangedAt','recommendationReason'])&&validDateValue(a.dayDate)&&optionalNumeric(a,'durationMinutes')&&optionalBool(a,'completionConfirmed')&&optionalBool(a,'generated');}
 function validateStateShape(o){
- if(!plainRecord(o)||o.schemaVersion!==1||!validJsonTree(o))return false;
+ if(!plainRecord(o)||o.schemaVersion!==1||!validJsonTree(o)||(Object.hasOwn(o,'onboardingComplete')&&typeof o.onboardingComplete!=='boolean'))return false;
  if(Object.hasOwn(o,'trip')&&!validateTripShape(o.trip))return false;
  if(Object.hasOwn(o,'travelDNA')&&!validDna(o.travelDNA))return false;
  for(const k of RECORD_LISTS)if(Object.hasOwn(o,k)&&(!Array.isArray(o[k])||!o[k].every(plainRecord)))return false;
@@ -345,6 +346,7 @@ const GUIDE_REGIONS=Object.freeze({
 function guideRegion(g){return g?.region||'goa';}
 function destinationRegion(destination=state.trip.destination){
  const value=String(destination||'').trim();
+ if(/\b(south goa|palolem|colva|agonda|margao|vasco)\b/i.test(value))return '';
  const matches=[isGoaContext(value)&&'goa',/\b(jaipur|amer|amber palace|hawa mahal|jantar mantar jaipur)\b/i.test(value)&&'jaipur',/\b(lonavala|lonavla|khandala|lohagad|karla caves|bhaja caves|pawna lake|pawana lake|pavana lake)\b/i.test(value)&&'lonavala'].filter(Boolean);
  return matches.length===1?matches[0]:'';
 }
@@ -814,7 +816,7 @@ function chooseIntent(intent){
  if(intent==='help'){go('help',false,false,true);return;}
  go('home',false,false,true);
 }
-function sampleState(){
+function sampleState(region='goa'){
  const sample=clone(seed),today=new Date(),base=new Date(today);base.setDate(today.getDate()-1);
  const dates=Array.from({length:4},(_,i)=>{const d=new Date(base);d.setDate(base.getDate()+i);return dateKey(d);});
  sample.trip={...sample.trip,id:'practice-goa',name:'Sample Goa getaway',startDate:dates[0],endDate:dates[3],dates:displayDate(dates[0])+' – '+displayDate(dates[3])};
@@ -824,6 +826,16 @@ function sampleState(){
  sample.memories=[{id:'practice-memory',text:'I enjoyed beaches and relaxed mornings.',approved:true,source:'Sample completed trip',retrospectiveId:'practice-review',demo:true}];
  sample.savedPlaces=[{id:'practice-place',name:'Reis Magos Fort',category:'Historic attraction',guideKey:'reis'}];
  sample.issues=[{id:'practice-issue',tripId:sample.trip.id,category:'Transport delay',status:'Resolved',notes:'Sample: adjusted itinerary.',createdAt:'Example'}];
+ if(region!=='goa'&&Object.hasOwn(GUIDE_REGIONS,region)){
+  const local=guideCatalog.filter(g=>guideRegion(g)===region),label=GUIDE_REGIONS[region].label;
+  sample.trip={...sample.trip,id:'practice-'+region,name:'Sample '+label+' journey',destination:label,interests:['sightseeing','culture','nature']};
+  sample.activities=[{id:'practice-act-0',title:'Hotel check-in',status:'Completed',dayDate:dates[0],startTime:'10:00',durationMinutes:60,category:'leisure'},...local.map((g,i)=>({id:'practice-guide-'+i,title:g.name,guideKey:g.key,status:i===0?'Completed':'Planned',dayDate:dates[Math.min(i,3)],startTime:'09:00',durationMinutes:placeSeed[g.index].duration,category:placeSeed[g.index].interest})),{id:'practice-act-5',title:'Hotel checkout',status:'Planned',dayDate:dates[3],startTime:'16:00',durationMinutes:60,category:'leisure'}];
+  sample.tripArchive=[{trip:{id:'practice-archived',name:'Earlier sample '+label+' journey',destination:label,lifecycle:'completed'},activities:[{id:'practice-old-act',title:local[0].name,guideKey:local[0].key,status:'Completed',category:placeSeed[local[0].index].interest}],archivedAt:'Example'}];
+  sample.retrospectives=[{...sample.retrospectives[0],tripName:sample.tripArchive[0].trip.name,wentWell:'Enjoyed exploring the local heritage.',lesson:'I enjoyed cultural sightseeing.'}];
+  sample.memories=[{...sample.memories[0],text:'I enjoyed cultural sightseeing.'}];
+  sample.savedPlaces=[{id:'practice-place',name:local.at(-1).name,category:placeSeed[local.at(-1).index].category,guideKey:local.at(-1).key}];
+  sample.issues[0].tripId=sample.trip.id;
+ }
  return sample;
 }
 function resetJourneySession(){
@@ -831,17 +843,18 @@ function resetJourneySession(){
  navResetPending=true;
  clearPilotSession();
  journeyCategory='active';journeyLimit=8;journeyDetail=null;journeyActivityLimit=12;
- selectedGuideKey='';guideBackStack=[];nearbyMode='new';guideView='overview';exploreFilter='all';exploreRegion='auto';exploreMode='all';exploreList='ideas';assistantMessages=[];issue='';tripView='day';tripSettingsTab='details';tripNotice='';tripDirty=false;sampleDay='';routeScroll={};
+ selectedGuideKey='';guideBackStack=[];nearbyMode='new';guideView='overview';exploreFilter='all';exploreRegion='auto';exploreDestination='';exploreMode='all';exploreList='ideas';assistantMessages=[];issue='';tripView='day';tripSettingsTab='details';tripNotice='';tripDirty=false;sampleDay='';routeScroll={};
  for(const k of ['review','feedback']){forms[k]={edit:null,notice:''};recordTabs[k]='form';recordErrorField[k]=null;}reviewStep=0;feedbackStep=0;
 }
-function enterSample(){
+function enterSample(region='goa'){
+ if(entryPending||!Object.hasOwn(GUIDE_REGIONS,region))return;
  if(!pilotCanLeave()||!dnaCanLeave())return;
  if(accountBusy()){alert('Wait for the account operation to finish first.');return;}
  if(temporaryMode&&!entryScratch){alert('Exit your temporary session before trying the sample trip.');return;}
  if(demoMode){closeHelpCenter();go('home');return;}
  if(activeRecordForm()&&!canDiscard(activeRecordForm()))return;
  if(current==='trip'&&!tripCanLeave())return;
- closeHelpCenter();saveWelcome();realSession={state,assistantMessages,issue};demoMode=true;state=sampleState();resetJourneySession();go('home',false,true,true);
+ closeHelpCenter();saveWelcome();realSession={state,assistantMessages,issue};demoMode=true;state=sampleState(region);resetJourneySession();go('home',false,true,true);
 }
 function exitSample(){
  if(!demoMode||!confirm('Exit the sample trip? All practice changes will be discarded. Your actual travel data is unchanged.'))return;
@@ -954,13 +967,23 @@ function pageToday(){
 
 /* PR-010A | Journeys are views of the existing current trip and archive.
    Dates classify journeys, never used as proof of an actual visit/completion. */
-const JOURNEY_CATEGORIES=Object.freeze({active:'Active',upcoming:'Upcoming',past:'Past journeys',planning:'Planning'});
+const JOURNEY_CATEGORIES=Object.freeze({active:'Active',upcoming:'Upcoming',planning:'Planning',postponed:'Postponed',completed:'Completed',cancelled:'Cancelled',past:'Past journeys'});
 let journeyCategory='active',journeyLimit=8,journeyDetail=null,journeyActivityLimit=12;
 function tripHasContent(t,activities=[]){
  if(!t)return false;
  return Boolean((Array.isArray(activities)&&activities.length)||String(t.destination||'').trim()||t.startDate||t.endDate||t.dates||(String(t.name||'').trim()&&!['my new trip','my trip','your next trip'].includes(String(t.name).trim().toLowerCase())));
 }
+function establishedUser(){
+ return state.onboardingComplete===true||tripHasContent(state.trip,state.activities)||state.tripArchive.some(a=>tripHasContent(a.trip,a.activities))||state.retrospectives.length>0;
+}
+function showSampleChoices(){return !demoMode&&!establishedUser()&&(!temporaryMode||entryScratch);}
+function dismissSamples(){
+ if(current!=='home'||entryPending||demoMode||accountBusy()||!showSampleChoices())return false;
+ if(!commitRecordChange(()=>{state.onboardingComplete=true;}))return false;
+ go('home',false,false,true);return true;
+}
 function journeyStatus(t,now=dateKey(new Date())){
+ if(t&&Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle))return t.lifecycle;
  const start=t?.startDate,end=t?.endDate;
  if(!start||!end||!validDateValue(start)||!validDateValue(end)||end<start)return 'planning';
  return now<start?'upcoming':now>end?'past':'active';
@@ -972,7 +995,7 @@ function journeyEntries(){
  return all;
 }
 function journeyCounts(entries=journeyEntries()){
- const counts={active:0,upcoming:0,past:0,planning:0};for(const entry of entries)counts[entry.category]++;
+ const counts=Object.fromEntries(Object.keys(JOURNEY_CATEGORIES).map(k=>[k,0]));for(const entry of entries)counts[entry.category]++;
  return counts;
 }
 function journeyDateText(t){return t.startDate&&t.endDate&&validDateValue(t.startDate)&&validDateValue(t.endDate)&&t.endDate>=t.startDate?t.startDate+' – '+t.endDate:(t.dates||'Dates not set');}
@@ -985,17 +1008,17 @@ function sortJourneys(entries,category){
   return b.index-a.index;
  });
 }
-function journeyDefault(){const counts=journeyCounts();return ['active','upcoming','past','planning'].find(c=>counts[c]>0)||'planning';}
+function journeyDefault(){const counts=journeyCounts();return ['active','upcoming','planning','postponed','completed','cancelled','past'].find(c=>counts[c]>0)||'planning';}
 function journeyPanel(){
  const entries=journeyEntries(),counts=journeyCounts(entries);
  if(!entries.length)return '';
- return `<section class="card journey-hub"><div class="row"><div><h3>My journeys</h3><p class="muted">Your trips, organised by travel dates.</p></div><button class="btn" data-action="openJourneys">View all</button></div><div class="journey-grid">${Object.entries(JOURNEY_CATEGORIES).map(([key,title])=>{
+ return `<section class="card journey-hub"><div class="row"><div><h3>My journeys</h3><p class="muted">Your trips, organised by status and travel dates.</p></div><button class="btn" data-action="openJourneys">View all</button></div><div class="journey-grid">${Object.entries(JOURNEY_CATEGORIES).map(([key,title])=>{
   const first=sortJourneys(entries,key)[0];
   return `<button class="journey-category" data-action="selectJourneyCategory" data-arg="${key}"><span class="row"><b>${title}</b><span class="tag">${counts[key]}</span></span><small>${first?esc(first.trip.name||first.trip.destination||'Untitled trip'):'No trips yet'}</small><span class="journey-link">View ${key==='past'?'history':'trips'} ›</span></button>`;
  }).join('')}</div><div class="row journey-actions"><button class="btn primary" data-action="homeNewTrip">+ Create a new trip</button>${!inAccountMode()&&!demoMode&&!temporaryMode?'<button class="btn" data-action="entryWelcome">Return to welcome</button>':''}</div></section>`;
 }
 function homeRecommendations(){
- if(!inAccountMode()||demoMode||temporaryMode)return '';
+ if(demoMode||temporaryMode||!establishedUser())return '';
  const tags=personalisationEnabled()?[...new Set([...historyTags(),...memoryTags()])].slice(0,3):[];
  if(tags.length)return `<section class="card next-best"><h3>Recommended for you</h3><p>Your completed activities or approved lessons suggest an interest in ${esc(tags.map(labelInterest).join(', '))}. Explore related ideas for your current destination.</p><button class="btn" data-action="go" data-arg="explore">Explore recommendations →</button></section>`;
  return `<section class="card next-best"><h3>Discover with Companion</h3><p>${personalisationEnabled()?'Explore ideas based on current trip interests while you build your travel history.':'Suggestions use your current trip interests. Past travel history is not used unless you opt in.'}</p><button class="btn" data-action="go" data-arg="explore">Explore ideas →</button></section>`;
@@ -1033,11 +1056,47 @@ function resumeJourney(index){
  if(!canResumeJourney(entry)){alert('This older trip has a missing or duplicate ID. It remains available to view, but cannot safely be reopened.');return;}
  if(current==='trip'&&!tripCanLeave())return;
  if(activeRecordForm()&&!canDiscard(activeRecordForm()))return;
- if(!confirm('Open this archived trip as your current trip? The current trip and activities, if any, will be kept in your journeys.'))return;
+ if(!confirm(Object.hasOwn(JOURNEY_OUTCOMES,entry.trip.lifecycle)?'Reopen this '+entry.trip.lifecycle+' trip for planning? Its explicit status will be cleared, dates and actual activity outcomes retained. Your current trip will be archived.':'Open this archived trip as your current trip? The current trip and activities, if any, will be kept in your journeys.'))return;
  const previous=tripHasContent(state.trip,state.activities)?{trip:clone(state.trip),activities:clone(state.activities),archivedAt:new Date().toISOString()}:null;
  // One reversible commit. Keep IDs, activities, reviews, issues and memories; no copy/overwrite.
- if(!commitRecordChange(()=>{const selected=state.tripArchive.splice(index,1)[0];if(previous)state.tripArchive.push(previous);state.trip={...blankState().trip,...clone(selected.trip)};state.activities=clone(selected.activities);}))return;
- resetJourneySession();tripView='day';go('trip',false,true,true);
+ if(!commitRecordChange(()=>{const selected=state.tripArchive.splice(index,1)[0];if(previous)state.tripArchive.push(previous);state.trip={...blankState().trip,...clone(selected.trip)};delete state.trip.lifecycle;state.onboardingComplete=true;state.activities=clone(selected.activities);}))return;
+ resetJourneySession();tripView=Object.hasOwn(JOURNEY_OUTCOMES,entry.trip.lifecycle)?'settings':'day';go('trip',false,true,true);
+}
+function lifecycleControls(e){
+ if(!e?.trip?.id)return '';
+ const tripId=esc(e.trip.id),outcome=e.trip.lifecycle;
+ return `<details class="card"><summary>Manage journey</summary><p class="muted">Completing, cancelling or postponing retains your plans and actual activity outcomes. Only Delete removes records.</p><div class="row">${Object.entries(JOURNEY_OUTCOMES).filter(([k])=>k!==outcome).map(([k,label])=>`<button class="btn" data-action="journeyLifecycle" data-arg="${tripId}" data-arg2="${k}">${k==='completed'?'Complete trip':k==='cancelled'?'Cancel trip':'Postpone trip'}</button>`).join('')}${e.index===-1?`<button class="btn" data-action="journeyLifecycle" data-arg="${tripId}" data-arg2="archive">Archive trip</button>`:''}<button class="btn danger" data-action="journeyLifecycle" data-arg="${tripId}" data-arg2="delete">Delete trip</button></div></details>`;
+}
+function journeyLifecycle(tripId,action){
+ if(entryPending||accountBusy()||storageReadFailed||!['trip','journeys'].includes(current)||typeof tripId!=='string'||!tripId||tripId.length>240||(!Object.hasOwn(JOURNEY_OUTCOMES,action)&&!['archive','delete'].includes(action)))return false;
+ const matches=journeyEntries().filter(e=>e.trip.id===tripId);
+ if(matches.length!==1||[state.trip,...state.tripArchive.map(a=>a.trip)].filter(t=>t?.id===tripId).length!==1){alert('This journey cannot be changed safely because its ID is missing or duplicated.');return false;}
+ const e=matches[0];
+ if(current==='trip'&&(e.index!==-1||!tripCanLeave()))return false;
+ if(current==='journeys'&&journeyDetail!==e.index)return false;
+ if(action==='archive'&&e.index!==-1)return false;
+ if(action===e.trip.lifecycle)return false;
+ if(action==='delete'){
+  const accountText=inAccountMode()?' This change is staged until you Save to account.':'';
+  if(!confirm('Permanently delete this trip, activities, linked issues, reviews and memories linked by ID, including this-trip preferences? Global preferences, saved places and unrelated records stay. Legacy or ambiguous linked memories and exported copies are not deleted.'+accountText))return false;
+  if(prompt('Type DELETE to permanently remove this journey.')!=='DELETE')return false;
+ }else if(!confirm(action==='archive'?'Archive this trip and keep every activity? You can reopen it in My journeys.':`Mark this trip ${JOURNEY_OUTCOMES[action].toLowerCase()}? Plans and actual completed activities are retained. You can reopen the trip later.`))return false;
+ if(!commitRecordChange(()=>{
+  state.onboardingComplete=true;
+  if(action==='delete'){
+   const reviewIds=new Set(state.retrospectives.filter(r=>r.tripId===tripId&&r.id&&!state.retrospectives.some(other=>other.id===r.id&&other.tripId!==tripId)).map(r=>r.id));
+   state.issues=state.issues.filter(r=>r.tripId!==tripId);
+   state.retrospectives=state.retrospectives.filter(r=>r.tripId!==tripId);
+   state.memories=state.memories.filter(m=>!reviewIds.has(m.retrospectiveId)&&!(m.learning?.scope==='trip'&&m.learning.tripId===tripId));
+   if(e.index===-1){state.trip=blankState().trip;state.activities=[];}else state.tripArchive.splice(e.index,1);
+  }else{
+   if(action!=='archive')e.trip.lifecycle=action;
+   if(e.index===-1){state.tripArchive.push({trip:clone(e.trip),activities:clone(e.activities),archivedAt:new Date().toISOString()});state.trip=blankState().trip;state.activities=[];}
+  }
+ }))return false;
+ resetJourneySession();
+ journeyCategory=action==='delete'||action==='archive'?journeyDefault():action;
+ go('journeys',false,true,true);return true;
 }
 function reviewJourney(index){
  if(!dnaCanLeave())return;
@@ -1052,7 +1111,7 @@ function pageJourneys(){
   const e=getJourney(journeyDetail);if(!e){journeyDetail=null;return pageJourneys();}
   const done=e.activities.filter(a=>a.status==='Completed').length;
   const label=JOURNEY_CATEGORIES[e.category];
-  return `<section class="panel journey-library"><button class="btn" data-action="backJourneys">← Back to my journeys</button><div class="row"><div><h2>${esc(e.trip.name||'Untitled trip')}</h2><p class="muted">${esc(e.trip.destination||'Destination not set')} · ${esc(journeyDateText(e.trip))}</p></div><span class="tag">${label}</span></div><p>${done} of ${e.activities.length} activities marked completed.${e.index===-1?' This is your current trip.':' This is an archived trip; viewing it does not change your current plan.'}</p><div class="row">${canResumeJourney(e)?`<button class="btn primary" data-action="resumeJourney" data-arg="${e.index}">${e.index===-1?'Open current trip':e.category==='past'?'Reopen trip':'Resume trip'}</button>`:''}${e.trip.id?`<button class="btn" data-action="reviewJourney" data-arg="${e.index}">Review this trip</button>`:''}</div>
+  return `<section class="panel journey-library"><button class="btn" data-action="backJourneys">← Back to my journeys</button><div class="row"><div><h2>${esc(e.trip.name||'Untitled trip')}</h2><p class="muted">${esc(e.trip.destination||'Destination not set')} · ${esc(journeyDateText(e.trip))}</p></div><span class="tag">${label}</span></div><p>${done} of ${e.activities.length} activities marked completed.${e.index===-1?' This is your current trip.':' This is an archived trip; viewing it does not change your current plan.'}</p><div class="row">${canResumeJourney(e)?`<button class="btn primary" data-action="resumeJourney" data-arg="${e.index}">${e.index===-1?'Open current trip':e.category==='past'?'Reopen trip':'Resume trip'}</button>`:''}${e.trip.id?`<button class="btn" data-action="reviewJourney" data-arg="${e.index}">Review this trip</button>`:''}</div>${lifecycleControls(e)}
   <section class="card"><h3>Activities</h3>${e.activities.length?e.activities.slice(0,journeyActivityLimit).map(a=>`<div class="journey-row"><div><b>${esc(a.title||'Untitled activity')}</b><small>${esc(a.dayDate||'No date')}${a.startTime?' · '+esc(a.startTime):''}</small></div><span class="tag">${esc(a.status||'Not set')}</span></div>`).join(''):'<p class="muted">No activities saved.</p>'}
   ${e.activities.length>journeyActivityLimit?`<button class="btn" data-action="journeyMoreActivities">Show more activities (${Math.min(journeyActivityLimit,e.activities.length)} of ${e.activities.length})</button>`:''}</section><p class="muted">Past dates do not mean all activities were completed. The saved outcomes above are the record.</p></section>`;
  }
@@ -1062,25 +1121,28 @@ function pageJourneys(){
  <h3>${JOURNEY_CATEGORIES[journeyCategory]}</h3>
  ${visible.length?visible.slice(0,journeyLimit).map(e=>`<article class="journey-card"><div class="row"><div><h3>${esc(e.trip.name||'Untitled trip')}</h3><p class="muted">${esc(e.trip.destination||'Destination not set')} · ${esc(journeyDateText(e.trip))}</p></div>${e.index===-1?'<span class="tag">Current trip</span>':''}</div><small>${e.activities.filter(a=>a.status==='Completed').length} of ${e.activities.length} activities completed</small><div class="row"><button class="btn" data-action="viewJourney" data-arg="${e.index}">View trip</button>${canResumeJourney(e)?`<button class="btn primary" data-action="resumeJourney" data-arg="${e.index}">${e.index===-1?'Open current':e.category==='past'?'Reopen':'Resume'} trip</button>`:''}</div></article>`).join(''):'<div class="card empty-state"><h3>No trips in this category</h3><p class="muted">Create a new trip or choose another category.</p><button class="btn" data-action="homeNewTrip">Create a new trip</button></div>'}
  ${visible.length>journeyLimit?`<button class="btn" data-action="journeyMore">Show more (${Math.min(journeyLimit,visible.length)} of ${visible.length})</button>`:''}
- <p class="muted">Active and upcoming are based on saved dates. Past dates are not proof of a completed trip.</p></section>`;
+ <p class="muted">Active and upcoming are based on saved dates. Past journeys without an explicit outcome are not assumed completed.</p></section>`;
 }
 
+function sampleOptions(allowDismiss=false){
+ return `<details class="card"><summary>More sample journeys</summary><div class="row"><button class="btn" data-action="chooseSample" data-arg="jaipur">Jaipur</button><button class="btn" data-action="chooseSample" data-arg="lonavala">Lonavala</button></div><p class="muted">Practice changes are never saved to your personal journeys.</p></details>${allowDismiss?'<button class="text-control" data-action="dismissSamples">Hide sample journeys</button>':''}`;
+}
 function pageHome(){
  if(!tripHasContent(state.trip,state.activities)&&!demoMode){
-  const choices=[['plan','▣','Create a new trip','Plan a new trip with dates and a day-by-day plan'],['travel','⌖','I’m already travelling','Set your current trip and find practical help'],['explore','✦','Explore destinations','Get ideas and learn about places'],...(!temporaryMode||entryScratch?[['sample','▷','Try a sample trip','Practise without touching your own data']]:[['help','?','Ask Companion','Get practical help with travel plans']])];
-  return `<section class="panel welcome-panel" data-tour="home-start"><div class="welcome-hero"><span class="welcome-compass" aria-hidden="true">✦</span><h2>${journeyEntries().length?'Welcome back, traveller!':'Welcome, traveller!'}</h2><p>Your journey, made easier. Plan, discover and get help at every stage of your trip.</p></div><h3>${journeyEntries().length?'Plan your next adventure':'Let’s plan your first adventure'}</h3>
+  const choices=[['plan','▣','Create a new trip','Plan a new trip with dates and a day-by-day plan'],['travel','⌖','I’m already travelling','Set your current trip and find practical help'],['explore','✦','Explore destinations','Get ideas and learn about places'],...(showSampleChoices()?[['sample','▷','Try a sample trip','North Goa · practise without touching your own data']]:[['help','?','Ask Companion','Get practical help with travel plans']])];
+  return `<section class="panel welcome-panel" data-tour="home-start"><div class="welcome-hero"><span class="welcome-compass" aria-hidden="true">✦</span><h2>${establishedUser()?'Welcome back, traveller!':'Welcome, traveller!'}</h2><p>Your journey, made easier. Plan, discover and get help at every stage of your trip.</p></div><h3>${establishedUser()?'Plan your next adventure':'Let’s plan your first adventure'}</h3>
  ${journeyEntries().length?journeyPanel():'<p class="muted">No trips planned yet. Start planning a new trip.</p>'}
- ${inAccountMode()&&!temporaryMode&&tcAccount.canCopyLocal()?'<section class="card"><h3>Already planned a trip on this device?</h3><p>Optionally copy your guest records into this empty account. Nothing is uploaded automatically.</p><button class="btn" data-action="go" data-arg="account">Manage guest record copy</button></section>':''}<div class="intent-grid">${choices.map(([key,icon,name,description])=>`<button class="intent-card" data-action="chooseIntent" data-arg="${key}"><span class="quick-icon" aria-hidden="true">${icon}</span><span><b>${name}</b><small>${description}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div><div class="row welcome-actions">${tourButton()}<button class="text-control" data-action="go" data-arg="privacy">Privacy &amp; Security</button></div><p class="footer">${inAccountMode()?'Account changes are kept in this session until you choose Save to account.':temporaryMode?'Temporary changes are discarded on exit or reload.':'Guest records stay on this browser; no account needed.'} Do not enter sensitive personal information.</p>${!inAccountMode()&&!temporaryMode?'<button class="text-control" data-action="entryWelcome">Return to welcome</button>':''}</section>`;
+ ${inAccountMode()&&!temporaryMode&&tcAccount.canCopyLocal()?'<section class="card"><h3>Already planned a trip on this device?</h3><p>Optionally copy your guest records into this empty account. Nothing is uploaded automatically.</p><button class="btn" data-action="go" data-arg="account">Manage guest record copy</button></section>':''}<div class="intent-grid">${choices.map(([key,icon,name,description])=>`<button class="intent-card" data-action="chooseIntent" data-arg="${key}"><span class="quick-icon" aria-hidden="true">${icon}</span><span><b>${name}</b><small>${description}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div>${showSampleChoices()?sampleOptions(true):''}<div class="row welcome-actions">${tourButton()}<button class="text-control" data-action="go" data-arg="privacy">Privacy &amp; Security</button></div><p class="footer">${inAccountMode()?'Account changes are kept in this session until you choose Save to account.':temporaryMode?'Temporary changes are discarded on exit or reload.':'Guest records stay on this browser; no account needed.'} Do not enter sensitive personal information.</p>${!inAccountMode()&&!temporaryMode?'<button class="text-control" data-action="entryWelcome">Return to welcome</button>':''}</section>`;
  }
  const count=completedCount(),total=state.activities.length,percent=total?Math.round(count/total*100):0,stage=tripStage(),suggestion=nextAction(),today=todayModel();
  const next=state.activities.filter(a=>a.status==='Planned'&&(stage!=='during'||a.dayDate===dateKey(new Date()))).sort((a,b)=>(a.dayDate||'9999').localeCompare(b.dayDate||'9999')||(a.startTime||'99:99').localeCompare(b.startTime||'99:99')).slice(0,2);
- return `<div class="home-heading row" data-tour="home-start"><div><h2>${inAccountMode()&&!demoMode&&!temporaryMode?'Welcome back, traveller!':stage==='during'?'Enjoy your journey':stage==='after'?'Welcome back':'Where to next?'}</h2><p class="muted">${demoMode?'You are exploring a practice trip.':temporaryMode?'You are in a temporary session.':stage==='setup'?'Start with one simple step.':'Your Companion adapts to your trip stage.'}</p></div><button class="btn" data-action="openUiSettings">⚙ Appearance</button></div>
+ return `<div class="home-heading row" data-tour="home-start"><div><h2>${establishedUser()&&!demoMode&&!temporaryMode?'Welcome back, traveller!':stage==='during'?'Enjoy your journey':stage==='after'?'Welcome back':'Where to next?'}</h2><p class="muted">${demoMode?'You are exploring a practice trip.':temporaryMode?'You are in a temporary session.':stage==='setup'?'Start with one simple step.':'Your Companion adapts to your trip stage.'}</p></div><button class="btn" data-action="openUiSettings">⚙ Appearance</button></div>
  <section class="panel trip-hero guided-hero"><div><span class="tag">${stage==='setup'?'Getting started':stage==='before'?'Before your trip':stage==='during'?'Travelling now':'After your trip'}</span><h2>${esc(state.trip.name||'Your next trip')}</h2><p class="muted">${esc(state.trip.destination||'No destination yet')} · ${esc(state.trip.dates||'Dates not set')}</p><div class="hero-progress"><div class="row"><b>Trip progress</b><span id="progressLabel">${count} of ${total} activities</span></div><div class="progress"><span id="progressBar" style="width:${percent}%"></span></div></div><button class="btn primary" data-action="setTripView" data-arg="day">${stage==='after'?'View my trip':stage==='during'?'Resume my trip':'My trip'} →</button></div><div class="trip-art" aria-hidden="true"><div class="orb"><span>🧭</span></div></div></section>
  ${today.stage==='during'?todayHomeCard(today):`<section class="card next-best"><h3>${esc(suggestion.title)}</h3><p>${esc(suggestion.text)}</p><button class="btn primary" data-action="${suggestion.action}" data-arg="${esc(suggestion.arg??'')}">${esc(suggestion.label)} →</button></section>`}
  ${next.length&&today.stage!=='during'?`<section class="card compact-upcoming"><div class="row"><h3>${stage==='during'?'Today’s upcoming activities':'Coming up in your plan'}</h3><button class="btn" data-action="setTripView" data-arg="day">View plan</button></div>${next.map(a=>`<div class="next-item"><div class="time-chip">${esc(a.startTime||'TBD')}</div><div><b>${esc(a.title)}</b><div class="muted">${esc(a.dayDate?displayDate(a.dayDate):a.timing||'Not scheduled')}</div></div></div>`).join('')}</section>`:''}
  ${!demoMode&&!temporaryMode?journeyPanel():''}${homeRecommendations()}
  <div class="quick-grid"><button class="quick-card" data-action="go" data-arg="explore"><span class="quick-icon peach">⌖</span><strong>Explore places</strong><small>Stories and ideas</small></button><button class="quick-card" data-action="go" data-arg="help"><span class="quick-icon lilac">✦</span><strong>Ask Companion</strong><small>Help with your plans</small></button><button class="quick-card" data-action="openHelpCenter"><span class="quick-icon">?</span><strong>How to use the app</strong><small>Help and guided tour</small></button></div>
- <div class="row welcome-actions">${demoMode||(temporaryMode&&!entryScratch)?'':`<button class="btn" data-action="enterSample">Try a sample trip</button>`}${tourButton()}</div><p class="footer">${inAccountMode()?'Account records stay in this session until you choose Save to account.':'Your data stays in this browser.'} No live travel information is fetched.</p>`;
+ <div class="row welcome-actions">${tourButton()}</div><p class="footer">${inAccountMode()?'Account records stay in this session until you choose Save to account.':'Your data stays in this browser.'} No live travel information is fetched.</p>`;
 }
 function pageTrip(){
  const dates=dateRange(),validDayKeys=dates.map(dateKey),grouped=dayGroups(),key=focusedDay(grouped),selected=grouped.findIndex(d=>d.key===key);
@@ -1108,7 +1170,7 @@ function pageTrip(){
  ${tripNotice?`<div class="record-message" role="status">${esc(tripNotice)}</div>`:''}
  ${tripView==='day'?`<div class="day-nav">${dayNav}${grouped.some(d=>d.key===dateKey(new Date()))?'<button class="text-control" data-action="goToday">Today</button><button class="text-control" data-action="openToday">Today dashboard</button>':''}</div>${!dates.length?'<div class="callout">Set travel dates in Trip settings to organise your plan by day. Your activities are preserved. <button class="btn" data-action="setupTrip">Set dates</button></div>':''}${activeBody}`:tripView==='overview'?'<p class="muted">Choose any day to view its activities and warnings.</p><div class="day-overview">'+overview+'</div>':''}
  <div id="tripSettingsView" ${tripView==='settings'?'':'hidden'}><div class="view-tabs" aria-label="Trip settings">${[['details','Trip details'],['build','Build plan'],['manual','Add activity']].map(([v,l])=>`<button class="filter-btn ${tripSettingsTab===v?'active':''}" aria-pressed="${tripSettingsTab===v}" data-action="setSettingsTab" data-arg="${v}">${l}</button>`).join('')}</div><div class="card" ${tripSettingsTab==='details'?'':'hidden'}><h3>Trip details</h3><p class="muted">Choose where, when and how you want to travel.</p>${profile}${dnaEntryCard()}</div><div class="card" ${tripSettingsTab==='build'?'':'hidden'}><h3>Build your itinerary</h3>${builder}<button class="btn" data-action="setSettingsTab" data-arg="details">Edit trip details</button></div><div class="card" ${tripSettingsTab==='manual'?'':'hidden'}><h3>Add your own activity</h3>${manual}</div></div>
- ${tripView!=='settings'?'<div class="row trip-secondary"><button class="btn" data-action="go" data-arg="explore">Explore places</button><button class="btn" data-action="go" data-arg="review">Review trip</button></div>':''}<p class="footer">Planning warnings use estimated durations and buffers, not live travel times.</p></section>`;
+ ${tripHasContent(state.trip,state.activities)?lifecycleControls(getJourney(-1)):''}${tripView!=='settings'?'<div class="row trip-secondary"><button class="btn" data-action="go" data-arg="explore">Explore places</button><button class="btn" data-action="go" data-arg="review">Review trip</button></div>':''}<p class="footer">Planning warnings use estimated durations and buffers, not live travel times.</p></section>`;
 }
 
 function activityMarkup(a) {
@@ -1138,10 +1200,32 @@ function rescheduleActivity(index){
 let selectedGuideKey='';
 let nearbyMode='new',guideView='overview';
 function setGuideView(view){if(!['overview','nearby','facilities','sources'].includes(view))return;const planner=document.getElementById('guidePlanner');if(planner&&!planner.hidden&&!confirm('Close the unsaved add-to-trip form?'))return;guideView=view;go('explore',true,false,true);}
-let exploreFilter='all',exploreRegion='auto';
+let exploreFilter='all',exploreRegion='auto',exploreDestination='';
 let exploreMode='all',exploreList='ideas',exploreLimit=6;
 function setExploreList(view){if(!['ideas','saved'].includes(view))return;exploreList=view;selectedGuideKey='';go('explore',false,false,true);}
-function selectExploreRegion(key){if(key!=='auto'&&!Object.hasOwn(GUIDE_REGIONS,key))return;exploreRegion=key;exploreLimit=6;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);}
+function selectExploreRegion(key){if(key!=='auto'&&!Object.hasOwn(GUIDE_REGIONS,key))return;exploreDestination='';exploreRegion=key;exploreLimit=6;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);}
+function searchExploreDestination(){
+ if(entryPending||current!=='explore'||selectedGuideKey||accountBusy())return false;
+ const name=String(document.getElementById('exploreDestination')?.value||'').trim();
+ if(!name||name.length>120||/[\x00-\x1f\x7f]/.test(name)){alert('Enter a destination of 1–120 characters.');return false;}
+ exploreDestination=name;exploreRegion='custom';exploreLimit=6;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);return true;
+}
+function exploredRegion(){
+ const value=exploreRegion==='custom'?exploreDestination:state.trip.destination;
+ // Recognize only the catalogue's North Goa coverage, not explicitly southern areas.
+ if(exploreRegion==='custom'){
+  const normalized=String(value||'').trim().toLowerCase().replace(/\s+/g,' ');
+  // A free-text search is not geocoding. Match only explicit curated aliases
+  // or known guide names, not unrelated cities containing a similar word.
+  const aliases={goa:['goa','north goa','goa, india','north goa, india','candolim','calangute','sinquerim','baga','anjuna','chapora','vagator','reis magos'],jaipur:['jaipur','jaipur, rajasthan','jaipur, india','jaipur, rajasthan, india','amer'],lonavala:['lonavala','lonavala region','lonavala, maharashtra','lonavala, india','lonavla','khandala']};
+  const direct=Object.keys(aliases).find(k=>aliases[k].includes(normalized));
+  if(direct)return direct;
+  const named=guideCatalog.filter(g=>g.name.toLowerCase()===normalized);
+  return named.length===1?guideRegion(named[0]):'';
+ }
+ if(exploreRegion==='auto')return destinationRegion(value);
+ return Object.hasOwn(GUIDE_REGIONS,exploreRegion)?exploreRegion:'';
+}
 function moreExplore(){exploreLimit+=6;go('explore');}
 function selectExploreFilter(key){exploreLimit=6;exploreFilter=key;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);}
 function setExploreMode(mode){exploreLimit=6;exploreMode=mode;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);}
@@ -1257,14 +1341,14 @@ function addGuideToTrip(key){
 }
 function pageExplore(){
  if(selectedGuideKey&&guideByKey(selectedGuideKey))return pageDestinationGuide(guideByKey(selectedGuideKey));
- const region=exploreRegion==='auto'?destinationRegion():exploreRegion, matched=region===destinationRegion()&&!!region;
+ const region=exploredRegion(), matched=region===destinationRegion()&&!!region;
  const recs=recommendPlaces(), filters=[['all','All'],...interestOptions,['walking','Walking']];
  const matches=p=>exploreFilter==='all'||p.interest===exploreFilter||(exploreFilter==='walking'&&p.name==='Local culture walk');
  const guides=guideCatalog.filter(g=>guideRegion(g)===region).map(g=>{const p=placeSeed[g.index],rank=matched?recs.find(r=>r.key===g.index):null;return {...p,key:g.index,reason:rank?.reason||'Browse this local guide; verify suitability.',learningFit:rank?.learningFit,dnaFit:rank?.dnaFit||dnaFit(p),score:rank?.score||0};});
- const choices=[...guides,...placeSeed.map((p,key)=>recs.find(r=>r.key===key)||{...p,key,score:0,reason:'General planning idea'}).filter(p=>!guideForIndex(p.key))].filter(matches).sort((a,b)=>Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||learningCompare(a,b)||b.score-a.score);
- const label=region?GUIDE_REGIONS[region].label:state.trip.destination||'your destination';
- return `<section class="panel"><h2>Explore ${esc(label)}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${exploreRegion==='auto'?esc(guideContextDescription()):'Browsing does not change your saved trip.'}</p><div class="view-tabs" data-tour="explore-nav"><button class="filter-btn ${exploreList==='ideas'?'active':''}" aria-pressed="${exploreList==='ideas'}" data-action="setExploreList" data-arg="ideas">Discover</button><button class="filter-btn ${exploreList==='saved'?'active':''}" aria-pressed="${exploreList==='saved'}" data-action="setExploreList" data-arg="saved">Saved places (${state.savedPlaces.length})</button></div><div ${exploreList==='ideas'?'':'hidden'}><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" data-action="setupTrip">Edit preferences</button></div></div>
- ${dnaEntryCard()}<div class="card"><b>Destination</b><div class="filter-row category-chips">${[['auto','My trip'],...Object.entries(GUIDE_REGIONS).map(([k,v])=>[k,v.label])].map(([key,name])=>`<button class="filter-btn ${exploreRegion===key?'active':''}" aria-pressed="${exploreRegion===key}" data-action="selectExploreRegion" data-arg="${key}">${esc(name)}</button>`).join('')}</div></div>
+ const choices=[...guides,...placeSeed.map((p,key)=>recs.find(r=>r.key===key)||{...p,key,score:0,reason:'General planning idea'}).filter(p=>!guideForIndex(p.key))].filter(matches).sort((a,b)=>(region&&exploreRegion!=='auto'&&!matched?Number(!!guideForIndex(b.key))-Number(!!guideForIndex(a.key)):0)||Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||learningCompare(a,b)||b.score-a.score);
+ const label=exploreRegion==='custom'?exploreDestination:region?GUIDE_REGIONS[region].label:state.trip.destination||'your destination';
+ return `<section class="panel"><h2>Explore ${esc(label)}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${exploreRegion==='auto'?(region?esc(guideContextDescription()):(state.trip.destination?'No single supported destination matched this trip.':'Choose a destination. No curated guides are available for this selection.')):'Browsing does not change your saved trip.'}</p><div class="view-tabs" data-tour="explore-nav"><button class="filter-btn ${exploreList==='ideas'?'active':''}" aria-pressed="${exploreList==='ideas'}" data-action="setExploreList" data-arg="ideas">Discover</button><button class="filter-btn ${exploreList==='saved'?'active':''}" aria-pressed="${exploreList==='saved'}" data-action="setExploreList" data-arg="saved">Saved places (${state.savedPlaces.length})</button></div><div ${exploreList==='ideas'?'':'hidden'}><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" data-action="setupTrip">Edit preferences</button></div></div>
+ ${dnaEntryCard()}<div class="card"><form data-submit="searchExploreDestination"><label for="exploreDestination"><b>Destination</b></label><div class="row"><input class="field" id="exploreDestination" maxlength="120" value="${esc(exploreRegion==='custom'?exploreDestination:region?GUIDE_REGIONS[region].label:state.trip.destination||'')}" placeholder="Enter any city or area" required><button class="btn primary" type="submit">Explore</button></div></form><div class="filter-row category-chips">${[['auto','My trip'],...(showSampleChoices()||demoMode?Object.entries(GUIDE_REGIONS).map(([k,v])=>[k,v.label]):[])].map(([key,name])=>`<button class="filter-btn ${exploreRegion===key?'active':''}" aria-pressed="${exploreRegion===key}" data-action="selectExploreRegion" data-arg="${key}">${esc(name)}</button>`).join('')}</div><p class="muted">Explore any destination without changing your trip. Live discovery is not connected yet.</p></div>
  <div class="filter-row category-chips" aria-label="Filter activity ideas">${filters.map(([key,label])=>`<button class="filter-btn ${exploreFilter===key?'active':''}" aria-pressed="${exploreFilter===key}" data-action="selectExploreFilter" data-arg="${key}">${esc(label)}</button>`).join('')}</div><div class="row"><h3>Recommended activity ideas</h3><span class="tag">${choices.length} ideas</span></div><p class="muted">${guides.some(matches)?'Local guides and general planning ideas.':'No curated local guides for this selection yet. General planning ideas are not verified local experiences.'}</p>
  <div class="recommend-grid">${choices.slice(0,exploreLimit).map(p=>guideForIndex(p.key)?guideCard({...guideForIndex(p.key),reason:p.reason,dnaFit:p.dnaFit}):`<article class="recommend-card"><div class="recommend-visual ${esc(p.interest)}" aria-hidden="true">${p.icon}</div><div class="recommend-body"><span class="muted">${esc(p.category)} · approx. ${p.duration} min</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.reason)} · General activity, not a specific venue.</p>${p.dnaFit?dnaBadge(p.dnaFit):''}<div class="recommend-actions"><button class="btn primary" data-action="addRecommendation" data-arg="${p.key}">Add to trip</button><button class="btn" data-action="savePlace" data-arg="${p.key}" ${state.savedPlaces.some(x=>x.name===p.name)?'disabled':''}>${state.savedPlaces.some(x=>x.name===p.name)?'Saved ✓':'♡ Save'}</button></div>${learningPanel(p,p.reason)}</div></article>`).join('')||'<p class="muted">No matching ideas. Try another category.</p>'}</div>${choices.length>exploreLimit?'<button class="btn" data-action="moreExplore">Show more ideas</button>':''}</div>
  <section ${exploreList==='saved'?'':'hidden'} class="saved-list"><h3>Your saved places (${state.savedPlaces.length})</h3>${state.savedPlaces.length?state.savedPlaces.map(p=>{const g=guideCatalog.find(g=>g.name===p.name);return `<div class="place"><span>${esc(p.name)}</span><div class="row">${g?`<button class="btn" data-action="openGuide" data-arg="${g.key}">View guide</button>`:''}<button class="btn" data-action="removePlaceByIndex" data-arg="${state.savedPlaces.indexOf(p)}">Remove</button></div></div>`;}).join(''):'<p class="muted">Save a place to find it again later.</p>'}</section><p class="footer">Curated facts and regional suggestions; no live routes, opening hours or amenities checked.</p></section>`;
@@ -1884,7 +1968,7 @@ function applyPlanB(index,serial){
 
 /* PR-010B: pilot reports. Explicit, editable, memory-only handoff; no owner inbox,
    telemetry, automatic uploads, live data or private travel-record export. */
-const APP_RELEASE='PR-014A.1';
+const APP_RELEASE='PR-014A.2';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -2051,7 +2135,7 @@ function navSnapshot(){
  return {scope:navScope,page:current,key:routeKey(current),entry:entryPending,account:inAccountMode(),sample:demoMode,temp:temporaryMode,
   scroll:Math.max(0,Number(window.scrollY)||0),tripView,tripSettingsTab,day:current==='trip'?focusedDay():null,tripId:current==='trip'?state.trip.id:null,
   guide:current==='explore'?selectedGuideKey:'',guideView,nearbyMode,guideBack:current==='explore'?guideBackStack.map(x=>({...x})):[],
-  exploreFilter,exploreRegion,exploreMode,exploreList,exploreLimit,journeyCategory,journeyLimit,journeyActivityLimit,journeyIndex:j?journeyDetail:null,journeyId:j?.trip?.id??null,
+  exploreFilter,exploreRegion,exploreDestination,exploreMode,exploreList,exploreLimit,journeyCategory,journeyLimit,journeyActivityLimit,journeyIndex:j?journeyDetail:null,journeyId:j?.trip?.id??null,
   recordTab:['review','feedback'].includes(current)?recordTabs[current]:null,overlay:null};
 }
 function navIdentity(s){return s.page==='explore'?'explore:'+s.guide:s.page==='journeys'?'journeys:'+String(s.journeyIndex):s.page==='trip'?'trip:'+s.tripView+(s.tripView==='settings'?':'+s.tripSettingsTab:''):s.page;}
@@ -2149,7 +2233,7 @@ function navApply(s){
   selectedGuideKey=guideByKey(s.guide)?s.guide:'';guideView=['overview','nearby','facilities','sources'].includes(s.guideView)?s.guideView:'overview';
   nearbyMode=s.nearbyMode==='personal'?'personal':'new';
   guideBackStack=(s.page==='explore'?s.guideBack:[]).map(x=>({...x}));
-  exploreFilter=s.exploreFilter;exploreRegion=s.exploreRegion||'auto';exploreMode=s.exploreMode;exploreList=s.exploreList;exploreLimit=s.exploreLimit;
+  exploreFilter=s.exploreFilter;exploreRegion=s.exploreRegion||'auto';exploreDestination=s.exploreDestination||'';exploreMode=s.exploreMode;exploreList=s.exploreList;exploreLimit=s.exploreLimit;
   tripView=s.tripView;tripSettingsTab=s.tripSettingsTab;tripNotice='';
   if(s.page==='trip'&&s.tripId===state.trip.id&&dayGroups().some(d=>d.key===s.day)){
    if(demoMode||temporaryMode)sampleDay=s.day;else ui.focusedDays[focusKey()]=s.day;
@@ -2270,6 +2354,7 @@ function savePlannerProfile() {
   const interests=Array.from(document.querySelectorAll('input[name="tripInterest"]:checked')).map(x=>x.value).filter(v=>interestOptions.some(p=>p[0]===v));
   if(!['family','solo'].includes(document.getElementById('tripType').value)||!['relaxed','balanced','packed'].includes(document.getElementById('tripPace').value)||!['budget','moderate','premium'].includes(document.getElementById('tripBudget').value)){alert('Choose valid trip settings.');return false;}
   if(!commitRecordChange(()=>{state.trip={...state.trip,name:name||'My trip',destination:destination||'Destination to be confirmed',startDate,endDate,dates:startDate&&endDate?displayDate(startDate)+' – '+displayDate(endDate):'',type:document.getElementById('tripType').value==='family'?'Family trip':'Solo trip',travellerType:document.getElementById('tripType').value,travellerCount,pace:document.getElementById('tripPace').value,budgetRange:document.getElementById('tripBudget').value,interests};
+  if(tripHasContent(state.trip,state.activities)&&((destination&&destination!=='Destination to be confirmed')||name&&name!=='My new trip'||startDate||state.activities.length))state.onboardingComplete=true;
   if(startDate && endDate) state.activities.forEach(a=>{if(!a.dayDate)a.dayDate=startDate;});
   }))return false;tripDirty=false;tripView='settings';tripSettingsTab='build';tripNotice='Trip details saved. Build a suggested plan or add your own activities.';go('trip',false,false,true);return true;
 }
@@ -2277,8 +2362,8 @@ function dateRangeCount(start,end){return Math.floor((new Date(end+'T12:00:00')-
 function startNewTrip(){
  if(!dnaCanLeave())return;
  if(!confirm('Start a new trip? Your current trip and activities will be archived in your current workspace.'))return;
- if(!commitRecordChange(()=>{if(tripHasContent(state.trip,state.activities))state.tripArchive.push({trip:clone(state.trip),activities:clone(state.activities),archivedAt:new Date().toISOString()});state.trip=blankState().trip;state.activities=[];}))return;
- tripDirty=false;assistantMessages=[];selectedGuideKey='';exploreFilter='all';exploreRegion='auto';tripView='settings';tripSettingsTab='details';tripNotice='';go('trip',false,false,true);
+ if(!commitRecordChange(()=>{if(tripHasContent(state.trip,state.activities)){state.onboardingComplete=true;state.tripArchive.push({trip:clone(state.trip),activities:clone(state.activities),archivedAt:new Date().toISOString()});}state.trip=blankState().trip;state.activities=[];}))return;
+ tripDirty=false;assistantMessages=[];selectedGuideKey='';exploreFilter='all';exploreRegion='auto';exploreDestination='';tripView='settings';tripSettingsTab='details';tripNotice='';go('trip',false,false,true);
 }
 function generateItinerary() {
   const start=document.getElementById('tripStartDate').value, end=document.getElementById('tripEndDate').value;
@@ -2302,7 +2387,7 @@ function addActivityForDay(dayDate){
  if(dayDate&&!dateRange().some(d=>dateKey(d)===dayDate))return;
  if(commitRecordChange(()=>state.activities.push({id:id('act'),title:title.trim(),dayDate,startTime:time,durationMinutes:duration,category:'activity',timing:time+' · activity',status:'Planned'})))go('trip');
 }
-function addRecommendation(index){const p=placeSeed[index];if(!p)return;const g=guideForIndex(index);if(g){openGuide(g.key);if(current==='explore'&&selectedGuideKey===g.key)openGuidePlanner();return;}const dates=dateRange();const selected=focusedDay();const dayDate=selected==='__unassigned__'?'':selected;state.activities.push({id:id('act'),title:p.name,guideKey:guideForIndex(index)?.key||undefined,dayDate,startTime:'10:00',durationMinutes:p.duration||90,category:p.interest,timing:'10:00 · Suggested',status:'Planned',recommendationReason:p.reason||'Added from Explore'});if(!persist()){state.activities.pop();return;}tripView='day';alert('Added to your trip itinerary.');go('trip');}
+function addRecommendation(index){const p=placeSeed[index];if(!p)return;const g=guideForIndex(index);if(g){openGuide(g.key);if(current==='explore'&&selectedGuideKey===g.key)openGuidePlanner();return;}if(current==='explore'&&exploreRegion!=='auto'&&!confirm('This is a general planning idea, not a verified experience at the destination you are browsing. Add it to your current trip?'))return;const dates=dateRange();const selected=focusedDay();const dayDate=selected==='__unassigned__'?'':selected;state.activities.push({id:id('act'),title:p.name,guideKey:guideForIndex(index)?.key||undefined,dayDate,startTime:'10:00',durationMinutes:p.duration||90,category:p.interest,timing:'10:00 · Suggested',status:'Planned',recommendationReason:p.reason||'Added from Explore'});if(!persist()){state.activities.pop();return;}tripView='day';alert('Added to your trip itinerary.');go('trip');}
 function toggleActivity(activityId, checked) { const a=state.activities.find(x=>x.id===activityId); if(a&&commitRecordChange(()=>{a.status=checked?'Completed':'Planned';a.completionConfirmed=!!checked;a.statusReason='';a.statusChangedAt=new Date().toISOString();}))go('trip'); }
 function saveTripDetails(){return savePlannerProfile();}
 function addActivity(){return addPlannedActivity();}
@@ -2352,7 +2437,7 @@ function renderMarkup(target,markup){
 /* PR-009C: explicit, typed event routing. No executable DOM attributes. */
 const NO_ARG_ACTIONS=Object.freeze({
  addPlannedActivity,closeGuide,closeGuidePlanner,appBack,pilotBack,closeBackup:()=>navDismissOverlay('backupDialog'),closeHelpCenter:()=>navDismissOverlay('helpCenter'),closeUiSettings:()=>navDismissOverlay('uiSettings'),
- enterSample,enterTemporary,eraseAllLocalData,exitSample,exitTemporary,exportLocalData,exportPlainBackup,
+ dismissSamples,enterSample,enterTemporary,eraseAllLocalData,exitSample,exitTemporary,exportLocalData,exportPlainBackup,
  generateItinerary,goToday,moreExplore,nextFeedbackStep,nextReviewStep,openGuidePlanner,openHelpCenter,
  openManualForDay,openToday,todayDay,todayPlanB,todayGuide,refreshToday,openUiSettings,resetUiSettings,savePlannerProfile,setupTrip,startNewTrip,visitTourStep,
  openPlanB,openPlanBSlot,resetLearning,saveDna,clearDna,eraseAllDna,entryBrand,entryBack,entryGuest,entryLogin,entryRecover:recoverGuest,entryWelcome,reportGuide,clearPilotDraft,copyPilotReport,sharePilotReport,downloadPilotReport,openJourneys,backJourneys,journeyMore,journeyMoreActivities,homeNewTrip,
@@ -2379,6 +2464,8 @@ function dispatchAction(name,arg='',arg2=''){
   case 'moveTour':if(['-1','1'].includes(arg)){moveTour(Number(arg));return true;}break;
   case 'pauseTour':if(['paused','skipped'].includes(arg)){pauseTour(arg);return true;}break;
   case 'chooseIntent':if(['plan','travel','explore','sample','skip','help'].includes(arg)){chooseIntent(arg);return true;}break;
+  case 'chooseSample':if(!arg2&&Object.hasOwn(GUIDE_REGIONS,arg)){enterSample(arg);return true;}break;
+  case 'journeyLifecycle':return journeyLifecycle(arg,arg2);
   case 'selectJourneyCategory':if(Object.hasOwn(JOURNEY_CATEGORIES,arg)&&!arg2){selectJourneyCategory(arg);return true;}break;
   case 'viewJourney':case 'resumeJourney':case 'reviewJourney':if((arg==='-1'||indexArg(arg))&&!arg2){(name==='viewJourney'?viewJourney:name==='resumeJourney'?resumeJourney:reviewJourney)(Number(arg));return true;}break;
   case 'setTripView':if(['day','overview','settings'].includes(arg)){setTripView(arg);return true;}break;
@@ -2426,6 +2513,7 @@ if(document.addEventListener){
   if(e.target?.tagName!=='FORM')return;
   if(entryPending&&(current!=='account'||!['accountSend','accountVerify'].includes(e.target.dataset.submit)))return;
   switch(e.target.dataset.submit){
+   case 'searchExploreDestination':searchExploreDestination();break;
    case 'sendAssistantMessage':sendAssistantMessage(e);break;
    case 'saveRetrospective':saveRetrospective(e);break;
    case 'submitFeedback':submitFeedback(e);break;

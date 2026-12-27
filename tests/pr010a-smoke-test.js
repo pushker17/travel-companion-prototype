@@ -74,7 +74,7 @@ const read=x=>JSON.parse(x);
  u("state.trip.name='Scratch private trip';state.activities.push({id:'tmp',title:'scratch',status:'Planned'});persist();go('trip')");
  assert.equal(i.storage[K],saved);assert.equal(i.storage[U],uiRaw);i.allow(false);u('exitTemporary()');assert.equal(u('temporaryMode'),true);i.allow(true);u('exitTemporary()');assert.equal(u('current'),'entry');assert.doesNotMatch(i.html,/private trip/);assert.equal(i.storage[K],saved);
  u('recoverGuest()');assert.equal(u('current'),'home');assert.equal(u('personalisationEnabled()'),true);assert.match(i.html,/Active private trip/);assert.match(i.html,/My journeys/);
- assert.deepEqual(read(u('JSON.stringify(journeyCounts())')),{active:1,upcoming:11,past:1,planning:1});
+ assert.deepEqual(read(u('JSON.stringify(journeyCounts())')),{active:1,upcoming:11,planning:1,postponed:0,completed:0,cancelled:0,past:1});
  assert.equal(u("journeyStatus({startDate:'2026-02-30',endDate:'2026-03-01'})"),'planning');assert.equal(u("journeyStatus({startDate:'2026-05-01',endDate:'2026-04-01'})"),'planning');
  u("selectJourneyCategory('upcoming')");assert.equal(u('current'),'journeys');assert.equal((i.html.match(/class="journey-card"/g)||[]).length,8);assert.doesNotMatch(i.html,/Past private trip/);u('journeyMore()');assert.equal((i.html.match(/class="journey-card"/g)||[]).length,11);
  u("selectJourneyCategory('past');viewJourney(1)");assert.match(i.html,/Past private trip/);assert.match(i.html,/1 of 14 activities marked completed/);assert.doesNotMatch(i.html,/Past activity 14/);u('journeyMoreActivities()');assert.match(i.html,/Past activity 14/);assert.equal(i.storage[K],saved);
