@@ -59,8 +59,8 @@ function optionalNumeric(obj,key){return obj[key]==null||((typeof obj[key]==='nu
 function validDateValue(s){if(s==null||s==='')return true;if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+'T00:00:00Z');return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===s;}
 function validClock(s){return s==null||s===''||(typeof s==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(s));}
 const JOURNEY_OUTCOMES=Object.freeze({completed:'Completed',cancelled:'Cancelled',postponed:'Postponed'});
-function validateTripShape(t){return plainRecord(t)&&(!Object.hasOwn(t,'lifecycle')||(typeof t.lifecycle==='string'&&Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle)))&&(!Object.hasOwn(t,'dna')||validDna(t.dna))&&fieldsAreStrings(t,['id','name','dates','type','destination','travellerType','pace','budgetRange','startDate','endDate'])&&validDateValue(t.startDate)&&validDateValue(t.endDate)&&optionalNumeric(t,'travellerCount')&&(t.interests==null||(Array.isArray(t.interests)&&t.interests.length<=100&&t.interests.every(v=>typeof v==='string')));}
-function validateActivityShape(a){return plainRecord(a)&&fieldsAreStrings(a,['id','title','status','dayDate','startTime','timing','category','guideKey','statusReason','statusChangedAt','recommendationReason'])&&validDateValue(a.dayDate)&&optionalNumeric(a,'durationMinutes')&&optionalBool(a,'completionConfirmed')&&optionalBool(a,'generated');}
+function validateTripShape(t){return plainRecord(t)&&(!Object.hasOwn(t,'lifecycle')||(typeof t.lifecycle==='string'&&Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle)))&&(!Object.hasOwn(t,'dna')||validDna(t.dna))&&(!Object.hasOwn(t,'locationContext')||validLocationContext(t.locationContext))&&fieldsAreStrings(t,['id','name','dates','type','destination','travellerType','pace','budgetRange','startDate','endDate'])&&validDateValue(t.startDate)&&validDateValue(t.endDate)&&optionalNumeric(t,'travellerCount')&&(t.interests==null||(Array.isArray(t.interests)&&t.interests.length<=100&&t.interests.every(v=>typeof v==='string')));}
+function validateActivityShape(a){return plainRecord(a)&&(!Object.hasOwn(a,'discoveryPlaceId')||discoveryValidId(a.discoveryPlaceId))&&fieldsAreStrings(a,['id','title','status','dayDate','startTime','timing','category','guideKey','statusReason','statusChangedAt','recommendationReason'])&&validDateValue(a.dayDate)&&optionalNumeric(a,'durationMinutes')&&optionalBool(a,'completionConfirmed')&&optionalBool(a,'generated');}
 function validateStateShape(o){
  if(!plainRecord(o)||o.schemaVersion!==1||!validJsonTree(o)||(Object.hasOwn(o,'onboardingComplete')&&typeof o.onboardingComplete!=='boolean'))return false;
  if(Object.hasOwn(o,'trip')&&!validateTripShape(o.trip))return false;
@@ -839,6 +839,7 @@ function sampleState(region='goa'){
  return sample;
 }
 function resetJourneySession(){
+ resetDiscovery();
  resetDnaDraft();resetPlanB();learningNotice='';
  navResetPending=true;
  clearPilotSession();
@@ -1170,7 +1171,7 @@ function pageTrip(){
  ${tripNotice?`<div class="record-message" role="status">${esc(tripNotice)}</div>`:''}
  ${tripView==='day'?`<div class="day-nav">${dayNav}${grouped.some(d=>d.key===dateKey(new Date()))?'<button class="text-control" data-action="goToday">Today</button><button class="text-control" data-action="openToday">Today dashboard</button>':''}</div>${!dates.length?'<div class="callout">Set travel dates in Trip settings to organise your plan by day. Your activities are preserved. <button class="btn" data-action="setupTrip">Set dates</button></div>':''}${activeBody}`:tripView==='overview'?'<p class="muted">Choose any day to view its activities and warnings.</p><div class="day-overview">'+overview+'</div>':''}
  <div id="tripSettingsView" ${tripView==='settings'?'':'hidden'}><div class="view-tabs" aria-label="Trip settings">${[['details','Trip details'],['build','Build plan'],['manual','Add activity']].map(([v,l])=>`<button class="filter-btn ${tripSettingsTab===v?'active':''}" aria-pressed="${tripSettingsTab===v}" data-action="setSettingsTab" data-arg="${v}">${l}</button>`).join('')}</div><div class="card" ${tripSettingsTab==='details'?'':'hidden'}><h3>Trip details</h3><p class="muted">Choose where, when and how you want to travel.</p>${profile}${dnaEntryCard()}</div><div class="card" ${tripSettingsTab==='build'?'':'hidden'}><h3>Build your itinerary</h3>${builder}<button class="btn" data-action="setSettingsTab" data-arg="details">Edit trip details</button></div><div class="card" ${tripSettingsTab==='manual'?'':'hidden'}><h3>Add your own activity</h3>${manual}</div></div>
- ${tripHasContent(state.trip,state.activities)?lifecycleControls(getJourney(-1)):''}${tripView!=='settings'?'<div class="row trip-secondary"><button class="btn" data-action="go" data-arg="explore">Explore places</button><button class="btn" data-action="go" data-arg="review">Review trip</button></div>':''}<p class="footer">Planning warnings use estimated durations and buffers, not live travel times.</p></section>`;
+ ${discoveryTripPanel()}${tripHasContent(state.trip,state.activities)?lifecycleControls(getJourney(-1)):''}${tripView!=='settings'?'<div class="row trip-secondary"><button class="btn" data-action="go" data-arg="explore">Explore places</button><button class="btn" data-action="go" data-arg="review">Review trip</button></div>':''}<p class="footer">Planning warnings use estimated durations and buffers, not live travel times.</p></section>`;
 }
 
 function activityMarkup(a) {
@@ -1202,13 +1203,13 @@ let nearbyMode='new',guideView='overview';
 function setGuideView(view){if(!['overview','nearby','facilities','sources'].includes(view))return;const planner=document.getElementById('guidePlanner');if(planner&&!planner.hidden&&!confirm('Close the unsaved add-to-trip form?'))return;guideView=view;go('explore',true,false,true);}
 let exploreFilter='all',exploreRegion='auto',exploreDestination='';
 let exploreMode='all',exploreList='ideas',exploreLimit=6;
-function setExploreList(view){if(!['ideas','saved'].includes(view))return;exploreList=view;selectedGuideKey='';go('explore',false,false,true);}
-function selectExploreRegion(key){if(key!=='auto'&&!Object.hasOwn(GUIDE_REGIONS,key))return;exploreDestination='';exploreRegion=key;exploreLimit=6;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);}
+function setExploreList(view){if(!['ideas','saved'].includes(view))return;if(view==='saved')resetDiscovery();exploreList=view;selectedGuideKey='';go('explore',false,false,true);}
+function selectExploreRegion(key){if(key!=='auto'&&!Object.hasOwn(GUIDE_REGIONS,key))return;resetDiscovery();exploreDestination='';exploreRegion=key;exploreLimit=6;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);}
 function searchExploreDestination(){
  if(entryPending||current!=='explore'||selectedGuideKey||accountBusy())return false;
  const name=String(document.getElementById('exploreDestination')?.value||'').trim();
  if(!name||name.length>120||/[\x00-\x1f\x7f]/.test(name)){alert('Enter a destination of 1–120 characters.');return false;}
- exploreDestination=name;exploreRegion='custom';exploreLimit=6;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);return true;
+ resetDiscovery();exploreDestination=name;exploreRegion='custom';exploreLimit=6;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);return true;
 }
 function exploredRegion(){
  const value=exploreRegion==='custom'?exploreDestination:state.trip.destination;
@@ -1227,13 +1228,13 @@ function exploredRegion(){
  return Object.hasOwn(GUIDE_REGIONS,exploreRegion)?exploreRegion:'';
 }
 function moreExplore(){exploreLimit+=6;go('explore');}
-function selectExploreFilter(key){exploreLimit=6;exploreFilter=key;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);}
+function selectExploreFilter(key){changeDiscoveryTopic();exploreLimit=6;exploreFilter=key;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);}
 function setExploreMode(mode){exploreLimit=6;exploreMode=mode;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);}
 function openGuide(key){
  if(!guideByKey(key))return;
  if(current==='explore'&&selectedGuideKey===key)return;
  const pending=navExtraDraft();if(current==='explore'&&selectedGuideKey&&pending){if(!confirm(pending))return;closeGuidePlanner();}
- captureRouteScroll();guideBackStack.push({page:current,key:current==='explore'?selectedGuideKey:'',mode:nearbyMode,view:guideView});
+ resetDiscovery();captureRouteScroll();guideBackStack.push({page:current,key:current==='explore'?selectedGuideKey:'',mode:nearbyMode,view:guideView});
  selectedGuideKey=key;nearbyMode='new';guideView='overview';go('explore',true,false,true);
 }
 function closeGuide(){
@@ -1339,17 +1340,117 @@ function addGuideToTrip(key){
  if(!persist()){state.activities.pop();return;}
  closeGuidePlanner();selectedGuideKey='';rememberDay(day||'__unassigned__');tripView='day';go('trip',false,false,true);
 }
+/* PR-014B: location discovery is opt-in and transient. Only place IDs are persisted. */
+const DISCOVERY_TOPICS=Object.freeze({sightseeing:'Sightseeing',nature:'Nature',adventure:'Adventure',culture:'Culture',food:'Food',shopping:'Shopping',leisure:'Beaches and leisure',relaxation:'Relaxation',walking:'Walking',stay:'Accommodation',airport:'Airports',station:'Railway stations',bus:'Bus stations',essentials:'Essential services'});
+function discoveryValidId(v){return typeof v==='string'&&/^[A-Za-z0-9_-]{1,512}$/.test(v);}
+function validLocationContext(v){return plainRecord(v)&&Object.keys(v).every(k=>['provider','destination','regionId','accommodationId','arrivalId','arrivalType'].includes(k))&&v.provider==='google-maps'&&typeof v.destination==='string'&&v.destination.trim().length>0&&v.destination.length<=120&&discoveryValidId(v.regionId)&&(!Object.hasOwn(v,'accommodationId')||discoveryValidId(v.accommodationId))&&((!Object.hasOwn(v,'arrivalId')&&!Object.hasOwn(v,'arrivalType'))||(discoveryValidId(v.arrivalId)&&['airport','station','bus'].includes(v.arrivalType)));}
+function discoveryOrigin(){const raw=document.documentElement?.dataset?.discoveryOrigin||'';try{const u=new URL(raw);return u.protocol==='https:'&&u.origin===raw&&!u.username&&!u.password&&!u.port&&/^[a-z0-9.-]+$/.test(u.hostname)&&u.hostname.includes('.')?raw:'';}catch{return '';}}
+function discoveryAllowed(){return !!discoveryOrigin()&&!entryPending&&!demoMode&&!temporaryMode&&!storageReadFailed&&!accountBusy()&&current==='explore'&&!selectedGuideKey&&exploreList==='ideas';}
+function discoveryLabel(){return String(exploreRegion==='custom'?exploreDestination:exploreRegion==='auto'?state.trip.destination||'':GUIDE_REGIONS[exploreRegion]?.label||'').trim();}
+function discoveryScope(){return JSON.stringify([state.trip.id||'',state.trip.destination||'',discoveryLabel(),exploreRegion]);}
+function discoveryTopic(){return Object.hasOwn(DISCOVERY_TOPICS,exploreFilter)?exploreFilter:chosenInterests().find(k=>Object.hasOwn(DISCOVERY_TOPICS,k))||'sightseeing';}
+function freshDiscovery(){return {scope:'',code:'',region:null,regions:[],items:[],topic:'',query:'',checkedAt:'',notice:'',busy:false,controller:null,kind:''};}
+let discovery=freshDiscovery(),discoverySerial=0;
+function resetDiscovery(){discoverySerial++;discovery.controller?.abort();discovery=freshDiscovery();}
+function changeDiscoveryTopic(){discoverySerial++;discovery.controller?.abort();discovery.controller=null;discovery.busy=false;discovery.items=[];discovery.kind='';discovery.query='';discovery.checkedAt='';discovery.notice='Find matching places to refresh this category.';}
+function discoveryRender(){if(current==='explore'&&!selectedGuideKey){const box=document.getElementById('discoveryPanel');if(box)renderMarkup(box,discoveryContent());}}
+function discoveryText(v,max){return typeof v==='string'&&v.length<=max&&!/[\x00-\x1f\x7f]/.test(v);}
+function discoveryResponse(raw){
+ if(!plainRecord(raw)||raw.provider!=='Google Maps'||!Array.isArray(raw.items)||raw.items.length>10||typeof raw.checkedAt!=='string'||raw.checkedAt.length>32||!Number.isFinite(Date.parse(raw.checkedAt)))throw Error('invalid response');
+ const seen=new Set(),items=[];
+ for(const x of raw.items){if(!plainRecord(x)||!discoveryValidId(x.id)||!discoveryText(x.name,240)||!x.name.trim()||!discoveryText(x.address,400)||!['OPERATIONAL','CLOSED_TEMPORARILY','UNKNOWN'].includes(x.status))throw Error('invalid item');if(!seen.has(x.id)){seen.add(x.id);items.push({id:x.id,name:x.name,address:x.address,status:x.status});}}
+ return {items,checkedAt:raw.checkedAt};
+}
+function discoveryTripMatch(){return !!state.trip.destination&&state.trip.destination.trim().toLowerCase()===discoveryLabel().toLowerCase();}
+function discoverySaved(){const v=state.trip.locationContext;return validLocationContext(v)&&v.destination===state.trip.destination?v:null;}
+function discoveryCanUse(){return discoveryAllowed()&&discovery.scope===discoveryScope()&&!!discovery.region&&discoveryTripMatch();}
+function discoveryReadCode(){
+ const entered=String(document.getElementById('discoveryInvite')?.value||'').trim();
+ if(entered){if(!/^[A-Za-z0-9_-]{32,128}$/.test(entered)){alert('Enter the invite code provided by the application owner, not an API key.');return false;}discovery.code=entered;}
+ if(!discovery.code){alert('Live discovery requires the pilot invite code. Curated and general ideas remain available.');return false;}return true;
+}
+async function discoveryRequest(body,kind){
+ if(!discoveryAllowed()||!discoveryReadCode())return false;
+ const origin=discoveryOrigin(),scope=discoveryScope(),topic=discoveryTopic(),workspace=state;
+ if(discovery.scope!==scope){const code=discovery.code;resetDiscovery();discovery.code=code;discovery.scope=scope;}
+ const serial=++discoverySerial,session=discovery;
+ session.controller?.abort();const controller=new AbortController();session.controller=controller;session.busy=true;session.items=[];session.kind='';session.notice='Searching…';discoveryRender();
+ const timer=setTimeout(()=>controller.abort(),12000);
+ const valid=()=>serial===discoverySerial&&session===discovery&&workspace===state&&scope===discoveryScope()&&discoveryAllowed()&&topic===discoveryTopic();
+ try{
+  const response=await fetch(origin+'/v1/discovery',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+session.code},body:JSON.stringify(body),credentials:'omit',cache:'no-store',redirect:'error',signal:controller.signal,referrerPolicy:'no-referrer'});
+  if(!response.ok){if(response.status===401){if(valid())session.code='';throw Error('invite');}throw Error(response.status===429?'limit':'unavailable');}
+  const reader=response.body.getReader(),decoder=new TextDecoder();let total=0,raw='';
+  for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>65536){await reader.cancel();throw Error('invalid response');}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();
+  const data=discoveryResponse(JSON.parse(raw));if(!valid())return false;session.checkedAt=data.checkedAt;session.kind=kind;session.topic=topic;
+  if(kind==='regions'){session.regions=data.items;session.notice=data.items.length?'Confirm the matching city or locality.':'No matching city or area returned. Try a more specific location.';}
+  else{session.items=data.items;session.notice=data.items.length?'Source-listed matches. Check suitability and current hours before visiting.':'No source-listed matches returned. Try another area or category.';}return true;
+ }catch(e){if(!valid())return false;session.notice=e.message==='invite'?'Invite not authorised. Re-enter your code.':e.message==='limit'?'Live search limit reached. Try later; existing ideas remain available.':'Live discovery is unavailable. Your saved trip and curated ideas are unchanged.';return false;}
+ finally{clearTimeout(timer);if(valid()){session.busy=false;session.controller=null;discoveryRender();}}
+}
+function discoveryFindRegions(){if(!discoveryAllowed()||!discoveryLabel()||discoveryLabel().length>120){alert('Choose or enter a city or locality first.');return false;}if(!discoveryReadCode())return false;discovery.region=null;discovery.regions=[];discovery.query='';void discoveryRequest({op:'regions',query:discoveryLabel()},'regions');return true;}
+function discoverySelectRegion(value){if(!discoveryAllowed()||discovery.scope!==discoveryScope()||discovery.busy||!discoveryValidId(value))return false;const row=discovery.regions.find(x=>x.id===value);if(!row)return false;discovery.region=row;discovery.regions=[];discovery.items=[];discovery.query='';discovery.notice='Location selected. Find places for the selected category.';discoveryRender();return true;}
+function discoveryFindPlaces(){if(!discoveryAllowed()||discovery.scope!==discoveryScope()||!discovery.region||discovery.busy)return false;const query=String(document.getElementById('discoveryName')?.value||'').trim();if(!discoveryText(query,120)){alert('Enter a place name of up to 120 characters.');return false;}discovery.query=query;void discoveryRequest({op:'places',regionId:discovery.region.id,topic:discoveryTopic(),query},'places');return true;}
+function discoverySaveRegion(){
+ if(!discoveryCanUse()||discovery.busy)return false;const existing=discoverySaved();if(existing?.regionId===discovery.region.id)return false;
+ if(!confirm('Save the selected location reference for this trip? Previous accommodation and arrival references for a different area will be replaced. Trip name, dates and itinerary remain unchanged.'))return false;
+ if(!commitRecordChange(()=>{state.trip.locationContext={provider:'google-maps',destination:state.trip.destination,regionId:discovery.region.id};}))return false;
+ discovery.notice='Location reference saved for your trip.';discoveryRender();return true;
+}
+function discoverySaveAnchor(value){
+ if(!discoveryCanUse()||discovery.busy||discovery.kind!=='places'||discovery.topic!==discoveryTopic()||!['stay','airport','station','bus'].includes(discovery.topic))return false;
+ const row=discovery.items.find(x=>x.id===value);if(!row||row.status==='CLOSED_TEMPORARILY')return false;const existing=discoverySaved();
+ if(!existing||existing.regionId!==discovery.region.id){alert('Save the selected city/area for My Trip first.');return false;}const stay=discovery.topic==='stay';
+ if(!confirm('Use this selected '+(stay?'accommodation':'arrival location')+' for your trip? This replaces only that location reference; no booking is made.'))return false;
+ if(!commitRecordChange(()=>{if(stay)state.trip.locationContext.accommodationId=row.id;else{state.trip.locationContext.arrivalId=row.id;state.trip.locationContext.arrivalType=discovery.topic;}}))return false;
+ discovery.notice='Reference saved. Transfer distances and travel times will be added in PR-014C.';discoveryRender();return true;
+}
+function discoveryShowSaved(kind){if(!discoveryAllowed()||!['regionId','accommodationId','arrivalId'].includes(kind))return false;const value=discoverySaved()?.[kind];if(!discoveryValidId(value))return false;void discoveryRequest({op:'details',id:value},'details');return true;}
+function discoveryClearSaved(){
+ if(entryPending||demoMode||temporaryMode||storageReadFailed||accountBusy()||current!=='trip'||!Object.hasOwn(state.trip,'locationContext')||!tripCanLeave())return false;
+ if(!confirm('Remove the saved location references for this trip only? Your activities and other records stay.'))return false;
+ if(!commitRecordChange(()=>{delete state.trip.locationContext;}))return false;go('trip',false,true,true);return true;
+}
+function discoveryPlanVisit(value){
+ if(!discoveryCanUse()||discovery.busy||discovery.kind!=='places'||discovery.topic!==discoveryTopic()||['stay','airport','station','bus','essentials'].includes(discovery.topic))return false;
+ const row=discovery.items.find(x=>x.id===value);if(!row||row.status==='CLOSED_TEMPORARILY')return false;
+ const title=prompt('Enter your own activity name for this place (no confirmed booking).');if(!discoveryText(title,200)||!title.trim())return false;
+ const duration=Number(prompt('Your estimated visit duration in minutes (15–600):'));if(!Number.isInteger(duration)||duration<15||duration>600)return false;
+ if(state.activities.some(a=>a.discoveryPlaceId===row.id)){alert('This location is already in your trip. Edit its existing activity instead.');return false;}
+ const category=interestOptions.some(x=>x[0]===discovery.topic)?discovery.topic:'nature';
+ if(!commitRecordChange(()=>{state.activities.push({id:id('act'),title:title.trim(),discoveryPlaceId:row.id,dayDate:'',startTime:'',durationMinutes:duration,category,timing:'Time not set · '+category,status:'Planned'});}))return false;
+ rememberDay(dateRange().length?'__unassigned__':'');tripView='day';tripNotice='Visit added without a date or time. Choose a day and check real opening hours before visiting.';go('trip',false,true,true);return true;
+}
+function discoveryContent(){
+ if(demoMode||temporaryMode)return '<p class="muted">Live discovery is paused in sample and temporary sessions.</p>';
+ if(!discoveryOrigin())return '<p class="muted">Live destination lookup is not connected yet. Existing guide and general activity ideas remain available. No search data leaves this device.</p>';
+ const d=discovery.scope===discoveryScope()?discovery:freshDiscovery(),saved=discoverySaved(),topic=discoveryTopic(),matched=discoveryTripMatch();
+ const attrs='<p class="muted"><span translate="no" style="white-space:nowrap">Google Maps</span> · provider-supplied results, not independently verified'+(d.checkedAt?' · retrieved '+esc(d.checkedAt):'')+'.</p>';
+ const status=d.notice?'<p class="muted" role="status">'+esc(d.notice)+'</p>':'';
+ const disabled=d.busy?'disabled':'';
+ return '<p class="muted">Search the selected city or area using the selected category. Only your search term, category and selected place reference go to the connected search service. Do not enter personal booking or payment details. No GPS tracking.</p>'+
+ (!d.code?'<label for="discoveryInvite">Pilot invite code (not an API key)</label><input class="field" type="password" id="discoveryInvite" maxlength="128" autocomplete="off">':'<button class="btn" data-action="discoveryDisconnect">End live search session</button>')+
+ '<div class="row"><button class="btn primary" data-action="discoveryFindRegions" '+disabled+'>Find city or area</button></div>'+
+ (d.regions.length?'<div class="card">'+d.regions.map(r=>'<button class="btn" data-action="discoverySelectRegion" data-arg="'+esc(r.id)+'">'+esc(r.name)+'</button>').join('')+attrs+'</div>':'')+
+ (d.region?'<div class="card"><h4>'+esc(d.region.name)+'</h4>'+attrs+(matched?'<button class="btn" data-action="discoverySaveRegion" '+(saved?.regionId===d.region.id||d.busy?'disabled':'')+'>'+(saved?.regionId===d.region.id?'Location saved':'Save location to My Trip')+'</button>':'<p class="muted">Browsing only. Choose My trip or match the saved destination before adding references.</p>')+
+ '<h4>'+esc(DISCOVERY_TOPICS[topic])+'</h4><label for="discoveryName">Optional place name</label><input class="field" id="discoveryName" maxlength="120" value="'+esc(d.query)+'" placeholder="e.g. restaurant or hotel name"><button class="btn primary" data-action="discoveryFindPlaces" '+disabled+'>Find matching places</button></div>':'')+
+ (saved?'<div class="row"><button class="btn" data-action="discoveryShowSaved" data-arg="regionId" '+disabled+'>View saved city</button>'+(saved.accommodationId?'<button class="btn" data-action="discoveryShowSaved" data-arg="accommodationId" '+disabled+'>View saved accommodation</button>':'')+(saved.arrivalId?'<button class="btn" data-action="discoveryShowSaved" data-arg="arrivalId" '+disabled+'>View saved arrival</button>':'')+'</div>':'')+status+
+ (d.items.length?'<div class="card"><h4>Live location results</h4>'+d.items.map(r=>'<article class="card"><h4>'+esc(r.name)+'</h4><p>'+esc(r.address||'Address unavailable')+'</p><p class="muted">'+esc(r.status==='OPERATIONAL'?'Listed as operational; hours not checked':r.status==='CLOSED_TEMPORARILY'?'Listed as temporarily closed':'Operating status unavailable')+'</p>'+(d.kind==='places'&&d.region&&matched&&r.status!=='CLOSED_TEMPORARILY'?['stay','airport','station','bus'].includes(d.topic)?'<button class="btn" data-action="discoverySaveAnchor" data-arg="'+esc(r.id)+'">'+(d.topic==='stay'?'Use as accommodation':'Use as arrival')+'</button>':d.topic==='essentials'?'':'<button class="btn" data-action="discoveryPlanVisit" data-arg="'+esc(r.id)+'">Plan this visit</button>':'')+'</article>').join('')+attrs+'</div>':'');
+}
+function discoveryPanel(){return '<details class="card" '+(discovery.scope===discoveryScope()&&discovery.code?'open':'')+'><summary>Live destination discovery</summary><div id="discoveryPanel">'+discoveryContent()+'</div></details>';}
+function discoveryTripPanel(){const saved=discoverySaved();if(!Object.hasOwn(state.trip,'locationContext'))return '';return '<details class="card"><summary>Travel locations</summary>'+(saved?'<p>Selected area · '+(saved.accommodationId?'Accommodation selected':'Accommodation not selected')+' · '+(saved.arrivalId?'Arrival selected':'Arrival not selected')+'</p><p class="muted">Only provider IDs are saved. View fresh details in Explore when connected. Distances and travel times are not yet calculated.</p>':'<p class="muted">These references belong to a previous destination. Select the new city before using them.</p>')+'<div class="row"><button class="btn" data-action="go" data-arg="explore">Explore locations</button><button class="btn" data-action="discoveryClearSaved">Remove location references</button></div></details>';}
+
 function pageExplore(){
  if(selectedGuideKey&&guideByKey(selectedGuideKey))return pageDestinationGuide(guideByKey(selectedGuideKey));
  const region=exploredRegion(), matched=region===destinationRegion()&&!!region;
- const recs=recommendPlaces(), filters=[['all','All'],...interestOptions,['walking','Walking']];
+ const recs=recommendPlaces(), filters=[['all','All'],...interestOptions,['walking','Walking'],...(discoveryOrigin()&&!demoMode&&!temporaryMode?Object.entries(DISCOVERY_TOPICS).filter(([k])=>['stay','airport','station','bus','essentials'].includes(k)):[])];
  const matches=p=>exploreFilter==='all'||p.interest===exploreFilter||(exploreFilter==='walking'&&p.name==='Local culture walk');
  const guides=guideCatalog.filter(g=>guideRegion(g)===region).map(g=>{const p=placeSeed[g.index],rank=matched?recs.find(r=>r.key===g.index):null;return {...p,key:g.index,reason:rank?.reason||'Browse this local guide; verify suitability.',learningFit:rank?.learningFit,dnaFit:rank?.dnaFit||dnaFit(p),score:rank?.score||0};});
  const choices=[...guides,...placeSeed.map((p,key)=>recs.find(r=>r.key===key)||{...p,key,score:0,reason:'General planning idea'}).filter(p=>!guideForIndex(p.key))].filter(matches).sort((a,b)=>(region&&exploreRegion!=='auto'&&!matched?Number(!!guideForIndex(b.key))-Number(!!guideForIndex(a.key)):0)||Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||learningCompare(a,b)||b.score-a.score);
  const label=exploreRegion==='custom'?exploreDestination:region?GUIDE_REGIONS[region].label:state.trip.destination||'your destination';
  return `<section class="panel"><h2>Explore ${esc(label)}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${exploreRegion==='auto'?(region?esc(guideContextDescription()):(state.trip.destination?'No single supported destination matched this trip.':'Choose a destination. No curated guides are available for this selection.')):'Browsing does not change your saved trip.'}</p><div class="view-tabs" data-tour="explore-nav"><button class="filter-btn ${exploreList==='ideas'?'active':''}" aria-pressed="${exploreList==='ideas'}" data-action="setExploreList" data-arg="ideas">Discover</button><button class="filter-btn ${exploreList==='saved'?'active':''}" aria-pressed="${exploreList==='saved'}" data-action="setExploreList" data-arg="saved">Saved places (${state.savedPlaces.length})</button></div><div ${exploreList==='ideas'?'':'hidden'}><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" data-action="setupTrip">Edit preferences</button></div></div>
- ${dnaEntryCard()}<div class="card"><form data-submit="searchExploreDestination"><label for="exploreDestination"><b>Destination</b></label><div class="row"><input class="field" id="exploreDestination" maxlength="120" value="${esc(exploreRegion==='custom'?exploreDestination:region?GUIDE_REGIONS[region].label:state.trip.destination||'')}" placeholder="Enter any city or area" required><button class="btn primary" type="submit">Explore</button></div></form><div class="filter-row category-chips">${[['auto','My trip'],...(showSampleChoices()||demoMode?Object.entries(GUIDE_REGIONS).map(([k,v])=>[k,v.label]):[])].map(([key,name])=>`<button class="filter-btn ${exploreRegion===key?'active':''}" aria-pressed="${exploreRegion===key}" data-action="selectExploreRegion" data-arg="${key}">${esc(name)}</button>`).join('')}</div><p class="muted">Explore any destination without changing your trip. Live discovery is not connected yet.</p></div>
- <div class="filter-row category-chips" aria-label="Filter activity ideas">${filters.map(([key,label])=>`<button class="filter-btn ${exploreFilter===key?'active':''}" aria-pressed="${exploreFilter===key}" data-action="selectExploreFilter" data-arg="${key}">${esc(label)}</button>`).join('')}</div><div class="row"><h3>Recommended activity ideas</h3><span class="tag">${choices.length} ideas</span></div><p class="muted">${guides.some(matches)?'Local guides and general planning ideas.':'No curated local guides for this selection yet. General planning ideas are not verified local experiences.'}</p>
+ ${dnaEntryCard()}<div class="card"><form data-submit="searchExploreDestination"><label for="exploreDestination"><b>Destination</b></label><div class="row"><input class="field" id="exploreDestination" maxlength="120" value="${esc(exploreRegion==='custom'?exploreDestination:region?GUIDE_REGIONS[region].label:state.trip.destination||'')}" placeholder="Enter any city or area" required><button class="btn primary" type="submit">Explore</button></div></form><div class="filter-row category-chips">${[['auto','My trip'],...(showSampleChoices()||demoMode?Object.entries(GUIDE_REGIONS).map(([k,v])=>[k,v.label]):[])].map(([key,name])=>`<button class="filter-btn ${exploreRegion===key?'active':''}" aria-pressed="${exploreRegion===key}" data-action="selectExploreRegion" data-arg="${key}">${esc(name)}</button>`).join('')}</div><p class="muted">Explore any destination without changing your trip. Live lookup requires a configured, invited pilot session.</p></div>
+ <div class="filter-row category-chips" aria-label="Filter activity ideas">${filters.map(([key,label])=>`<button class="filter-btn ${exploreFilter===key?'active':''}" aria-pressed="${exploreFilter===key}" data-action="selectExploreFilter" data-arg="${key}">${esc(label)}</button>`).join('')}</div>${discoveryPanel()}<div class="row"><h3>Recommended activity ideas</h3><span class="tag">${choices.length} ideas</span></div><p class="muted">${guides.some(matches)?'Local guides and general planning ideas.':'No curated local guides for this selection yet. General planning ideas are not verified local experiences.'}</p>
  <div class="recommend-grid">${choices.slice(0,exploreLimit).map(p=>guideForIndex(p.key)?guideCard({...guideForIndex(p.key),reason:p.reason,dnaFit:p.dnaFit}):`<article class="recommend-card"><div class="recommend-visual ${esc(p.interest)}" aria-hidden="true">${p.icon}</div><div class="recommend-body"><span class="muted">${esc(p.category)} · approx. ${p.duration} min</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.reason)} · General activity, not a specific venue.</p>${p.dnaFit?dnaBadge(p.dnaFit):''}<div class="recommend-actions"><button class="btn primary" data-action="addRecommendation" data-arg="${p.key}">Add to trip</button><button class="btn" data-action="savePlace" data-arg="${p.key}" ${state.savedPlaces.some(x=>x.name===p.name)?'disabled':''}>${state.savedPlaces.some(x=>x.name===p.name)?'Saved ✓':'♡ Save'}</button></div>${learningPanel(p,p.reason)}</div></article>`).join('')||'<p class="muted">No matching ideas. Try another category.</p>'}</div>${choices.length>exploreLimit?'<button class="btn" data-action="moreExplore">Show more ideas</button>':''}</div>
  <section ${exploreList==='saved'?'':'hidden'} class="saved-list"><h3>Your saved places (${state.savedPlaces.length})</h3>${state.savedPlaces.length?state.savedPlaces.map(p=>{const g=guideCatalog.find(g=>g.name===p.name);return `<div class="place"><span>${esc(p.name)}</span><div class="row">${g?`<button class="btn" data-action="openGuide" data-arg="${g.key}">View guide</button>`:''}<button class="btn" data-action="removePlaceByIndex" data-arg="${state.savedPlaces.indexOf(p)}">Remove</button></div></div>`;}).join(''):'<p class="muted">Save a place to find it again later.</p>'}</section><p class="footer">Curated facts and regional suggestions; no live routes, opening hours or amenities checked.</p></section>`;
 }
@@ -1968,7 +2069,7 @@ function applyPlanB(index,serial){
 
 /* PR-010B: pilot reports. Explicit, editable, memory-only handoff; no owner inbox,
    telemetry, automatic uploads, live data or private travel-record export. */
-const APP_RELEASE='PR-014A.2';
+const APP_RELEASE='PR-014B';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -2233,7 +2334,7 @@ function navApply(s){
   selectedGuideKey=guideByKey(s.guide)?s.guide:'';guideView=['overview','nearby','facilities','sources'].includes(s.guideView)?s.guideView:'overview';
   nearbyMode=s.nearbyMode==='personal'?'personal':'new';
   guideBackStack=(s.page==='explore'?s.guideBack:[]).map(x=>({...x}));
-  exploreFilter=s.exploreFilter;exploreRegion=s.exploreRegion||'auto';exploreDestination=s.exploreDestination||'';exploreMode=s.exploreMode;exploreList=s.exploreList;exploreLimit=s.exploreLimit;
+  resetDiscovery();exploreFilter=s.exploreFilter;exploreRegion=s.exploreRegion||'auto';exploreDestination=s.exploreDestination||'';exploreMode=s.exploreMode;exploreList=s.exploreList;exploreLimit=s.exploreLimit;
   tripView=s.tripView;tripSettingsTab=s.tripSettingsTab;tripNotice='';
   if(s.page==='trip'&&s.tripId===state.trip.id&&dayGroups().some(d=>d.key===s.day)){
    if(demoMode||temporaryMode)sampleDay=s.day;else ui.focusedDays[focusKey()]=s.day;
@@ -2320,6 +2421,7 @@ function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   const active=activeRecordForm();
   if(active&&!forceRecordRender){if(!canDiscard(active))return false;forms[active]={edit:null,notice:''};recordErrorField[active]=null;if(active==='review')reviewStep=0;else feedbackStep=0;}
   navCaptureScroll();captureRouteScroll();
+  if(current==='explore'&&p!=='explore')resetDiscovery();
   if(p==='explore'&&current!=='explore'&&!preserveGuide)selectedGuideKey='';
   if(p!=='explore')guideBackStack=[];
   if(['review','feedback'].includes(p)&&current!==p){recordTabs[p]='form';if(p==='review')reviewStep=0;else feedbackStep=0;}
@@ -2363,7 +2465,7 @@ function startNewTrip(){
  if(!dnaCanLeave())return;
  if(!confirm('Start a new trip? Your current trip and activities will be archived in your current workspace.'))return;
  if(!commitRecordChange(()=>{if(tripHasContent(state.trip,state.activities)){state.onboardingComplete=true;state.tripArchive.push({trip:clone(state.trip),activities:clone(state.activities),archivedAt:new Date().toISOString()});}state.trip=blankState().trip;state.activities=[];}))return;
- tripDirty=false;assistantMessages=[];selectedGuideKey='';exploreFilter='all';exploreRegion='auto';exploreDestination='';tripView='settings';tripSettingsTab='details';tripNotice='';go('trip',false,false,true);
+ resetDiscovery();tripDirty=false;assistantMessages=[];selectedGuideKey='';exploreFilter='all';exploreRegion='auto';exploreDestination='';tripView='settings';tripSettingsTab='details';tripNotice='';go('trip',false,false,true);
 }
 function generateItinerary() {
   const start=document.getElementById('tripStartDate').value, end=document.getElementById('tripEndDate').value;
@@ -2411,13 +2513,14 @@ function deleteMemory(memoryId) { if(!confirm('Delete this travel memory?'))retu
    at interpolation, then reject unexpected DOM structure before insertion.
    This is a template assertion, NOT a general-purpose HTML sanitizer. */
 const VIEW_TAGS=new Set('A ARTICLE B BR BUTTON DD DETAILS DIV DL DT FORM H2 H3 H4 INPUT LABEL LI OPTION P SECTION SELECT SMALL SPAN STRONG SUMMARY TEXTAREA UL'.split(' '));
-const VIEW_ATTRS=new Set('class id style role tabindex hidden disabled type value selected checked name min max maxlength minlength readonly placeholder for required novalidate autocomplete inputmode href target rel open rows data-action data-arg data-arg2 data-change data-submit data-tour data-section-key'.split(' '));
+const VIEW_ATTRS=new Set('class id style translate role tabindex hidden disabled type value selected checked name min max maxlength minlength readonly placeholder for required novalidate autocomplete inputmode href target rel open rows data-action data-arg data-arg2 data-change data-submit data-tour data-section-key'.split(' '));
 const LINK_HOSTS=new Set(['www.google.com',...Object.values(guideSources).map(s=>new URL(s.url).hostname)]);
 function validateViewElement(el){
  if(!VIEW_TAGS.has(el.tagName)||el.namespaceURI!=='http://www.w3.org/1999/xhtml')return false;
  for(const attr of Array.from(el.attributes)){
   const n=attr.name,v=attr.value;
   if(!VIEW_ATTRS.has(n)&&!/^aria-[a-z-]+$/.test(n))return false;
+  if(n==='translate'&&v!=='no')return false;
   if(n==='style'&&/url\s*\(|expression\s*\(|@|\\/i.test(v))return false;
   if(n==='href'){
    try{const u=new URL(v);if(el.tagName!=='A'||u.protocol!=='https:'||u.username||u.password||u.port||!LINK_HOSTS.has(u.hostname)||el.getAttribute('target')!=='_blank'||!el.getAttribute('rel')?.split(/\s+/).includes('noopener')||!el.getAttribute('rel')?.split(/\s+/).includes('noreferrer'))return false;}catch(e){return false;}
@@ -2474,7 +2577,16 @@ function dispatchAction(name,arg='',arg2=''){
   case 'setExploreList':if(['ideas','saved'].includes(arg)){setExploreList(arg);return true;}break;
   case 'setExploreMode':if(['all','guides','activities'].includes(arg)){setExploreMode(arg);return true;}break;
   case 'selectExploreRegion':if(arg==='auto'||Object.hasOwn(GUIDE_REGIONS,arg)){selectExploreRegion(arg);return true;}break;
-  case 'selectExploreFilter':if(arg==='walking'||arg==='all'||interestOptions.some(x=>x[0]===arg)){selectExploreFilter(arg);return true;}break;
+  case 'discoveryFindRegions':if(!arg&&!arg2)return discoveryFindRegions();break;
+  case 'discoveryFindPlaces':if(!arg&&!arg2)return discoveryFindPlaces();break;
+  case 'discoverySelectRegion':if(!arg2&&discoveryValidId(arg))return discoverySelectRegion(arg);break;
+  case 'discoverySaveRegion':if(!arg&&!arg2)return discoverySaveRegion();break;
+  case 'discoverySaveAnchor':if(!arg2&&discoveryValidId(arg))return discoverySaveAnchor(arg);break;
+  case 'discoveryShowSaved':if(!arg2)return discoveryShowSaved(arg);break;
+  case 'discoveryPlanVisit':if(!arg2&&discoveryValidId(arg))return discoveryPlanVisit(arg);break;
+  case 'discoveryClearSaved':if(!arg&&!arg2)return discoveryClearSaved();break;
+  case 'discoveryDisconnect':if(!arg&&!arg2&&current==='explore'){resetDiscovery();discoveryRender();return true;}break;
+  case 'selectExploreFilter':if(!arg2&&(arg==='walking'||arg==='all'||interestOptions.some(x=>x[0]===arg)||(discoveryOrigin()&&Object.hasOwn(DISCOVERY_TOPICS,arg)))){selectExploreFilter(arg);return true;}break;
   case 'openGuide':case 'addGuideToTrip':if(guideByKey(arg)){(name==='openGuide'?openGuide:addGuideToTrip)(arg);return true;}break;
   case 'selectNearby':if(['new','personal'].includes(arg)){selectNearby(arg);return true;}break;
   case 'quickAssistant':if(['Review my itinerary and tell me what to watch for.','Suggest alternatives if an activity changes.','Recommend activities based on my interests.','Use my approved travel memories.'].includes(arg)){quickAssistant(arg);return true;}break;
