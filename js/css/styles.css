@@ -377,3 +377,18 @@ html[data-entry-mode="yes"] body{padding-bottom:16px}
 .planb-option h3{margin:0;overflow-wrap:anywhere;min-width:0}
 .planb-option .row,.planb-actions{flex-wrap:wrap}
 .planb-panel .card p{overflow-wrap:anywhere}
+
+/* PR-013: compact travel-day dashboard; inherits every existing theme. */
+.today-panel,.today-home{min-width:0;overflow-wrap:anywhere}
+.today-clock{font-size:.9em;margin-top:0}
+.today-progress{padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-secondary);margin:12px 0}
+.today-progress small,.today-home-next small,.today-list-item small{display:block;color:var(--muted);margin-top:5px}
+.today-home-next{padding:12px 0;margin-bottom:8px}
+.today-panel .today-next{border-left:4px solid var(--blue)}
+.today-panel .today-name{font-size:1.3em;margin:8px 0}
+.today-actions{flex-wrap:wrap;justify-content:flex-start;margin-top:12px;gap:8px}
+.today-attention ul,.today-essentials ul{margin:10px 0;padding-left:20px}
+.today-attention li,.today-essentials li{margin-bottom:6px}
+.today-list-item{display:grid;grid-template-columns:minmax(60px,auto) minmax(0,1fr);align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.today-panel .time-chip{align-self:start;text-align:center}
+@media(max-width:480px){.today-actions>.btn{flex:1 1 auto}.today-panel .row>.btn{max-width:100%}.today-panel .today-name{font-size:1.15em}}
