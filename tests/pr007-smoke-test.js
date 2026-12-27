@@ -13,7 +13,7 @@ function boot(){
 let x=boot();assert.match(x.content.innerHTML,/Saved Goa trip/);assert.match(x.content.innerHTML,/A saved activity/);
 for(const page of x.nav){page.click();assert.ok(x.content.innerHTML.length>800,page.dataset.page);}
 x.button.click();assert.equal(x.menu.hidden,false);x.nav.find(n=>n.dataset.page==='memory').click();assert.equal(x.menu.hidden,true);
-x.run("go('explore');selectExploreFilter('food')");assert.match(x.content.innerHTML,/1 ideas/);assert.match(x.content.innerHTML,/Local food experience/);assert.doesNotMatch(x.content.innerHTML.split('<div class="recommend-grid">')[1],/Candolim Beach/); // directory is a separate, collapsed manual browse area
+x.run("go('explore');selectExploreFilter('food')");assert.match(x.content.innerHTML,/1 ideas/);assert.match(x.content.innerHTML,/Local food experience/);assert.doesNotMatch(x.content.innerHTML.split('<h3>Recommended activity ideas</h3>')[1],/Candolim Beach/); // directory is a separate, collapsed manual browse area
 x.run('savePlace(2)');assert.equal(x.run('state.savedPlaces.length'),1);x.run('addRecommendation(2)');assert.equal(x.run('state.activities.length'),2);
 x.run("go('help');quickAssistant('Review my itinerary')");assert.match(x.content.innerHTML,/2 activities/);
 x.run("setPersonalisation(true);quickAssistant('Use my approved travel memories.')");assert.match(x.content.innerHTML,/Allow time for lunch/);

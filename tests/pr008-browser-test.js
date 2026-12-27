@@ -12,7 +12,7 @@ async function continueGuest(page){
   page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto(process.env.BASE_URL||'http://127.0.0.1:8765');await continueGuest(page);
   await page.locator('#sideNav [data-page="explore"]').click();
-  await page.getByRole('button',{name:'Destination guides',exact:true}).click();
+  await page.getByRole('button',{name:'Destination guides',exact:true}).click();await page.locator('details.guide-directory > summary').click();await page.locator('details.guide-directory-group').filter({hasText:'North Goa'}).locator(':scope > summary').click();
   await page.getByRole('button',{name:'Read guide for Candolim Beach',exact:true}).click();
   await page.getByRole('heading',{name:'Know before you go'}).waitFor();
   await page.getByRole('button',{name:'Facilities & transport',exact:true}).click();
@@ -32,7 +32,7 @@ async function continueGuest(page){
   for(const width of [320,390,768,1440]){
     await page.setViewportSize({width,height:840});
     await page.locator((width<=720?'#mobileNav':'#sideNav')+' [data-page="explore"]').click();
-    await page.getByRole('button',{name:'Destination guides',exact:true}).click();
+    await page.getByRole('button',{name:'Destination guides',exact:true}).click();await page.locator('details.guide-directory > summary').click();await page.locator('details.guide-directory-group').filter({hasText:'North Goa'}).locator(':scope > summary').click();
     await page.getByRole('button',{name:'Read guide for Candolim Beach',exact:true}).click();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Guide overflow at '+width);
   }
