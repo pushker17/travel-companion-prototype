@@ -13,7 +13,7 @@ const boot=()=>{
 let t=boot();
 assert.equal(t.run("guideCatalog.filter(g=>guideRegion(g)==='goa').length")>=6,true);
 assert.equal(t.run('historyActivities().length'),0,'demo completion must not be presented as actual history');
-t.run("go('explore');setExploreMode('guides')");
+t.run("go('explore');selectExploreRegion('goa');exploreLimit=100;go('explore')");
 assert.match(t.html(),/Candolim Beach/);assert.match(t.html(),/View guide/);
 t.run("openGuide('candolim')");
 for(const value of ['Know before you go','History &amp; significance','Why it is famous','Did you know?','Parking','Toilets','Documented','Open map'])assert.ok(t.html().includes(value),value);

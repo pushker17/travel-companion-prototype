@@ -831,7 +831,7 @@ function resetJourneySession(){
  navResetPending=true;
  clearPilotSession();
  journeyCategory='active';journeyLimit=8;journeyDetail=null;journeyActivityLimit=12;
- selectedGuideKey='';guideBackStack=[];nearbyMode='new';guideView='overview';exploreFilter='all';exploreMode='all';exploreList='ideas';assistantMessages=[];issue='';tripView='day';tripSettingsTab='details';tripNotice='';tripDirty=false;sampleDay='';routeScroll={};
+ selectedGuideKey='';guideBackStack=[];nearbyMode='new';guideView='overview';exploreFilter='all';exploreRegion='auto';exploreMode='all';exploreList='ideas';assistantMessages=[];issue='';tripView='day';tripSettingsTab='details';tripNotice='';tripDirty=false;sampleDay='';routeScroll={};
  for(const k of ['review','feedback']){forms[k]={edit:null,notice:''};recordTabs[k]='form';recordErrorField[k]=null;}reviewStep=0;feedbackStep=0;
 }
 function enterSample(){
@@ -1138,9 +1138,10 @@ function rescheduleActivity(index){
 let selectedGuideKey='';
 let nearbyMode='new',guideView='overview';
 function setGuideView(view){if(!['overview','nearby','facilities','sources'].includes(view))return;const planner=document.getElementById('guidePlanner');if(planner&&!planner.hidden&&!confirm('Close the unsaved add-to-trip form?'))return;guideView=view;go('explore',true,false,true);}
-let exploreFilter='all';
+let exploreFilter='all',exploreRegion='auto';
 let exploreMode='all',exploreList='ideas',exploreLimit=6;
 function setExploreList(view){if(!['ideas','saved'].includes(view))return;exploreList=view;selectedGuideKey='';go('explore',false,false,true);}
+function selectExploreRegion(key){if(key!=='auto'&&!Object.hasOwn(GUIDE_REGIONS,key))return;exploreRegion=key;exploreLimit=6;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);}
 function moreExplore(){exploreLimit+=6;go('explore');}
 function selectExploreFilter(key){exploreLimit=6;exploreFilter=key;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);}
 function setExploreMode(mode){exploreLimit=6;exploreMode=mode;selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);}
@@ -1256,13 +1257,16 @@ function addGuideToTrip(key){
 }
 function pageExplore(){
  if(selectedGuideKey&&guideByKey(selectedGuideKey))return pageDestinationGuide(guideByKey(selectedGuideKey));
- const recs=recommendPlaces(),filtered=exploreFilter==='all'?recs:recs.filter(p=>p.interest===exploreFilter);
- const filters=[['all','All ideas'],...interestOptions];
- const choices=exploreMode==='guides'?[]:filtered.filter(p=>!guideForIndex(p.key));
- return `<section class="panel"><h2>Explore ${esc(state.trip.destination||'your destination')}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${esc(guideContextDescription())}</p><div class="view-tabs" data-tour="explore-nav"><button class="filter-btn ${exploreList==='ideas'?'active':''}" aria-pressed="${exploreList==='ideas'}" data-action="setExploreList" data-arg="ideas">Discover</button><button class="filter-btn ${exploreList==='saved'?'active':''}" aria-pressed="${exploreList==='saved'}" data-action="setExploreList" data-arg="saved">Saved places (${state.savedPlaces.length})</button></div><div ${exploreList==='ideas'?'':'hidden'}><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" data-action="setupTrip">Edit preferences</button></div></div>
- ${dnaEntryCard()}<div class="guide-tabs"><button class="filter-btn ${exploreMode==='all'?'active':''}" data-action="setExploreMode" data-arg="all" aria-pressed="${exploreMode==='all'}">All ideas</button><button class="filter-btn ${exploreMode==='guides'?'active':''}" data-action="setExploreMode" data-arg="guides" aria-pressed="${exploreMode==='guides'}">Destination guides</button><button class="filter-btn ${exploreMode==='activities'?'active':''}" data-action="setExploreMode" data-arg="activities" aria-pressed="${exploreMode==='activities'}">Activity ideas</button></div>
- <div class="filter-row category-chips" aria-label="Filter activity ideas">${filters.map(([key,label])=>`<button class="filter-btn ${exploreFilter===key?'active':''}" aria-pressed="${exploreFilter===key}" data-action="selectExploreFilter" data-arg="${key}">${esc(label)}</button>`).join('')}</div>${exploreMode!=='activities'?guideDirectory(filtered):''}${exploreMode!=='guides'?`<div class="row"><h3>Recommended activity ideas</h3><span class="tag">${choices.length} ideas</span></div>
- <div class="recommend-grid">${choices.slice(0,exploreLimit).map(p=>guideForIndex(p.key)?guideCard({...guideForIndex(p.key),reason:p.reason,dnaFit:p.dnaFit}):`<article class="recommend-card"><div class="recommend-visual ${esc(p.interest)}" aria-hidden="true">${p.icon}</div><div class="recommend-body"><span class="muted">${esc(p.category)} · approx. ${p.duration} min</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.reason)} · General activity, not a specific venue.</p>${p.dnaFit?dnaBadge(p.dnaFit):''}<div class="recommend-actions"><button class="btn primary" data-action="addRecommendation" data-arg="${p.key}">Add to trip</button><button class="btn" data-action="savePlace" data-arg="${p.key}" ${state.savedPlaces.some(x=>x.name===p.name)?'disabled':''}>${state.savedPlaces.some(x=>x.name===p.name)?'Saved ✓':'♡ Save'}</button></div>${learningPanel(p,p.reason)}</div></article>`).join('')||'<p class="muted">No matching ideas. Try another category.</p>'}</div>${choices.length>exploreLimit?'<button class="btn" data-action="moreExplore">Show more ideas</button>':''}`:''}</div>
+ const region=exploreRegion==='auto'?destinationRegion():exploreRegion, matched=region===destinationRegion()&&!!region;
+ const recs=recommendPlaces(), filters=[['all','All'],...interestOptions,['walking','Walking']];
+ const matches=p=>exploreFilter==='all'||p.interest===exploreFilter||(exploreFilter==='walking'&&p.name==='Local culture walk');
+ const guides=guideCatalog.filter(g=>guideRegion(g)===region).map(g=>{const p=placeSeed[g.index],rank=matched?recs.find(r=>r.key===g.index):null;return {...p,key:g.index,reason:rank?.reason||'Browse this local guide; verify suitability.',learningFit:rank?.learningFit,dnaFit:rank?.dnaFit||dnaFit(p),score:rank?.score||0};});
+ const choices=[...guides,...placeSeed.map((p,key)=>recs.find(r=>r.key===key)||{...p,key,score:0,reason:'General planning idea'}).filter(p=>!guideForIndex(p.key))].filter(matches).sort((a,b)=>Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||learningCompare(a,b)||b.score-a.score);
+ const label=region?GUIDE_REGIONS[region].label:state.trip.destination||'your destination';
+ return `<section class="panel"><h2>Explore ${esc(label)}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${exploreRegion==='auto'?esc(guideContextDescription()):'Browsing does not change your saved trip.'}</p><div class="view-tabs" data-tour="explore-nav"><button class="filter-btn ${exploreList==='ideas'?'active':''}" aria-pressed="${exploreList==='ideas'}" data-action="setExploreList" data-arg="ideas">Discover</button><button class="filter-btn ${exploreList==='saved'?'active':''}" aria-pressed="${exploreList==='saved'}" data-action="setExploreList" data-arg="saved">Saved places (${state.savedPlaces.length})</button></div><div ${exploreList==='ideas'?'':'hidden'}><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" data-action="setupTrip">Edit preferences</button></div></div>
+ ${dnaEntryCard()}<div class="card"><b>Destination</b><div class="filter-row category-chips">${[['auto','My trip'],...Object.entries(GUIDE_REGIONS).map(([k,v])=>[k,v.label])].map(([key,name])=>`<button class="filter-btn ${exploreRegion===key?'active':''}" aria-pressed="${exploreRegion===key}" data-action="selectExploreRegion" data-arg="${key}">${esc(name)}</button>`).join('')}</div></div>
+ <div class="filter-row category-chips" aria-label="Filter activity ideas">${filters.map(([key,label])=>`<button class="filter-btn ${exploreFilter===key?'active':''}" aria-pressed="${exploreFilter===key}" data-action="selectExploreFilter" data-arg="${key}">${esc(label)}</button>`).join('')}</div><div class="row"><h3>Recommended activity ideas</h3><span class="tag">${choices.length} ideas</span></div><p class="muted">${guides.some(matches)?'Local guides and general planning ideas.':'No curated local guides for this selection yet. General planning ideas are not verified local experiences.'}</p>
+ <div class="recommend-grid">${choices.slice(0,exploreLimit).map(p=>guideForIndex(p.key)?guideCard({...guideForIndex(p.key),reason:p.reason,dnaFit:p.dnaFit}):`<article class="recommend-card"><div class="recommend-visual ${esc(p.interest)}" aria-hidden="true">${p.icon}</div><div class="recommend-body"><span class="muted">${esc(p.category)} · approx. ${p.duration} min</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.reason)} · General activity, not a specific venue.</p>${p.dnaFit?dnaBadge(p.dnaFit):''}<div class="recommend-actions"><button class="btn primary" data-action="addRecommendation" data-arg="${p.key}">Add to trip</button><button class="btn" data-action="savePlace" data-arg="${p.key}" ${state.savedPlaces.some(x=>x.name===p.name)?'disabled':''}>${state.savedPlaces.some(x=>x.name===p.name)?'Saved ✓':'♡ Save'}</button></div>${learningPanel(p,p.reason)}</div></article>`).join('')||'<p class="muted">No matching ideas. Try another category.</p>'}</div>${choices.length>exploreLimit?'<button class="btn" data-action="moreExplore">Show more ideas</button>':''}</div>
  <section ${exploreList==='saved'?'':'hidden'} class="saved-list"><h3>Your saved places (${state.savedPlaces.length})</h3>${state.savedPlaces.length?state.savedPlaces.map(p=>{const g=guideCatalog.find(g=>g.name===p.name);return `<div class="place"><span>${esc(p.name)}</span><div class="row">${g?`<button class="btn" data-action="openGuide" data-arg="${g.key}">View guide</button>`:''}<button class="btn" data-action="removePlaceByIndex" data-arg="${state.savedPlaces.indexOf(p)}">Remove</button></div></div>`;}).join(''):'<p class="muted">Save a place to find it again later.</p>'}</section><p class="footer">Curated facts and regional suggestions; no live routes, opening hours or amenities checked.</p></section>`;
 }
 function assistantResponse(question) {
@@ -1880,7 +1884,7 @@ function applyPlanB(index,serial){
 
 /* PR-010B: pilot reports. Explicit, editable, memory-only handoff; no owner inbox,
    telemetry, automatic uploads, live data or private travel-record export. */
-const APP_RELEASE='PR-014A';
+const APP_RELEASE='PR-014A.1';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -2047,7 +2051,7 @@ function navSnapshot(){
  return {scope:navScope,page:current,key:routeKey(current),entry:entryPending,account:inAccountMode(),sample:demoMode,temp:temporaryMode,
   scroll:Math.max(0,Number(window.scrollY)||0),tripView,tripSettingsTab,day:current==='trip'?focusedDay():null,tripId:current==='trip'?state.trip.id:null,
   guide:current==='explore'?selectedGuideKey:'',guideView,nearbyMode,guideBack:current==='explore'?guideBackStack.map(x=>({...x})):[],
-  exploreFilter,exploreMode,exploreList,exploreLimit,journeyCategory,journeyLimit,journeyActivityLimit,journeyIndex:j?journeyDetail:null,journeyId:j?.trip?.id??null,
+  exploreFilter,exploreRegion,exploreMode,exploreList,exploreLimit,journeyCategory,journeyLimit,journeyActivityLimit,journeyIndex:j?journeyDetail:null,journeyId:j?.trip?.id??null,
   recordTab:['review','feedback'].includes(current)?recordTabs[current]:null,overlay:null};
 }
 function navIdentity(s){return s.page==='explore'?'explore:'+s.guide:s.page==='journeys'?'journeys:'+String(s.journeyIndex):s.page==='trip'?'trip:'+s.tripView+(s.tripView==='settings'?':'+s.tripSettingsTab:''):s.page;}
@@ -2145,7 +2149,7 @@ function navApply(s){
   selectedGuideKey=guideByKey(s.guide)?s.guide:'';guideView=['overview','nearby','facilities','sources'].includes(s.guideView)?s.guideView:'overview';
   nearbyMode=s.nearbyMode==='personal'?'personal':'new';
   guideBackStack=(s.page==='explore'?s.guideBack:[]).map(x=>({...x}));
-  exploreFilter=s.exploreFilter;exploreMode=s.exploreMode;exploreList=s.exploreList;exploreLimit=s.exploreLimit;
+  exploreFilter=s.exploreFilter;exploreRegion=s.exploreRegion||'auto';exploreMode=s.exploreMode;exploreList=s.exploreList;exploreLimit=s.exploreLimit;
   tripView=s.tripView;tripSettingsTab=s.tripSettingsTab;tripNotice='';
   if(s.page==='trip'&&s.tripId===state.trip.id&&dayGroups().some(d=>d.key===s.day)){
    if(demoMode||temporaryMode)sampleDay=s.day;else ui.focusedDays[focusKey()]=s.day;
@@ -2274,7 +2278,7 @@ function startNewTrip(){
  if(!dnaCanLeave())return;
  if(!confirm('Start a new trip? Your current trip and activities will be archived in your current workspace.'))return;
  if(!commitRecordChange(()=>{if(tripHasContent(state.trip,state.activities))state.tripArchive.push({trip:clone(state.trip),activities:clone(state.activities),archivedAt:new Date().toISOString()});state.trip=blankState().trip;state.activities=[];}))return;
- tripDirty=false;assistantMessages=[];selectedGuideKey='';exploreFilter='all';tripView='settings';tripSettingsTab='details';tripNotice='';go('trip',false,false,true);
+ tripDirty=false;assistantMessages=[];selectedGuideKey='';exploreFilter='all';exploreRegion='auto';tripView='settings';tripSettingsTab='details';tripNotice='';go('trip',false,false,true);
 }
 function generateItinerary() {
   const start=document.getElementById('tripStartDate').value, end=document.getElementById('tripEndDate').value;
@@ -2382,7 +2386,8 @@ function dispatchAction(name,arg='',arg2=''){
   case 'setGuideView':if(['overview','nearby','facilities','sources'].includes(arg)){setGuideView(arg);return true;}break;
   case 'setExploreList':if(['ideas','saved'].includes(arg)){setExploreList(arg);return true;}break;
   case 'setExploreMode':if(['all','guides','activities'].includes(arg)){setExploreMode(arg);return true;}break;
-  case 'selectExploreFilter':if(arg==='all'||interestOptions.some(x=>x[0]===arg)){selectExploreFilter(arg);return true;}break;
+  case 'selectExploreRegion':if(arg==='auto'||Object.hasOwn(GUIDE_REGIONS,arg)){selectExploreRegion(arg);return true;}break;
+  case 'selectExploreFilter':if(arg==='walking'||arg==='all'||interestOptions.some(x=>x[0]===arg)){selectExploreFilter(arg);return true;}break;
   case 'openGuide':case 'addGuideToTrip':if(guideByKey(arg)){(name==='openGuide'?openGuide:addGuideToTrip)(arg);return true;}break;
   case 'selectNearby':if(['new','personal'].includes(arg)){selectNearby(arg);return true;}break;
   case 'quickAssistant':if(['Review my itinerary and tell me what to watch for.','Suggest alternatives if an activity changes.','Recommend activities based on my interests.','Use my approved travel memories.'].includes(arg)){quickAssistant(arg);return true;}break;
