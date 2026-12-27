@@ -59,7 +59,7 @@ function optionalNumeric(obj,key){return obj[key]==null||((typeof obj[key]==='nu
 function validDateValue(s){if(s==null||s==='')return true;if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+'T00:00:00Z');return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===s;}
 function validClock(s){return s==null||s===''||(typeof s==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(s));}
 const JOURNEY_OUTCOMES=Object.freeze({completed:'Completed',cancelled:'Cancelled',postponed:'Postponed'});
-function validateTripShape(t){return plainRecord(t)&&(!Object.hasOwn(t,'lifecycle')||(typeof t.lifecycle==='string'&&Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle)))&&(!Object.hasOwn(t,'dna')||validDna(t.dna))&&(!Object.hasOwn(t,'locationContext')||validLocationContext(t.locationContext))&&fieldsAreStrings(t,['id','name','dates','type','destination','travellerType','pace','budgetRange','startDate','endDate'])&&validDateValue(t.startDate)&&validDateValue(t.endDate)&&optionalNumeric(t,'travellerCount')&&(t.interests==null||(Array.isArray(t.interests)&&t.interests.length<=100&&t.interests.every(v=>typeof v==='string')));}
+function validateTripShape(t){return plainRecord(t)&&(!Object.hasOwn(t,'lifecycle')||(typeof t.lifecycle==='string'&&Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle)))&&(!Object.hasOwn(t,'dna')||validDna(t.dna))&&(!Object.hasOwn(t,'locationContext')||validLocationContext(t.locationContext))&&(!Object.hasOwn(t,'journeyContext')||validJourneyContext(t.journeyContext))&&fieldsAreStrings(t,['id','name','dates','type','destination','travellerType','pace','budgetRange','startDate','endDate'])&&validDateValue(t.startDate)&&validDateValue(t.endDate)&&optionalNumeric(t,'travellerCount')&&(t.interests==null||(Array.isArray(t.interests)&&t.interests.length<=100&&t.interests.every(v=>typeof v==='string')));}
 function validateActivityShape(a){return plainRecord(a)&&(!Object.hasOwn(a,'discoveryPlaceId')||discoveryValidId(a.discoveryPlaceId))&&fieldsAreStrings(a,['id','title','status','dayDate','startTime','timing','category','guideKey','statusReason','statusChangedAt','recommendationReason'])&&validDateValue(a.dayDate)&&optionalNumeric(a,'durationMinutes')&&optionalBool(a,'completionConfirmed')&&optionalBool(a,'generated');}
 function validateStateShape(o){
  if(!plainRecord(o)||o.schemaVersion!==1||!validJsonTree(o)||(Object.hasOwn(o,'onboardingComplete')&&typeof o.onboardingComplete!=='boolean'))return false;
@@ -728,7 +728,7 @@ function rememberDay(key){
  const k=focusKey();delete ui.focusedDays[k];ui.focusedDays[k]=key;
  const keys=Object.keys(ui.focusedDays);if(keys.length>100)delete ui.focusedDays[keys[0]];saveUi();
 }
-function tripCanLeave(){return !tripDirty||confirm('Discard unsaved trip settings or activity details?');}
+function tripCanLeave(){return !tripDirty||confirm('Discard unsaved trip settings, journey locations or activity details?');}
 function setTripView(view){
  if(!['day','overview','settings'].includes(view))return;
  if(current==='trip'&&!tripCanLeave())return;
@@ -743,7 +743,7 @@ function goToday(){const i=dayGroups().findIndex(d=>d.key===dateKey(new Date()))
 function updateDayButtons(){} // older disclosure listener is harmless on the focused view
 function setAllDays(open){setTripView(open?'overview':'day');}
 function setupTrip(){tripSettingsTab='details';setTripView('settings');}
-function setSettingsTab(tab){if(!['details','build','manual'].includes(tab)||!tripCanLeave())return;tripDirty=false;tripSettingsTab=tab;tripView='settings';go('trip',false,false,true);}
+function setSettingsTab(tab){if(!['details','build','manual','locations'].includes(tab)||!tripCanLeave())return;tripDirty=false;tripSettingsTab=tab;tripView='settings';go('trip',false,false,true);}
 function openManualForDay(){tripSettingsTab='manual';setTripView('settings');}
 
 let renderedRoute='home',routeScroll={},guideBackStack=[];
@@ -1112,7 +1112,7 @@ function pageJourneys(){
   const e=getJourney(journeyDetail);if(!e){journeyDetail=null;return pageJourneys();}
   const done=e.activities.filter(a=>a.status==='Completed').length;
   const label=JOURNEY_CATEGORIES[e.category];
-  return `<section class="panel journey-library"><button class="btn" data-action="backJourneys">← Back to my journeys</button><div class="row"><div><h2>${esc(e.trip.name||'Untitled trip')}</h2><p class="muted">${esc(e.trip.destination||'Destination not set')} · ${esc(journeyDateText(e.trip))}</p></div><span class="tag">${label}</span></div><p>${done} of ${e.activities.length} activities marked completed.${e.index===-1?' This is your current trip.':' This is an archived trip; viewing it does not change your current plan.'}</p><div class="row">${canResumeJourney(e)?`<button class="btn primary" data-action="resumeJourney" data-arg="${e.index}">${e.index===-1?'Open current trip':e.category==='past'?'Reopen trip':'Resume trip'}</button>`:''}${e.trip.id?`<button class="btn" data-action="reviewJourney" data-arg="${e.index}">Review this trip</button>`:''}</div>${lifecycleControls(e)}
+  return `<section class="panel journey-library"><button class="btn" data-action="backJourneys">← Back to my journeys</button><div class="row"><div><h2>${esc(e.trip.name||'Untitled trip')}</h2><p class="muted">${esc(e.trip.destination||'Destination not set')} · ${esc(journeyDateText(e.trip))}</p></div><span class="tag">${label}</span></div><p>${done} of ${e.activities.length} activities marked completed.${e.index===-1?' This is your current trip.':' This is an archived trip; viewing it does not change your current plan.'}</p><div class="row">${canResumeJourney(e)?`<button class="btn primary" data-action="resumeJourney" data-arg="${e.index}">${e.index===-1?'Open current trip':e.category==='past'?'Reopen trip':'Resume trip'}</button>`:''}${e.trip.id?`<button class="btn" data-action="reviewJourney" data-arg="${e.index}">Review this trip</button>`:''}</div>${lifecycleControls(e)}${journeyArchiveLocations(e.trip)}
   <section class="card"><h3>Activities</h3>${e.activities.length?e.activities.slice(0,journeyActivityLimit).map(a=>`<div class="journey-row"><div><b>${esc(a.title||'Untitled activity')}</b><small>${esc(a.dayDate||'No date')}${a.startTime?' · '+esc(a.startTime):''}</small></div><span class="tag">${esc(a.status||'Not set')}</span></div>`).join(''):'<p class="muted">No activities saved.</p>'}
   ${e.activities.length>journeyActivityLimit?`<button class="btn" data-action="journeyMoreActivities">Show more activities (${Math.min(journeyActivityLimit,e.activities.length)} of ${e.activities.length})</button>`:''}</section><p class="muted">Past dates do not mean all activities were completed. The saved outcomes above are the record.</p></section>`;
  }
@@ -1145,6 +1145,112 @@ function pageHome(){
  <div class="quick-grid"><button class="quick-card" data-action="go" data-arg="explore"><span class="quick-icon peach">⌖</span><strong>Explore places</strong><small>Stories and ideas</small></button><button class="quick-card" data-action="go" data-arg="help"><span class="quick-icon lilac">✦</span><strong>Ask Companion</strong><small>Help with your plans</small></button><button class="quick-card" data-action="openHelpCenter"><span class="quick-icon">?</span><strong>How to use the app</strong><small>Help and guided tour</small></button></div>
  <div class="row welcome-actions">${tourButton()}</div><p class="footer">${inAccountMode()?'Account records stay in this session until you choose Save to account.':'Your data stays in this browser.'} No live travel information is fetched.</p>`;
 }
+/* PR-014C: user-entered location context and route-readiness, independent of any
+   discovery provider. No lookup, geocoding, traffic, coordinate or API calls. */
+const JOURNEY_ARRIVAL_TYPES=Object.freeze({airport:'Airport',station:'Railway station',bus:'Bus terminal',road:'Road arrival',other:'Other'});
+const JOURNEY_MODES=Object.freeze({car:'Car / self-drive',taxi:'Taxi / ride',public:'Public transport',walk:'Walking',other:'Other / undecided'});
+function journeyText(v,max=120){return typeof v==='string'&&v.length<=max&&v===v.trim()&&!/[\x00-\x1f\x7f]/.test(v);}
+function journeyDestination(t=state.trip){
+ const v=String(t.destination||'').trim();
+ return journeyText(v)&&v&&v.toLowerCase()!=='destination to be confirmed'?v:'';
+}
+function journeyNorm(v){return String(v||'').trim().toLowerCase().replace(/\s+/g,' ');}
+function validJourneyContext(v){
+ if(!plainRecord(v)||!Object.keys(v).every(k=>['destination','stayName','stayArea','arrivalName','arrivalArea','arrivalType','mode','transfer'].includes(k)))return false;
+ if(!journeyText(v.destination)||!v.destination||!['stayName','stayArea','arrivalName','arrivalArea'].every(k=>journeyText(v[k]))||
+ ![v.stayName,v.stayArea,v.arrivalName,v.arrivalArea].some(Boolean)||typeof v.mode!=='string'||!Object.hasOwn(JOURNEY_MODES,v.mode)||
+ !(typeof v.arrivalType==='string'&&(v.arrivalType===''||Object.hasOwn(JOURNEY_ARRIVAL_TYPES,v.arrivalType)))||(!v.arrivalName&&(v.arrivalArea||v.arrivalType))||(v.arrivalName&&!v.arrivalType))return false;
+ if(!Object.hasOwn(v,'transfer'))return true;
+ const a=v.transfer;
+ return !!v.stayName&&!!v.arrivalName&&v.mode!=='other'&&plainRecord(a)&&Object.keys(a).every(k=>['distanceKm','minutes'].includes(k))&&Object.keys(a).length>0&&
+ (!Object.hasOwn(a,'distanceKm')||(typeof a.distanceKm==='number'&&Number.isFinite(a.distanceKm)&&a.distanceKm>=0&&a.distanceKm<=5000))&&
+ (!Object.hasOwn(a,'minutes')||(Number.isInteger(a.minutes)&&a.minutes>=1&&a.minutes<=4320));
+}
+function journeyCurrent(t=state.trip){
+ const v=t.journeyContext,d=journeyDestination(t);
+ return d&&validJourneyContext(v)&&journeyNorm(v.destination)===journeyNorm(d)?v:null;
+}
+function journeyAnchorFields(v){return ['stayName','stayArea','arrivalName','arrivalArea','arrivalType','mode'].map(k=>v[k]);}
+function journeyLocationForm(){
+ const d=journeyDestination(),old=state.trip.journeyContext,v=journeyCurrent()||{},t=v.transfer||{};
+ if(!d)return '<section class="card"><h3>Journey locations</h3><p>Save your trip destination first, then add your accommodation and arrival hub.</p><button class="btn primary" data-action="setSettingsTab" data-arg="details">Edit trip details</button></section>';
+ const field=(id,label,value,placeholder='')=>'<label for="'+id+'"><b>'+label+'</b><input class="field" id="'+id+'" maxlength="120" autocomplete="off" value="'+esc(value||'')+'" placeholder="'+placeholder+'"></label>';
+ const modes=Object.entries(JOURNEY_MODES).map(([k,l])=>'<option value="'+k+'" '+(k===(v.mode||effectiveDna().transport||'other')?'selected':'')+'>'+l+'</option>').join('');
+ const types='<option value="">Choose when arrival is entered</option>'+Object.entries(JOURNEY_ARRIVAL_TYPES).map(([k,l])=>'<option value="'+k+'" '+(v.arrivalType===k?'selected':'')+'>'+l+'</option>').join('');
+ return '<section class="card journey-location-card"><h3>Journey locations · '+esc(d)+'</h3>'+
+ (old&&!journeyCurrent()?'<p class="callout">Saved locations belong to '+esc(old.destination)+'. They are inactive for this destination. Saving here replaces those details only.</p>':'')+
+ '<p class="muted">Enter the names and localities you know. They are your trip notes, not verified addresses. Do not enter booking references, room numbers or personal contact details.</p>'+
+ '<form data-submit="saveJourneyContext" id="journeyLocationForm"><h4>Accommodation</h4>'+field('journeyStayName','Hotel / accommodation name',v.stayName,'e.g. your hotel name')+field('journeyStayArea','Locality or neighbourhood',v.stayArea,'e.g. Viman Nagar')+
+ '<h4>Arrival</h4><label for="journeyArrivalType"><b>Arrival type</b><select class="field" id="journeyArrivalType">'+types+'</select></label>'+field('journeyArrivalName','Airport, station or other arrival point',v.arrivalName,'e.g. your arrival airport')+field('journeyArrivalArea','Arrival locality (optional)',v.arrivalArea)+
+ '<label for="journeyMode"><b>Transfer mode</b><select class="field" id="journeyMode">'+modes+'</select></label>'+
+ '<details class="card" '+(t.distanceKm!==undefined||t.minutes!==undefined?'open':'')+'><summary>Arrival to accommodation estimate (optional)</summary><p class="muted">Enter an estimate you already know. The app does not calculate road distance, traffic or journey time yet. Estimates are cleared if saved locations or mode change.</p><div class="grid"><label for="journeyKm"><b>Distance (km)</b><input class="field" id="journeyKm" inputmode="decimal" maxlength="10" value="'+esc(t.distanceKm??'')+'" placeholder="Unknown"></label><label for="journeyMinutes"><b>Time (minutes)</b><input class="field" id="journeyMinutes" inputmode="numeric" maxlength="4" value="'+esc(t.minutes??'')+'" placeholder="Unknown"></label></div></details>'+
+ '<div class="row"><button class="btn primary" type="submit">Save journey locations</button>'+(old?'<button class="btn" type="button" data-action="clearJourneyContext">Remove manual locations</button>':'')+'</div></form>'+
+ '<p class="muted">'+(demoMode||temporaryMode?'Practice or temporary session only; changes are not saved to personal trips.':inAccountMode()?'Changes are staged in your account workspace. Use Save to account to sync.':'Saved as part of this trip on this device.')+'</p></section>';
+}
+function journeyCanEdit(){return !entryPending&&!accountBusy()&&!storageReadFailed&&current==='trip'&&tripView==='settings'&&tripSettingsTab==='locations';}
+function saveJourneyContext(){
+ if(!journeyCanEdit())return false;
+ const destination=journeyDestination();if(!destination)return false;
+ const read=k=>String(document.getElementById(k)?.value||'').trim();
+ const v={destination,stayName:read('journeyStayName'),stayArea:read('journeyStayArea'),arrivalName:read('journeyArrivalName'),arrivalArea:read('journeyArrivalArea'),arrivalType:read('journeyArrivalType'),mode:read('journeyMode')};
+ if(!validJourneyContext(v)){alert('Enter a hotel, locality or arrival point. Choose an arrival type when entering an arrival point. Use at most 120 characters per field.');return false;}
+ const km=read('journeyKm'),mins=read('journeyMinutes'),old=state.trip.journeyContext,prior=journeyCurrent();
+ const changed=!!old&&(!prior||JSON.stringify(journeyAnchorFields(prior))!==JSON.stringify(journeyAnchorFields(v)));
+ if(changed&&(km||mins)){
+  if(!confirm('The transfer endpoints or mode changed. Save the new locations and clear the previous transfer estimate? You can enter a new estimate after saving.'))return false;
+ }else if(km||mins){
+  if((km&&!/^\d{1,4}(?:\.\d{1,3})?$/.test(km))||(mins&&!/^\d{1,4}$/.test(mins))){alert('Enter a non-negative distance in kilometres (up to 3 decimals) and a whole number of minutes.');return false;}
+  v.transfer={...(km?{distanceKm:Number(km)}:{}),...(mins?{minutes:Number(mins)}:{})};
+  if(!validJourneyContext(v)){alert('Estimates need both named locations, a specific mode, distance 0–5,000 km and time 1–4,320 minutes (if entered).');return false;}
+ }
+ if(old&&!prior&&!confirm('Replace the inactive manual locations saved for '+old.destination+' with locations for '+destination+'? Existing trip activities and live references are retained.'))return false;
+ if(!commitRecordChange(()=>{state.trip.journeyContext=v;state.onboardingComplete=true;}))return false;
+ tripDirty=false;tripNotice='Journey locations saved. '+(changed?'Previous transfer estimate cleared. ':'')+'No itinerary activities were changed.';
+ go('trip',false,false,false);return true;
+}
+function clearJourneyContext(){
+ if(!journeyCanEdit()||!Object.hasOwn(state.trip,'journeyContext')||!confirm('Remove manual journey locations and the transfer estimate for this trip? Other trip records and live location references stay unchanged.'))return false;
+ if(!commitRecordChange(()=>{delete state.trip.journeyContext;}))return false;
+ tripDirty=false;tripNotice='Manual journey locations removed.';go('trip',false,false,false);return true;
+}
+function journeyTransferText(v){
+ if(!v||!v.arrivalName||!v.stayName)return 'Add both arrival and accommodation names to prepare a transfer.';
+ if(!v.transfer)return 'Distance and travel time unknown. No route provider is connected.';
+ const a=v.transfer;
+ return 'Your estimate · '+(a.distanceKm!==undefined?a.distanceKm+' km':'distance unknown')+' · '+(a.minutes!==undefined?a.minutes+' min':'time unknown')+' · '+JOURNEY_MODES[v.mode]+'. Not a live route.';
+}
+function journeyArchiveLocations(t){
+ const v=journeyCurrent(t);
+ if(!t.journeyContext)return '';
+ return '<details class="card journey-location-card"><summary>Saved journey locations</summary>'+(v?'<p><b>Accommodation:</b> '+esc(v.stayName||'Not entered')+(v.stayArea?' · '+esc(v.stayArea):'')+'</p><p><b>Arrival:</b> '+esc(v.arrivalName||'Not entered')+(v.arrivalName?' · '+esc(JOURNEY_ARRIVAL_TYPES[v.arrivalType]):'')+(v.arrivalArea?' · '+esc(v.arrivalArea):'')+'</p><p>'+esc(journeyTransferText(v))+'</p>':'<p class="muted">These manual locations belong to a previous destination ('+esc(t.journeyContext.destination)+') and are inactive.</p>')+'</details>';
+}
+function journeyLocationSummary(items){
+ const d=journeyDestination(),v=journeyCurrent(),old=state.trip.journeyContext;
+ if(!d&&!old)return '';
+ const arrival=v?.arrivalName||'';
+ const planned=items.filter(a=>a.status==='Planned').slice().sort((a,b)=>(a.startTime||'99:99').localeCompare(b.startTime||'99:99'));
+ const route=v?.stayName&&planned.length?'<h4>Accommodation to planned visits</h4>'+(planned.length>4?'<p class="muted">First four planned visits shown.</p>':'')+'<ul>'+planned.slice(0,4).map(a=>{const g=guideByKey(a.guideKey);return '<li>'+esc(a.title||'Untitled activity')+(g&&guideInTrip(g)?' · '+esc(g.area):' · exact venue/location not verified')+' · distance and time unknown</li>';}).join('')+'</ul>':'';
+ return '<details class="card journey-location-card"><summary>Journey locations'+(v?' · '+esc(v.stayArea||v.stayName||v.arrivalName):'')+'</summary>'+
+ (old&&!v?'<p class="callout">Manual locations saved for '+esc(old.destination)+' are inactive here.</p>':'')+
+ (v?'<dl><dt>Accommodation</dt><dd>'+esc(v.stayName||'Not entered')+(v.stayArea?' · '+esc(v.stayArea):'')+'</dd><dt>Arrival</dt><dd>'+esc(arrival||'Not entered')+(arrival?' · '+esc(JOURNEY_ARRIVAL_TYPES[v.arrivalType]):'')+(v.arrivalArea?' · '+esc(v.arrivalArea):'')+'</dd><dt>Arrival transfer</dt><dd>'+esc(journeyTransferText(v))+'</dd></dl>'+route:'<p class="muted">Add a hotel, neighbourhood or arrival point to plan your journey.</p>')+
+ '<div class="row"><button class="btn" data-action="setSettingsTab" data-arg="locations">'+(v||old?'Edit journey locations':'Add journey locations')+'</button>'+(v?.stayArea?'<button class="btn primary" data-action="journeyExplore">Explore your area</button>':'')+'</div></details>';
+}
+function journeyExplore(){
+ if(current!=='trip'||!journeyCurrent()?.stayArea||!tripCanLeave())return false;
+ tripDirty=false;resetDiscovery();exploreRegion='auto';exploreDestination='';exploreFilter='all';exploreLimit=6;exploreList='ideas';selectedGuideKey='';guideBackStack=[];go('explore',false,false,true);return true;
+}
+function journeyExploreArea(){
+ const v=journeyCurrent();if(!v?.stayArea)return '';
+ // No cross-city leakage or locality inference for different browsed destinations.
+ return exploreRegion==='auto'||(exploreRegion==='custom'&&journeyNorm(exploreDestination)===journeyNorm(v.destination))?v.stayArea:'';
+}
+function journeyGuideMatch(g,area,region){return !!g&&!!area&&guideRegion(g)===region&&journeyNorm(g.area.split(',')[0])===journeyNorm(area);}
+function journeyExploreHint(area,region){
+ if(!area)return '';
+ const matches=guideCatalog.filter(g=>journeyGuideMatch(g,area,region)).length;
+ return '<div class="card journey-location-card"><h3>Explore around '+esc(area)+'</h3><p class="muted">'+(matches?'Catalogue locality matches are highlighted below. A matching locality is not a distance or walking-time check.':'No matching curated guide in this locality yet. Activity ideas below can help you decide what to look for locally; specific venues, proximity and opening hours are not verified.')+'</p></div>';
+}
+
 function pageTrip(){
  const dates=dateRange(),validDayKeys=dates.map(dateKey),grouped=dayGroups(),key=focusedDay(grouped),selected=grouped.findIndex(d=>d.key===key);
  const summaries=grouped.map((day,idx)=>{
@@ -1170,8 +1276,8 @@ function pageTrip(){
  ${nav}
  ${tripNotice?`<div class="record-message" role="status">${esc(tripNotice)}</div>`:''}
  ${tripView==='day'?`<div class="day-nav">${dayNav}${grouped.some(d=>d.key===dateKey(new Date()))?'<button class="text-control" data-action="goToday">Today</button><button class="text-control" data-action="openToday">Today dashboard</button>':''}</div>${!dates.length?'<div class="callout">Set travel dates in Trip settings to organise your plan by day. Your activities are preserved. <button class="btn" data-action="setupTrip">Set dates</button></div>':''}${activeBody}`:tripView==='overview'?'<p class="muted">Choose any day to view its activities and warnings.</p><div class="day-overview">'+overview+'</div>':''}
- <div id="tripSettingsView" ${tripView==='settings'?'':'hidden'}><div class="view-tabs" aria-label="Trip settings">${[['details','Trip details'],['build','Build plan'],['manual','Add activity']].map(([v,l])=>`<button class="filter-btn ${tripSettingsTab===v?'active':''}" aria-pressed="${tripSettingsTab===v}" data-action="setSettingsTab" data-arg="${v}">${l}</button>`).join('')}</div><div class="card" ${tripSettingsTab==='details'?'':'hidden'}><h3>Trip details</h3><p class="muted">Choose where, when and how you want to travel.</p>${profile}${dnaEntryCard()}</div><div class="card" ${tripSettingsTab==='build'?'':'hidden'}><h3>Build your itinerary</h3>${builder}<button class="btn" data-action="setSettingsTab" data-arg="details">Edit trip details</button></div><div class="card" ${tripSettingsTab==='manual'?'':'hidden'}><h3>Add your own activity</h3>${manual}</div></div>
- ${discoveryTripPanel()}${tripHasContent(state.trip,state.activities)?lifecycleControls(getJourney(-1)):''}${tripView!=='settings'?'<div class="row trip-secondary"><button class="btn" data-action="go" data-arg="explore">Explore places</button><button class="btn" data-action="go" data-arg="review">Review trip</button></div>':''}<p class="footer">Planning warnings use estimated durations and buffers, not live travel times.</p></section>`;
+ <div id="tripSettingsView" ${tripView==='settings'?'':'hidden'}><div class="view-tabs" aria-label="Trip settings">${[['details','Trip details'],['build','Build plan'],['manual','Add activity'],['locations','Journey locations']].map(([v,l])=>`<button class="filter-btn ${tripSettingsTab===v?'active':''}" aria-pressed="${tripSettingsTab===v}" data-action="setSettingsTab" data-arg="${v}">${l}</button>`).join('')}</div><div class="card" ${tripSettingsTab==='details'?'':'hidden'}><h3>Trip details</h3><p class="muted">Choose where, when and how you want to travel.</p>${profile}${dnaEntryCard()}</div><div class="card" ${tripSettingsTab==='build'?'':'hidden'}><h3>Build your itinerary</h3>${builder}<button class="btn" data-action="setSettingsTab" data-arg="details">Edit trip details</button></div><div class="card" ${tripSettingsTab==='manual'?'':'hidden'}><h3>Add your own activity</h3>${manual}</div>${tripView==='settings'&&tripSettingsTab==='locations'?journeyLocationForm():''}</div>
+ ${tripView!=='settings'?journeyLocationSummary(tripView==='day'?active.items:[]):''}${discoveryTripPanel()}${tripHasContent(state.trip,state.activities)?lifecycleControls(getJourney(-1)):''}${tripView!=='settings'?'<div class="row trip-secondary"><button class="btn" data-action="go" data-arg="explore">Explore places</button><button class="btn" data-action="go" data-arg="review">Review trip</button></div>':''}<p class="footer">Planning warnings use estimated durations and buffers, not live travel times.</p></section>`;
 }
 
 function activityMarkup(a) {
@@ -1438,20 +1544,20 @@ function discoveryContent(){
  (d.items.length?'<div class="card"><h4>Live location results</h4>'+d.items.map(r=>'<article class="card"><h4>'+esc(r.name)+'</h4><p>'+esc(r.address||'Address unavailable')+'</p><p class="muted">'+esc(r.status==='OPERATIONAL'?'Listed as operational; hours not checked':r.status==='CLOSED_TEMPORARILY'?'Listed as temporarily closed':'Operating status unavailable')+'</p>'+(d.kind==='places'&&d.region&&matched&&r.status!=='CLOSED_TEMPORARILY'?['stay','airport','station','bus'].includes(d.topic)?'<button class="btn" data-action="discoverySaveAnchor" data-arg="'+esc(r.id)+'">'+(d.topic==='stay'?'Use as accommodation':'Use as arrival')+'</button>':d.topic==='essentials'?'':'<button class="btn" data-action="discoveryPlanVisit" data-arg="'+esc(r.id)+'">Plan this visit</button>':'')+'</article>').join('')+attrs+'</div>':'');
 }
 function discoveryPanel(){return '<details class="card" '+(discovery.scope===discoveryScope()&&discovery.code?'open':'')+'><summary>Live destination discovery</summary><div id="discoveryPanel">'+discoveryContent()+'</div></details>';}
-function discoveryTripPanel(){const saved=discoverySaved();if(!Object.hasOwn(state.trip,'locationContext'))return '';return '<details class="card"><summary>Travel locations</summary>'+(saved?'<p>Selected area · '+(saved.accommodationId?'Accommodation selected':'Accommodation not selected')+' · '+(saved.arrivalId?'Arrival selected':'Arrival not selected')+'</p><p class="muted">Only provider IDs are saved. View fresh details in Explore when connected. Distances and travel times are not yet calculated.</p>':'<p class="muted">These references belong to a previous destination. Select the new city before using them.</p>')+'<div class="row"><button class="btn" data-action="go" data-arg="explore">Explore locations</button><button class="btn" data-action="discoveryClearSaved">Remove location references</button></div></details>';}
+function discoveryTripPanel(){const saved=discoverySaved();if(!Object.hasOwn(state.trip,'locationContext'))return '';return '<details class="card"><summary>Live location references</summary>'+(saved?'<p>Selected area · '+(saved.accommodationId?'Accommodation selected':'Accommodation not selected')+' · '+(saved.arrivalId?'Arrival selected':'Arrival not selected')+'</p><p class="muted">Only provider IDs are saved. View fresh details in Explore when connected. Distances and travel times are not yet calculated.</p>':'<p class="muted">These references belong to a previous destination. Select the new city before using them.</p>')+'<div class="row"><button class="btn" data-action="go" data-arg="explore">Explore locations</button><button class="btn" data-action="discoveryClearSaved">Remove location references</button></div></details>';}
 
 function pageExplore(){
  if(selectedGuideKey&&guideByKey(selectedGuideKey))return pageDestinationGuide(guideByKey(selectedGuideKey));
- const region=exploredRegion(), matched=region===destinationRegion()&&!!region;
+ const region=exploredRegion(), matched=region===destinationRegion()&&!!region, locality=journeyExploreArea();
  const recs=recommendPlaces(), filters=[['all','All'],...interestOptions,['walking','Walking'],...(discoveryOrigin()&&!demoMode&&!temporaryMode?Object.entries(DISCOVERY_TOPICS).filter(([k])=>['stay','airport','station','bus','essentials'].includes(k)):[])];
  const matches=p=>exploreFilter==='all'||p.interest===exploreFilter||(exploreFilter==='walking'&&p.name==='Local culture walk');
- const guides=guideCatalog.filter(g=>guideRegion(g)===region).map(g=>{const p=placeSeed[g.index],rank=matched?recs.find(r=>r.key===g.index):null;return {...p,key:g.index,reason:rank?.reason||'Browse this local guide; verify suitability.',learningFit:rank?.learningFit,dnaFit:rank?.dnaFit||dnaFit(p),score:rank?.score||0};});
- const choices=[...guides,...placeSeed.map((p,key)=>recs.find(r=>r.key===key)||{...p,key,score:0,reason:'General planning idea'}).filter(p=>!guideForIndex(p.key))].filter(matches).sort((a,b)=>(region&&exploreRegion!=='auto'&&!matched?Number(!!guideForIndex(b.key))-Number(!!guideForIndex(a.key)):0)||Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||learningCompare(a,b)||b.score-a.score);
+ const guides=guideCatalog.filter(g=>guideRegion(g)===region).map(g=>{const p=placeSeed[g.index],rank=matched?recs.find(r=>r.key===g.index):null;return {...p,key:g.index,reason:[journeyGuideMatch(g,locality,region)?'Catalogue locality matches your stay area':null,rank?.reason||'Browse this local guide; verify suitability.'].filter(Boolean).join(' · '),learningFit:rank?.learningFit,dnaFit:rank?.dnaFit||dnaFit(p),score:rank?.score||0};});
+ const choices=[...guides,...placeSeed.map((p,key)=>recs.find(r=>r.key===key)||{...p,key,score:0,reason:'General planning idea'}).filter(p=>!guideForIndex(p.key))].filter(matches).sort((a,b)=>(region&&exploreRegion!=='auto'&&!matched?Number(!!guideForIndex(b.key))-Number(!!guideForIndex(a.key)):0)||Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||learningCompare(a,b)||Number(journeyGuideMatch(guideForIndex(b.key),locality,region))-Number(journeyGuideMatch(guideForIndex(a.key),locality,region))||b.score-a.score);
  const label=exploreRegion==='custom'?exploreDestination:region?GUIDE_REGIONS[region].label:state.trip.destination||'your destination';
  return `<section class="panel"><h2>Explore ${esc(label)}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${exploreRegion==='auto'?(region?esc(guideContextDescription()):(state.trip.destination?'No single supported destination matched this trip.':'Choose a destination. No curated guides are available for this selection.')):'Browsing does not change your saved trip.'}</p><div class="view-tabs" data-tour="explore-nav"><button class="filter-btn ${exploreList==='ideas'?'active':''}" aria-pressed="${exploreList==='ideas'}" data-action="setExploreList" data-arg="ideas">Discover</button><button class="filter-btn ${exploreList==='saved'?'active':''}" aria-pressed="${exploreList==='saved'}" data-action="setExploreList" data-arg="saved">Saved places (${state.savedPlaces.length})</button></div><div ${exploreList==='ideas'?'':'hidden'}><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" data-action="setupTrip">Edit preferences</button></div></div>
  ${dnaEntryCard()}<div class="card"><form data-submit="searchExploreDestination"><label for="exploreDestination"><b>Destination</b></label><div class="row"><input class="field" id="exploreDestination" maxlength="120" value="${esc(exploreRegion==='custom'?exploreDestination:region?GUIDE_REGIONS[region].label:state.trip.destination||'')}" placeholder="Enter any city or area" required><button class="btn primary" type="submit">Explore</button></div></form><div class="filter-row category-chips">${[['auto','My trip'],...(showSampleChoices()||demoMode?Object.entries(GUIDE_REGIONS).map(([k,v])=>[k,v.label]):[])].map(([key,name])=>`<button class="filter-btn ${exploreRegion===key?'active':''}" aria-pressed="${exploreRegion===key}" data-action="selectExploreRegion" data-arg="${key}">${esc(name)}</button>`).join('')}</div><p class="muted">Explore any destination without changing your trip. Live lookup requires a configured, invited pilot session.</p></div>
- <div class="filter-row category-chips" aria-label="Filter activity ideas">${filters.map(([key,label])=>`<button class="filter-btn ${exploreFilter===key?'active':''}" aria-pressed="${exploreFilter===key}" data-action="selectExploreFilter" data-arg="${key}">${esc(label)}</button>`).join('')}</div>${discoveryPanel()}<div class="row"><h3>Recommended activity ideas</h3><span class="tag">${choices.length} ideas</span></div><p class="muted">${guides.some(matches)?'Local guides and general planning ideas.':'No curated local guides for this selection yet. General planning ideas are not verified local experiences.'}</p>
- <div class="recommend-grid">${choices.slice(0,exploreLimit).map(p=>guideForIndex(p.key)?guideCard({...guideForIndex(p.key),reason:p.reason,dnaFit:p.dnaFit}):`<article class="recommend-card"><div class="recommend-visual ${esc(p.interest)}" aria-hidden="true">${p.icon}</div><div class="recommend-body"><span class="muted">${esc(p.category)} · approx. ${p.duration} min</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.reason)} · General activity, not a specific venue.</p>${p.dnaFit?dnaBadge(p.dnaFit):''}<div class="recommend-actions"><button class="btn primary" data-action="addRecommendation" data-arg="${p.key}">Add to trip</button><button class="btn" data-action="savePlace" data-arg="${p.key}" ${state.savedPlaces.some(x=>x.name===p.name)?'disabled':''}>${state.savedPlaces.some(x=>x.name===p.name)?'Saved ✓':'♡ Save'}</button></div>${learningPanel(p,p.reason)}</div></article>`).join('')||'<p class="muted">No matching ideas. Try another category.</p>'}</div>${choices.length>exploreLimit?'<button class="btn" data-action="moreExplore">Show more ideas</button>':''}</div>
+ <div class="filter-row category-chips" aria-label="Filter activity ideas">${filters.map(([key,label])=>`<button class="filter-btn ${exploreFilter===key?'active':''}" aria-pressed="${exploreFilter===key}" data-action="selectExploreFilter" data-arg="${key}">${esc(label)}</button>`).join('')}</div>${discoveryPanel()}${journeyExploreHint(locality,region)}<div class="row"><h3>Recommended activity ideas</h3><span class="tag">${choices.length} ideas</span></div><p class="muted">${guides.some(matches)?'Local guides and general planning ideas.':'No curated local guides for this selection yet. General planning ideas are not verified local experiences.'}</p>
+ <div class="recommend-grid">${choices.slice(0,exploreLimit).map(p=>guideForIndex(p.key)?guideCard({...guideForIndex(p.key),reason:p.reason,dnaFit:p.dnaFit}):`<article class="recommend-card"><div class="recommend-visual ${esc(p.interest)}" aria-hidden="true">${p.icon}</div><div class="recommend-body"><span class="muted">${esc(p.category)} · approx. ${p.duration} min</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.reason)} · General activity, not a specific venue.${locality?' Consider options in '+esc(locality)+'; proximity not checked.':''}</p>${p.dnaFit?dnaBadge(p.dnaFit):''}<div class="recommend-actions"><button class="btn primary" data-action="addRecommendation" data-arg="${p.key}">Add to trip</button><button class="btn" data-action="savePlace" data-arg="${p.key}" ${state.savedPlaces.some(x=>x.name===p.name)?'disabled':''}>${state.savedPlaces.some(x=>x.name===p.name)?'Saved ✓':'♡ Save'}</button></div>${learningPanel(p,p.reason)}</div></article>`).join('')||'<p class="muted">No matching ideas. Try another category.</p>'}</div>${choices.length>exploreLimit?'<button class="btn" data-action="moreExplore">Show more ideas</button>':''}</div>
  <section ${exploreList==='saved'?'':'hidden'} class="saved-list"><h3>Your saved places (${state.savedPlaces.length})</h3>${state.savedPlaces.length?state.savedPlaces.map(p=>{const g=guideCatalog.find(g=>g.name===p.name);return `<div class="place"><span>${esc(p.name)}</span><div class="row">${g?`<button class="btn" data-action="openGuide" data-arg="${g.key}">View guide</button>`:''}<button class="btn" data-action="removePlaceByIndex" data-arg="${state.savedPlaces.indexOf(p)}">Remove</button></div></div>`;}).join(''):'<p class="muted">Save a place to find it again later.</p>'}</section><p class="footer">Curated facts and regional suggestions; no live routes, opening hours or amenities checked.</p></section>`;
 }
 function assistantResponse(question) {
@@ -1460,6 +1566,9 @@ function assistantResponse(question) {
   const activities=state.activities||[];
   const pending=activities.filter(a=>a.status==='Planned');
   const approved=personalisationEnabled()?(state.memories||[]).filter(m=>m.approved===true&&(!m.learning||learningEligible(m))):[];
+  if(/\b(distance|transfer|route|how far|travel time|journey time|eta)\b/.test(q)&&/\b(hotel|accommodation|stay|airport|station|arrival|bus terminal)\b/.test(q)){
+    const v=journeyCurrent();return v?'For your saved arrival-to-accommodation leg in '+v.destination+': '+(v.arrivalName||'Arrival not entered')+' to '+(v.stayName||'Accommodation not entered')+'. '+journeyTransferText(v)+' For a different route or a hotel-to-visit journey, distance and time are unknown. Open My Trip → Trip settings → Journey locations to review your details.':'Open My Trip → Trip settings → Journey locations to enter your arrival and accommodation. I cannot calculate live distances or travel times without a connected route provider.';
+  }
   if(/itinerary|schedule|plan|day/.test(q) && !/alternative|rain|weather|cancel|closed|change|delay|late|memory|memories|remember|learn/.test(q)) {
     const days=dateRange();
     const next=pending.slice().sort((a,b)=>(a.startTime||'').localeCompare(b.startTime||''))[0];
@@ -2069,7 +2178,7 @@ function applyPlanB(index,serial){
 
 /* PR-010B: pilot reports. Explicit, editable, memory-only handoff; no owner inbox,
    telemetry, automatic uploads, live data or private travel-record export. */
-const APP_RELEASE='PR-014B';
+const APP_RELEASE='PR-014C';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -2572,11 +2681,13 @@ function dispatchAction(name,arg='',arg2=''){
   case 'selectJourneyCategory':if(Object.hasOwn(JOURNEY_CATEGORIES,arg)&&!arg2){selectJourneyCategory(arg);return true;}break;
   case 'viewJourney':case 'resumeJourney':case 'reviewJourney':if((arg==='-1'||indexArg(arg))&&!arg2){(name==='viewJourney'?viewJourney:name==='resumeJourney'?resumeJourney:reviewJourney)(Number(arg));return true;}break;
   case 'setTripView':if(['day','overview','settings'].includes(arg)){setTripView(arg);return true;}break;
-  case 'setSettingsTab':if(['details','build','manual'].includes(arg)){setSettingsTab(arg);return true;}break;
+  case 'setSettingsTab':if(!arg2&&['details','build','manual','locations'].includes(arg)){setSettingsTab(arg);return true;}break;
   case 'setGuideView':if(['overview','nearby','facilities','sources'].includes(arg)){setGuideView(arg);return true;}break;
   case 'setExploreList':if(['ideas','saved'].includes(arg)){setExploreList(arg);return true;}break;
   case 'setExploreMode':if(['all','guides','activities'].includes(arg)){setExploreMode(arg);return true;}break;
   case 'selectExploreRegion':if(arg==='auto'||Object.hasOwn(GUIDE_REGIONS,arg)){selectExploreRegion(arg);return true;}break;
+  case 'journeyExplore':if(!arg&&!arg2)return journeyExplore();break;
+  case 'clearJourneyContext':if(!arg&&!arg2)return clearJourneyContext();break;
   case 'discoveryFindRegions':if(!arg&&!arg2)return discoveryFindRegions();break;
   case 'discoveryFindPlaces':if(!arg&&!arg2)return discoveryFindPlaces();break;
   case 'discoverySelectRegion':if(!arg2&&discoveryValidId(arg))return discoverySelectRegion(arg);break;
@@ -2625,6 +2736,7 @@ if(document.addEventListener){
   if(e.target?.tagName!=='FORM')return;
   if(entryPending&&(current!=='account'||!['accountSend','accountVerify'].includes(e.target.dataset.submit)))return;
   switch(e.target.dataset.submit){
+   case 'saveJourneyContext':saveJourneyContext();break;
    case 'searchExploreDestination':searchExploreDestination();break;
    case 'sendAssistantMessage':sendAssistantMessage(e);break;
    case 'saveRetrospective':saveRetrospective(e);break;
