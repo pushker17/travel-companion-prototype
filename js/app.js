@@ -843,7 +843,7 @@ function sampleState(region='goa'){
 }
 function resetJourneySession(){
  resetDiscovery();
- resetDnaDraft();resetPlanB();resetItineraryEditor();resetPrioritiesEditor();learningNotice='';
+ resetDnaDraft();resetPlanB();resetItineraryEditor();resetPrioritiesEditor();resetPriorityTodaySession();learningNotice='';
  navResetPending=true;
  clearPilotSession();
  journeyCategory='active';journeyLimit=8;journeyDetail=null;journeyActivityLimit=12;
@@ -951,7 +951,7 @@ function todayGuide(){
 function refreshToday(){if(current==='today'&&!entryPending&&!accountBusy())return go('today',false,true,false);return false;}
 function pageToday(){
  const m=todayModel();
- if(m.stage!=='during')return `<section class="panel today-panel"><h2>Today</h2><p>No current trip day matches your device date. Set your dates or open your trip to plan ahead.</p><div class="row"><button class="btn primary" data-action="setupTrip">Trip settings</button><button class="btn" data-action="go" data-arg="home">Home</button></div></section>`;
+ if(m.stage!=='during')return `<section class="panel today-panel"><h2>Today</h2><p>No current trip day matches your device date. Set your dates or open your trip to plan ahead.</p><div class="row"><button class="btn primary" data-action="setupTrip">Trip settings</button><button class="btn" data-action="go" data-arg="home">Home</button><button class="btn" data-action="refreshToday">Refresh time</button></div>${priorityTodayPanel()}</section>`;
  const next=m.next,context=next||m.earlier[0]||m.unknown[0],guide=context&&activityGuide(context.a),d=effectiveDna(),action=todayNextAction(m);
  const status=(x)=>x.start===null?'Time not set':planValidDuration(x.a.durationMinutes)&&x.start<=m.mins&&x.start+Number(x.a.durationMinutes)>m.mins?'Scheduled window':x.start<m.mins?'Start passed · check status':'Upcoming';
  const list=[...m.upcoming,...m.earlier,...m.unknown].filter(x=>x!==next).slice(0,3);
@@ -965,6 +965,7 @@ function pageToday(){
  <div class="row today-actions"><button class="btn primary" data-action="${action.action}" data-arg="${esc(action.arg||'')}">${esc(action.label)}</button>${action.action!=='todayPlanB'?'<button class="btn" data-action="todayPlanB">Plan B</button>':''}</div></article>
  ${m.earlier.length||m.unknown.length||m.unassigned||m.priorPending||m.issues||m.other||m.warnings.length?`<div class="callout today-attention"><b>Needs your attention</b><ul>${m.earlier.length?'<li>'+m.earlier.length+' planned start(s) already passed — check actual status.</li>':''}${m.unknown.length?'<li>'+m.unknown.length+' activity time(s) not set.</li>':''}${m.unassigned?'<li>'+m.unassigned+' planned activity(s) outside assigned trip days.</li>':''}${m.priorPending?'<li>'+m.priorPending+' earlier-day activity(s) still planned.</li>':''}${m.issues?'<li>'+m.issues+' unresolved or partially resolved trip issue(s).</li>':''}${m.other?'<li>'+m.other+' activity record(s) with other status.</li>':''}${m.warnings.slice(0,2).map(w=>'<li>'+esc(w)+'</li>').join('')}${m.warnings.length>2?'<li>More planning warnings in My trip.</li>':''}</ul><div class="row today-actions"><button class="btn" data-action="todayDay">Review day</button><button class="btn" data-action="setTripView" data-arg="overview">All days</button></div></div>`:''}
  ${list.length?`<section class="card today-list"><div class="row"><h3>More on today’s plan</h3><button class="btn" data-action="todayDay">Full day</button></div>${list.map(x=>`<div class="today-list-item"><span class="time-chip">${esc(x.start===null?'TBD':x.a.startTime)}</span><div><b>${esc(x.a.title)}</b><small>${esc(status(x))}</small></div></div>`).join('')}${m.pending.length-(next?1:0)>list.length?'<p class="muted">More activities in My trip.</p>':''}</section>`:''}
+ ${priorityTodayPanel()}
  <section class="card today-essentials"><h3>Before you head out</h3>${guide?`<p><b>${esc(guide.name)}</b> · curated guide, current conditions not checked.</p><button class="btn" data-action="todayGuide">Facilities &amp; transport</button>`:'<p class="muted">No matched destination guide for the selected activity. Check these basics locally.</p>'}<ul>${prepare.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul>${guide?.theme==='coast'?'<p class="muted">Coastal activity: verify weather, sea conditions and local signs.</p>':''}</section>
  <div class="row today-actions"><button class="btn" data-action="go" data-arg="help">Ask Companion</button><button class="btn" data-action="go" data-arg="explore">Explore nearby ideas</button><button class="btn" data-action="go" data-arg="dna">Travel DNA</button></div><p class="footer">Local planning only. No live traffic, weather, availability or device notifications. Nothing is marked done, moved or shared automatically.</p></section>`;
 }
@@ -2624,7 +2625,7 @@ function priorityCanEdit(){return current==='priorities'&&!entryPending&&!navMov
 function resetPrioritiesEditor(){priorityEditor=null;priorityNotice='';}
 function priorityDraftPrompt(){return current==='priorities'&&priorityEditor?'Discard the open priority form? Unsaved changes will not be kept.':'';}
 function priorityCanLeave(){const prompt=priorityDraftPrompt();return !prompt||confirm(prompt);}
-function priorityHomeCard(){return priorityLocalMode()?'<section class="card"><div class="row" style="flex-wrap:wrap"><div><h3>My Priorities</h3><p class="muted">Keep track of family, bills and personal commitments.</p></div><button class="btn" data-action="go" data-arg="priorities">My Priorities →</button></div></section>':'';}
+function priorityHomeCard(){return priorityLocalMode()?'<section class="card"><div class="row" style="flex-wrap:wrap"><div><h3>My Priorities</h3><p class="muted">Keep track of family, bills and personal commitments.</p></div><div class="row" style="flex-wrap:wrap"><button class="btn" data-action="go" data-arg="priorities">My Priorities →</button><button class="btn" data-action="openPriorityToday">Today’s priorities</button></div></div></section>':'';}
 function prioritySelect(key,label,choices,selected){
  return '<label for="'+key+'">'+label+'</label><select id="'+key+'" class="field">'+Object.entries(choices).map(([k,v])=>'<option value="'+esc(k)+'" '+(selected===k?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select>';
 }
@@ -2679,7 +2680,7 @@ function pagePriorities(){
  (disabled?'<div class="callout" role="alert">Saved data requires recovery. Priority changes are blocked.</div>':'')+
  (priorityNotice?'<div class="record-message" role="status">'+esc(priorityNotice)+'</div>':'')+
  (priorityRows().length>=PRIORITY_LIMIT?'<p class="muted">Limit of '+PRIORITY_LIMIT+' priorities reached, including archived entries. Delete an entry to add another.</p>':'')+
- (priorityEditor?'':priorityTravelPanel('priorities'))+priorityForm()+'<h3>Active priorities ('+active.length+')</h3>'+(active.length?priorityList(active):'<div class="empty-state"><p>No active priorities yet. Add a commitment when you want to keep track of it.</p></div>')+
+ (priorityEditor?'':'<div class="row" style="flex-wrap:wrap"><button class="btn" data-action="openPriorityToday">Today’s priorities</button></div>'+priorityTravelPanel('priorities'))+priorityForm()+'<h3>Active priorities ('+active.length+')</h3>'+(active.length?priorityList(active):'<div class="empty-state"><p>No active priorities yet. Add a commitment when you want to keep track of it.</p></div>')+
  (archived.length?'<details class="card"><summary>Archived priorities ('+archived.length+')</summary>'+priorityList(archived)+'</details>':'')+'</section>';
 }
 function priorityOpen(key=''){
@@ -2725,13 +2726,15 @@ function priorityManage(key,action){
 }
 
 function priorityOccurrenceAction(key,dueDate,action){
- if(!priorityCanEdit()||priorityEditor||!priorityId(key)||!priorityDate(dueDate)||!['complete','snooze','unsnooze'].includes(action))return false;
+ const onToday=current==='today';
+ if(!(onToday?priorityTodayCanAct():priorityCanEdit())||priorityEditor||!priorityId(key)||!priorityDate(dueDate)||!['complete','snooze','unsnooze'].includes(action))return false;
  const p=priorityRows().find(x=>x.id===key);
  if(!p||p.archived)return false;
  const o=priorityOccurrence(p);
  if(!o||o.dueDate!==dueDate)return false; // stale or repeated button click
  const next=clone(p.occurrences||{completed:[],snooze:null});
  const now=new Date();
+ if(onToday&&!priorityTodayModel(now).visible.some(x=>x.p.id===key&&x.o.dueDate===dueDate))return false;
  let message='';
  if(action==='complete'){
   if(next.completed.length>=PRIORITY_HISTORY_LIMIT)return false;
@@ -2751,7 +2754,9 @@ function priorityOccurrenceAction(key,dueDate,action){
  if(!validPriority(updated))return false;
  if(!commitRecordChange(()=>{state.priorities=priorityRows().map(x=>x.id===key?updated:x);})){alert('Unable to save. Your existing priorities and history are unchanged.');return false;}
  if(action==='complete'){const following=priorityOccurrence(updated);message+=following?'Next scheduled occurrence: '+following.dueDate+'.':'No further occurrences on this schedule.';}
- priorityNotice=message;go('priorities',false,true,true);return true;
+ if(onToday){priorityTodayContext().notice=message;go('today',false,true,false);}
+ else{priorityNotice=message;go('priorities',false,true,true);}
+ return true;
 }
 
 /* PR-P03: a transient comparison of opted-in deadlines against saved trip dates.
@@ -2869,7 +2874,89 @@ function priorityTravelPanel(surface){
  (surface==='trip'?'<button class="btn" data-action="go" data-arg="priorities">Manage in My Priorities</button>':'<button class="btn" data-action="go" data-arg="trip">View My trip</button>')+'</details>';
 }
 
-const APP_RELEASE='PR-P03';
+/* PR-P04: device-local Today reminders. Dismissal is transient; existing
+   occurrence actions alone may persist completion or snooze. */
+let priorityTodaySession={scope:null,day:'',dismissed:new Map(),notice:''};
+function resetPriorityTodaySession(){priorityTodaySession={scope:null,day:'',dismissed:new Map(),notice:''};}
+function priorityTodayContext(now=new Date()){
+ const day=dateKey(now);
+ if(priorityTodaySession.scope!==state||priorityTodaySession.day!==day){
+  priorityTodaySession={scope:state,day,dismissed:new Map(),notice:''};
+ }
+ return priorityTodaySession;
+}
+function priorityTodayAvailable(){
+ return !entryPending&&priorityLocalMode()&&(!storageReadFailed||demoMode||temporaryMode);
+}
+function priorityTodayCanAct(){
+ return current==='today'&&!navMoving&&!accountBusy()&&priorityTodayAvailable();
+}
+function priorityTodayKey(p,o){
+ return JSON.stringify([p.id,o.dueDate,o.dueTime,o.snooze?.date||'',o.snooze?.time||'',p.recurrence]);
+}
+function priorityTodayModel(now=new Date()){
+ if(!priorityTodayAvailable())return {kind:'unavailable',visible:[],dismissed:0,snoozed:0};
+ const session=priorityTodayContext(now),day=dateKey(now),minute=priorityLocalMinute(now),due=[];
+ let snoozed=0,dismissed=0;
+ for(const p of priorityRows()){
+  if(p.archived)continue;
+  const o=priorityOccurrence(p);
+  if(!o||o.dueDate>day)continue;
+  if(o.snooze&&priorityEffective(o)>minute){snoozed++;continue;}
+  due.push({p,o,key:priorityTodayKey(p,o),status:priorityStatus(p,now,o)});
+ }
+ const keys=new Set(due.map(r=>r.key));
+ for(const [id,key] of session.dismissed)if(!keys.has(key))session.dismissed.delete(id);
+ const importance={high:0,normal:1,low:2};
+ due.sort((a,b)=>priorityEffective(a.o).localeCompare(priorityEffective(b.o))||importance[a.p.importance]-importance[b.p.importance]||a.p.id.localeCompare(b.p.id));
+ const visible=due.filter(r=>{
+  if(session.dismissed.get(r.p.id)!==r.key)return true;
+  dismissed++;return false;
+ });
+ return {kind:'ready',visible,dismissed,snoozed};
+}
+function priorityTodayDismiss(id,date){
+ if(!priorityTodayCanAct()||!priorityId(id)||!priorityDate(date))return false;
+ const now=new Date(),row=priorityTodayModel(now).visible.find(x=>x.p.id===id&&x.o.dueDate===date);
+ if(!row)return false;
+ const session=priorityTodayContext(now);
+ session.dismissed.set(id,row.key);
+ session.notice='Reminder hidden for this session today. The priority is unchanged.';
+ go('today',false,true,false);return true;
+}
+function priorityTodayRestore(){
+ if(!priorityTodayCanAct()||!priorityTodayModel().dismissed)return false;
+ const session=priorityTodayContext();
+ session.dismissed.clear();session.notice='Dismissed reminders restored.';
+ go('today',false,true,false);return true;
+}
+function priorityTodayRow({p,o,status}){
+ const action=(name,label,cls='')=>'<button type="button" class="btn '+cls+'" data-action="'+name+'" data-arg="'+esc(p.id)+'" data-arg2="'+esc(o.dueDate)+'">'+label+'</button>';
+ const dateId='prioritySnoozeDate-'+p.id,timeId='prioritySnoozeTime-'+p.id;
+ return '<article class="card" style="overflow-wrap:anywhere"><div class="row" style="flex-wrap:wrap"><div style="min-width:0"><h4>'+esc(p.title)+'</h4><p class="muted">'+esc(PRIORITY_CATEGORIES[p.category])+' · '+esc(PRIORITY_IMPORTANCE[p.importance])+' importance</p></div><span class="tag">'+esc(status)+'</span></div>'+
+ '<p><b>Scheduled occurrence:</b> '+esc(o.dueDate+(o.dueTime?' · '+o.dueTime:' · Time not set'))+'</p>'+
+ (o.snooze?'<p><b>Snoozed until:</b> '+esc(o.snooze.date+' · '+o.snooze.time)+'</p>':'')+
+ '<div class="row" style="flex-wrap:wrap">'+(priorityCompletionRows(p).length<PRIORITY_HISTORY_LIMIT?action('priorityComplete','Mark complete','primary'):'<p class="muted">Completion history limit reached. Manage in My Priorities.</p>')+action('priorityTodayDismiss','Dismiss for this session')+'</div>'+
+ '<details class="card"><summary>Snooze occurrence</summary><p class="muted">Delay this reminder only. Future repeat dates stay the same.</p>'+
+ '<label for="'+esc(dateId)+'">Snooze until date</label><input class="field" type="date" id="'+esc(dateId)+'" min="1900-01-01" max="9999-12-31" value="'+esc(o.snooze?.date||'')+'">'+
+ '<label for="'+esc(timeId)+'">Snooze until time</label><input class="field" type="time" id="'+esc(timeId)+'" value="'+esc(o.snooze?.time||'')+'">'+
+ '<div class="row" style="flex-wrap:wrap">'+action('prioritySnooze','Save snooze')+(o.snooze?action('priorityUnsnooze','Clear snooze'):'')+'</div></details></article>';
+}
+function priorityTodayPanel(){
+ const m=priorityTodayModel();
+ if(m.kind!=='ready')return '';
+ const notice=priorityTodayContext().notice,limit=5;
+ return '<section class="card today-priorities"><div class="row" style="flex-wrap:wrap"><h3>Personal priorities today</h3><span class="tag">'+m.visible.length+' visible</span></div>'+
+ '<p class="muted">Due today and overdue commitments, including ones not linked to travel. Refresh time to update. In-app only; no background alerts.</p>'+
+ (notice?'<div class="record-message" role="status">'+esc(notice)+'</div>':'')+
+ (m.visible.length?m.visible.slice(0,limit).map(priorityTodayRow).join(''):'<p>No visible priorities due today or overdue.</p>')+
+ (m.visible.length>limit?'<details class="card"><summary>More due priorities ('+(m.visible.length-limit)+')</summary>'+m.visible.slice(limit).map(priorityTodayRow).join('')+'</details>':'')+
+ (m.snoozed?'<p class="muted">'+m.snoozed+' due reminder(s) snoozed until their chosen local date and time. Manage snoozes in My Priorities.</p>':'')+
+ (m.dismissed?'<p class="muted">'+m.dismissed+' dismissed today in this session. They return on reload or a new day.</p><button class="btn" data-action="priorityTodayRestore">Restore dismissed reminders</button>':'')+
+ '<p class="muted">Dismissal does not complete a commitment. Use separate alarms for essential reminders.</p><button class="btn" data-action="go" data-arg="priorities">Manage in My Priorities</button></section>';
+}
+
+const APP_RELEASE='PR-P04';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -3361,6 +3448,9 @@ function dispatchAction(name,arg='',arg2=''){
  if(Object.hasOwn(INDEX_ACTIONS,name)&&indexArg(arg)&&arg2===''){INDEX_ACTIONS[name](Number(arg));return true;}
  switch(name){
   case 'priorityComplete':case 'prioritySnooze':case 'priorityUnsnooze':if(priorityId(arg)&&priorityDate(arg2))return priorityOccurrenceAction(arg,arg2,name.slice(8).toLowerCase());break;
+  case 'openPriorityToday':if(!arg&&!arg2&&priorityTodayAvailable())return openToday();break;
+  case 'priorityTodayDismiss':if(priorityId(arg)&&priorityDate(arg2))return priorityTodayDismiss(arg,arg2);break;
+  case 'priorityTodayRestore':if(!arg&&!arg2)return priorityTodayRestore();break;
   case 'priorityNew':if(!arg&&!arg2)return priorityOpen();break;
   case 'priorityEdit':if(!arg2&&priorityId(arg))return priorityOpen(arg);break;
   case 'priorityCancel':if(!arg&&!arg2)return priorityCancel();break;
