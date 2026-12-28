@@ -5,15 +5,19 @@ const csp=html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/i)?
 assert.ok(csp);
 const expected="default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'self'";
 assert.equal(csp.replace(/connect-src https:\/\/[a-z0-9]+\.supabase\.co;/,"connect-src 'none';"),expected);
-assert.deepEqual([...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m=>m[1]),['js/account-config.js?v=p03','js/account-client.js?v=p03','js/account.js?v=p03','js/app.js?v=p03']);
+assert.deepEqual([...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m=>m[1]),['js/account-config.js?v=p04','js/account-client.js?v=p04','js/account.js?v=p04','js/app.js?v=p04']);
 assert.equal((html.match(/<script\b/gi)||[]).length,4);
 assert.doesNotMatch(html, /\son[a-z]+\s*=/i);
-const pilotStart=app.indexOf("const APP_RELEASE='PR-P03'");
+const pilotStart=app.indexOf("const APP_RELEASE='PR-P04'");
 const block=app.slice(pilotStart,app.indexOf('const pages =',pilotStart));
-const priorityBlock=app.slice(app.indexOf('/* PR-P02: local-only priority recurrence'),pilotStart);
+const p03Start=app.indexOf('/* PR-P03:'),p04Start=app.indexOf('/* PR-P04:');
+const priorityBlock=app.slice(app.indexOf('/* PR-P02: local-only priority recurrence'),p03Start);
+const travelBlock=app.slice(p03Start,p04Start),todayBlock=app.slice(p04Start,pilotStart);
 assert.ok(block.length>6000&&block.length<30000);
 assert.ok(priorityBlock.length>6000&&priorityBlock.length<30000);
-for(const section of [block,priorityBlock])assert.doesNotMatch(section,/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage)\b\s*[.(]/);
+assert.ok(travelBlock.length>6000&&travelBlock.length<30000);
+assert.ok(todayBlock.length>3000&&todayBlock.length<18000);
+for(const section of [block,priorityBlock,travelBlock,todayBlock])assert.doesNotMatch(section,/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage)\b\s*[.(]/);
 for(const f of ['index.html','js/app.js','js/account-config.js','js/account-client.js','js/account.js','js/css/styles.css']){
  assert.doesNotMatch(read(f),/(?:sb_secret_[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[A-Z0-9]{16}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/,f+' possible secret');
 }

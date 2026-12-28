@@ -77,7 +77,7 @@ const signIn=async(t,email)=>{
  assert.equal(storage[K],guestRecord);
  // No account save or staging can send an unexpectedly injected priority record.
  const beforePriorityRequests=requests.length;
- run("state.priorities=JSON.parse(localStorage.getItem(STORAGE_KEY)).priorities;go('trip')");assert.equal(run("priorityTravelModel().kind"),'unavailable');assert.doesNotMatch(t.html,/Priorities around this trip|Private synthetic guest priority/);run("go('account')");
+ run("state.priorities=JSON.parse(localStorage.getItem(STORAGE_KEY)).priorities;go('trip')");assert.equal(run("priorityTravelModel().kind"),'unavailable');assert.doesNotMatch(t.html,/Priorities around this trip|Private synthetic guest priority/);run("go('today')");assert.equal(run("priorityTodayModel().kind"),"unavailable");assert.doesNotMatch(t.html,/Personal priorities today|Private synthetic guest priority/);assert.equal(run("dispatchAction('priorityComplete','priority-guest','2027-02-05')"),false);run("go('account')");
  assert.equal(run("tcAccount.stage()"),false);
  await action(t,'accountSave');assert.equal(requests.length,beforePriorityRequests);
  run("delete state.priorities");
@@ -138,7 +138,7 @@ const signIn=async(t,email)=>{
  await action(t,'accountLogout');assert.equal(run('inAccountMode()'),false);assert.equal(run('current'),'entry');run("recoverGuest()");assert.equal(run('state.trip.name'),'Guest Goa');assert.equal(storage[K],guestRecord);
  assert.equal(run('personalisationEnabled()'),true);assert.equal(run('state.priorities[0].title'),'Private synthetic guest priority');assert.equal(run('state.priorities[0].occurrences.completed.length'),1);assert.equal(run('state.priorities[0].occurrences.snooze.date'),'2027-02-06');
  // Unconfigured HTML has strict CSP; integration scripts are same-origin, no external SDK.
- const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/account-config.js\?v=p03/);assert.match(html,/js\/account-client.js\?v=p03/);assert.match(html,/js\/account.js\?v=p03/);
+ const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/account-config.js\?v=p04/);assert.match(html,/js\/account-client.js\?v=p04/);assert.match(html,/js\/account.js\?v=p04/);
  assert.doesNotMatch(html+scripts.join('\n'),/<[a-z][^>]*\son[a-z]+\s*=/i);
  if(process.env.MARKUP_DUMP)fs.writeFileSync(process.env.MARKUP_DUMP,JSON.stringify(snapshots));
  console.log('PR-010 smoke passed: guest fallback, optional OTP flow (simulated), no automatic upload, session-only credentials, manual private save, separate users, revision conflicts, lost response, concurrent staged edits, sample/temporary isolation, consent, migration, typed cloud deletion and logout.');
