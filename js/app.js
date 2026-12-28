@@ -913,10 +913,128 @@ function todayModel(now=new Date()){
  const issues=state.issues.filter(x=>x.tripId===t.id&&x.status!=='Resolved').length;
  return {stage,day,mins,dayNumber:dates.indexOf(day)+1,dayCount:dates.length,rows,completed,postponed,skipped,other,pending,earlier,unknown,upcoming,scheduledNow,next,lead,checkTime,reminder,unassigned,priorPending,issues,warnings:feasibilityForDay(day).warnings};
 }
+/* PR-015: bounded, read-only Companion check-in and explicit disruption choices.
+   Derived only from the active workspace, saved dates and device-local clock.
+   No live observations, background monitoring, new records or new permissions. */
+const COMPANION_PROMPTS=Object.freeze({focus:'What should I focus on next?',commitments:'How do my priorities fit around this trip?'});
+const COMPANION_DISRUPTIONS=Object.freeze({
+ delay30:'Running 30 min late',delay60:'Running 1 hour late',delay120:'Running 2 hours late',
+ weather:'Weather concern',closed:'Venue unavailable',comfort:'Need a slower plan',
+ access:'Access or transport concern',budget:'Cost concern'
+});
+const COMPANION_CHECKS=Object.freeze({
+ change:'Confirm the new plan, bookings and the time you actually have.',
+ delay30:'Confirm the actual delay and fixed booking times; the proposed time is an estimate.',
+ delay60:'Confirm the actual delay and fixed booking times; the proposed time is an estimate.',
+ delay120:'Confirm the actual delay and fixed booking times; the proposed time is an estimate.',
+ weather:'Verify current local conditions and official advice. Sheltered alternatives are not verified; do not travel in unsafe conditions.',
+ closed:'Confirm closure or availability directly with the venue. Do not assume a new time will be available.',
+ comfort:'Check effort, rest, seating and suitable facilities yourself.',
+ budget:'Confirm total charges, fees and cancellation costs. No live prices or trip expense totals are available yet.',
+ access:'Confirm access, transport and realistic travel time with the provider. Suitability is not verified.'
+});
+function companionAvailable(){
+ return !entryPending&&!accountBusy()&&(!storageReadFailed||demoMode||temporaryMode);
+}
+function companionContext(now=new Date(),model=null){
+ if(!companionAvailable())return {stage:'unavailable'};
+ const m=model||todayModel(now),t=state.trip;
+ // An explicit lifecycle overrides a date-derived stage for new guidance.
+ const outcome=Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle)?t.lifecycle:'';
+ const stage=outcome||m.stage,issues=!!t.id&&tripHasContent(t,state.activities)?state.issues.filter(x=>x.tripId===t.id&&['Unresolved','Partially resolved'].includes(x.status)).length:0;
+ const planned=state.activities.filter(a=>a.status==='Planned').length;
+ const review=state.retrospectives.some(r=>r.tripId===t.id);
+ let text='',action='setupTrip',arg='',label='Set trip details';
+ switch(stage){
+  case 'before':text='Before departure, check missing timings, estimated planning gaps and fixed arrangements.';action='setTripView';arg='overview';label='Review itinerary';break;
+  case 'during':
+   text=m.earlier.length?'A planned start has passed. Confirm actual progress before changing the itinerary.':m.unknown.length||m.unassigned||m.priorPending||m.other||m.warnings.length?'Review unfinished activity details and timing warnings before choosing your next step.':m.next?'Check readiness for the next scheduled activity; confirm actual conditions locally.':'Keep time flexible, or compare ideas if you want to change the day.';
+   action='openToday';label='Open Today';break;
+  case 'after':case 'completed':
+   text=review?'Review your recorded experience and any lessons you wish to approve.':'Capture your experience; saved activity outcomes are not inferred from dates.';
+   action='go';arg='review';label='Review trip';break;
+  case 'postponed':case 'cancelled':
+   text='This trip has an explicit '+stage+' status. Review the saved journey before choosing any new travel plan.';
+   action='setTripView';arg='overview';label='View saved trip';break;
+  default:text='Add your destination and valid travel dates to tailor the next steps.';
+ }
+ return {stage,text,action,arg,label,issues,planned,review};
+}
+function companionIssueText(c){
+ return c.issues?c.issues+' recorded unresolved or partially resolved issue'+(c.issues===1?'':'s')+' for this trip. Review the actual status with the provider.':'';
+}
+function companionHomeHint(model){
+ const c=companionContext(new Date(),model);
+ if(c.stage==='unavailable'||c.stage==='setup')return '';
+ const issue=companionIssueText(c);
+ return '<div class="companion-hint"><b>Companion check-in</b><p>'+esc(c.text)+(issue?' '+esc(issue):'')+'</p>'+(issue?'<button class="btn" type="button" data-action="go" data-arg="help">Review issue support</button>':'')+'</div>';
+}
+function companionTodayPanel(m){
+ const c=companionContext(new Date(),m);
+ if(c.stage!=='during')return '';
+ return '<details class="card companion-disruptions"><summary>Has something changed? Compare Plan B</summary><p class="muted">Choose a reason you have observed. This does not detect disruptions or change your plan. Plan B starts from today’s next or unfinished activity, or an open slot if none can be selected safely.</p><div class="row ux-wrap companion-actions">'+Object.entries(COMPANION_DISRUPTIONS).map(([reason,label])=>'<button class="btn" type="button" data-action="companionDisruption" data-arg="'+reason+'">'+esc(label)+'</button>').join('')+'</div><p class="muted">Verify real conditions and the affected activity before choosing an alternative.</p>'+(c.issues?'<p>'+esc(companionIssueText(c))+'</p><button class="btn" type="button" data-action="go" data-arg="help">Review issue support</button>':'')+'</details>';
+}
+function companionDisruption(reason){
+ if(navMoving||current!=='today'||!companionAvailable()||!Object.hasOwn(COMPANION_DISRUPTIONS,reason)||(uxAgendaFilter==='personal'&&priorityTodayAvailable())||companionContext().stage!=='during')return false;
+ return todayPlanB(reason);
+}
+function companionPriorityProjection(){
+ if(!companionAvailable())return {kind:'unavailable',windows:[]};
+ const m=priorityTravelModel();
+ if(m.kind!=='ready')return {kind:m.kind,windows:[]};
+ // Only opted-in unfinished schedules in the supported trip window. Do not
+ // copy titles, notes, IDs, personal history or snooze dates into the preview.
+ const windows=[];
+ for(const row of m.groups.during){
+  const minute=planMins(row.dueTime);
+  if(minute===null)continue;
+  for(const item of row.items)windows.push([item.date,minute]);
+ }
+ windows.sort((a,b)=>a[0].localeCompare(b[0])||a[1]-b[1]);
+ return {kind:'ready',windows,counts:m.counts,overlaps:m.groups.during.reduce((n,row)=>n+row.items.filter(i=>i.overlap).length,0)};
+}
+function companionOptionOverlap(o,projection){
+ const minute=planMins(o.time);
+ if(projection.kind!=='ready'||minute===null||!planValidDuration(o.duration))return 0;
+ return projection.windows.filter(([day,t])=>day===o.day&&t>=minute&&t<minute+Number(o.duration)).length;
+}
+function companionOptionHint(o,projection){
+ const count=companionOptionOverlap(o,projection);
+ return count?'<p class="callout companion-overlap"><b>Possible priority overlap:</b> '+count+' opted-in commitment occurrence'+(count===1?'':'s')+' scheduled within this estimated activity interval. Original due times are unchanged; confirm your arrangements before applying.</p>':'';
+}
+function companionPlanCheck(ctx,projection){
+ if(!companionAvailable())return '';
+ const note=COMPANION_CHECKS[ctx.reason];
+ if(!note)return '';
+ return '<section class="card companion-plan-check"><h3>Before choosing</h3><p><b>'+esc(PLAN_B_REASONS[ctx.reason])+(ctx.reason==='change'?' · default planning reason':' · selected by you')+'</b></p><p>'+esc(note)+'</p><p class="muted">'+(projection.kind==='ready'?'Options also check entered times of opted-in priorities for possible overlap. Untimed commitments, travel time and actual availability are not verified.':projection.kind==='unavailable'?'Personal priority comparison is unavailable in this workspace.':'Personal overlap checks need valid trip dates and opted-in commitments with entered times.')+' Nothing changes automatically.</p></section>';
+}
+function companionCommitmentAnswer(){
+ const projection=companionPriorityProjection();
+ if(projection.kind==='unavailable')return 'Personal priority comparison is unavailable in this workspace. Manage device-local commitments in your guest workspace; they are never copied into an account.';
+ if(projection.kind==='optin')return 'No unfinished travel-relevant commitments are available for comparison. You can opt in from My Priorities; Today still shows due or overdue local reminders.';
+ if(projection.kind!=='ready')return 'Save valid current trip dates (up to 31 days) before comparing opted-in priorities. Today can still show in-app due reminders without a trip.';
+ const c=projection.counts;
+ return 'Based on your entered dates and opted-in schedules: '+c.before+' occurrence(s) before, '+c.during+' during and '+c.after+' after your trip, including the existing seven-day review window. '+projection.overlaps+' possible entered-time overlap(s) with planned activities. Open My Priorities to review details. No deadline or activity is moved automatically.';
+}
+function companionFocusAnswer(){
+ const c=companionContext();
+ if(c.stage==='unavailable')return 'Current workspace is unavailable for contextual guidance. Recover your saved records or finish the account operation before reviewing your plan.';
+ return c.text+(c.issues?' '+companionIssueText(c):'')+' Use '+c.label+' to decide your next step. Based only on saved plans and device-local time; no live conditions or bookings have been checked.';
+}
+function companionHelpCard(){
+ const c=companionContext();
+ if(c.stage==='unavailable')return '';
+ return '<section class="card companion-checkin"><div class="row ux-wrap"><h3>Companion check-in</h3><span class="tag">'+esc(({setup:'Getting started',before:'Before trip',during:'During trip',after:'After trip',completed:'Completed trip',postponed:'Postponed trip',cancelled:'Cancelled trip'})[c.stage])+'</span></div><p>'+esc(c.text)+'</p>'+(c.issues?'<p>'+esc(companionIssueText(c))+'</p>':'')+'<div class="row ux-wrap companion-actions"><button class="btn primary" type="button" data-action="'+c.action+'" data-arg="'+esc(c.arg)+'">'+esc(c.label)+'</button><button class="btn" type="button" data-action="contextAssistant" data-arg="focus">Explain my next step</button><button class="btn" type="button" data-action="contextAssistant" data-arg="commitments">Check trip priorities</button></div><p class="muted">Saved plans and user-reported issues only. No live monitoring.</p></section>';
+}
+function contextAssistant(promptKey){
+ if(navMoving||current!=='help'||!companionAvailable()||!Object.hasOwn(COMPANION_PROMPTS,promptKey))return false;
+ quickAssistant(COMPANION_PROMPTS[promptKey]);return true;
+}
+
 function todayHomeCard(model=todayModel()){
  if(model.stage!=='during')return '';
  const item=model.next, title=item?esc(item.a.title):model.pending.length?'Review unfinished activities':'No pending activity today';
- return `<section class="card next-best today-home"><div class="row"><div><h3>What’s happening today?</h3><p class="muted">Day ${model.dayNumber} of ${model.dayCount} · ${esc(displayDate(model.day))}</p></div><span class="tag">${model.completed} of ${model.rows.length} done</span></div><div class="today-home-next"><b>${title}</b><small>${item?esc(item.a.startTime)+' · '+esc(model.reminder):'See today’s plan and decide what to do next.'}</small></div><button class="btn primary" data-action="openToday">View today →</button></section>`;
+ return `<section class="card next-best today-home"><div class="row"><div><h3>What’s happening today?</h3><p class="muted">Day ${model.dayNumber} of ${model.dayCount} · ${esc(displayDate(model.day))}</p></div><span class="tag">${model.completed} of ${model.rows.length} done</span></div><div class="today-home-next"><b>${title}</b><small>${item?esc(item.a.startTime)+' · '+esc(model.reminder):'See today’s plan and decide what to do next.'}</small></div>${companionHomeHint(model)}<button class="btn primary" data-action="openToday">View today →</button></section>`;
 }
 function todayNextAction(m){
  if(m.next)return {title:m.scheduledNow?'Check your current activity':m.mins>=m.checkTime?'Get ready for your next activity':'Your next activity',text:m.reminder,action:'todayDay',label:'View today’s itinerary'};
@@ -931,14 +1049,14 @@ function todayDay(){
  if(model.stage!=='during'||i<0)return false;
  jumpToDay(i);return current==='trip';
 }
-function todayPlanB(){
+function todayPlanB(reason=null){
  if(current!=='today'||entryPending||accountBusy())return false;
  const model=todayModel();
  if(model.stage!=='during')return false;
  const target=model.next||model.earlier[0]||model.unknown[0];
- if(target&&planBTargets().some(x=>x.i===target.i))return openPlanB(target.i,false,null,true);
+ if(target&&planBTargets().some(x=>x.i===target.i))return openPlanB(target.i,false,null,true,reason);
  // An explicit open slot on TODAY, independent of the previously focused day.
- return openPlanB(null,true,model.day,true);
+ return openPlanB(null,true,model.day,true,reason);
 }
 function todayGuide(){
  if(current!=='today'||entryPending||accountBusy())return false;
@@ -964,6 +1082,7 @@ function pageToday(){
  ${showTravel?`<div class="today-progress"><b>${m.completed} of ${m.rows.length} activities done today</b><div class="progress" role="progressbar" aria-label="Today’s activity completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.rows.length?Math.round(100*m.completed/m.rows.length):0}"><span style="width:${m.rows.length?Math.round(100*m.completed/m.rows.length):0}%"></span></div><small>${esc(counts)}</small></div>
  <article class="card today-next"><h3>${esc(action.title)}</h3>${next?`<h3 class="today-name">${esc(next.a.title)}</h3><p>${esc(next.a.startTime)} · ${planValidDuration(next.a.durationMinutes)?esc(next.a.durationMinutes)+' min':'Duration not set'} · ${esc(status(next))}</p><p><b>${esc(m.reminder)}</b></p><small class="muted">${m.lead} min planning buffer (${d.buffer?'Travel DNA':'default'}); not a departure time or travel estimate.</small>`:`<p>${esc(action.text)}</p>`}
  <div class="row today-actions"><button class="btn primary" data-action="${action.action}" data-arg="${esc(action.arg||'')}">${esc(action.label)}</button>${action.action!=='todayPlanB'?'<button class="btn" data-action="todayPlanB">Plan B</button>':''}</div></article>
+ ${companionTodayPanel(m)}
  ${m.earlier.length||m.unknown.length||m.unassigned||m.priorPending||m.issues||m.other||m.warnings.length?`<div class="callout today-attention"><b>Needs your attention</b><ul>${m.earlier.length?'<li>'+m.earlier.length+' planned start(s) already passed — check actual status.</li>':''}${m.unknown.length?'<li>'+m.unknown.length+' activity time(s) not set.</li>':''}${m.unassigned?'<li>'+m.unassigned+' planned activity(s) outside assigned trip days.</li>':''}${m.priorPending?'<li>'+m.priorPending+' earlier-day activity(s) still planned.</li>':''}${m.issues?'<li>'+m.issues+' unresolved or partially resolved trip issue(s).</li>':''}${m.other?'<li>'+m.other+' activity record(s) with other status.</li>':''}${m.warnings.slice(0,2).map(w=>'<li>'+esc(w)+'</li>').join('')}${m.warnings.length>2?'<li>More planning warnings in My trip.</li>':''}</ul><div class="row today-actions"><button class="btn" data-action="todayDay">Review day</button><button class="btn" data-action="setTripView" data-arg="overview">All days</button></div></div>`:''}
  ` : ''}
  ${priorityTodayPanel(m)}
@@ -1144,7 +1263,7 @@ function pageHome(){
  const next=state.activities.filter(a=>a.status==='Planned'&&(stage!=='during'||a.dayDate===dateKey(new Date()))).sort((a,b)=>(a.dayDate||'9999').localeCompare(b.dayDate||'9999')||(a.startTime||'99:99').localeCompare(b.startTime||'99:99')).slice(0,2);
  return `<div class="home-heading row" data-tour="home-start"><div><h2>${establishedUser()&&!demoMode&&!temporaryMode?'Welcome back, traveller!':stage==='during'?'Enjoy your journey':stage==='after'?'Welcome back':'Where to next?'}</h2><p class="muted">${demoMode?'You are exploring a practice trip.':temporaryMode?'You are in a temporary session.':stage==='setup'?'Start with one simple step.':'Your Companion adapts to your trip stage.'}</p></div><button class="btn" data-action="openUiSettings">⚙ Appearance</button></div>
  <section class="panel trip-hero guided-hero"><div><span class="tag">${stage==='setup'?'Getting started':stage==='before'?'Before your trip':stage==='during'?'Travelling now':'After your trip'}</span><h2>${esc(state.trip.name||'Your next trip')}</h2><p class="muted">${esc(state.trip.destination||'No destination yet')} · ${esc(state.trip.dates||'Dates not set')}</p>${uxHomeTripHint()}<div class="hero-progress"><div class="row"><b>Trip progress</b><span id="progressLabel">${count} of ${total} activities</span></div><div class="progress"><span id="progressBar" style="width:${percent}%"></span></div></div><button class="btn primary" data-action="setTripView" data-arg="day">${stage==='after'?'View my trip':stage==='during'?'Resume my trip':'My trip'} →</button></div><div class="trip-art" aria-hidden="true"><div class="orb"><span>🧭</span></div></div></section>
- ${today.stage==='during'?todayHomeCard(today):`<section class="card next-best"><h3>${esc(suggestion.title)}</h3><p>${esc(suggestion.text)}</p><button class="btn primary" data-action="${suggestion.action}" data-arg="${esc(suggestion.arg??'')}">${esc(suggestion.label)} →</button></section>`}
+ ${today.stage==='during'?todayHomeCard(today):`<section class="card next-best"><h3>${esc(suggestion.title)}</h3><p>${esc(suggestion.text)}</p><button class="btn primary" data-action="${suggestion.action}" data-arg="${esc(suggestion.arg??'')}">${esc(suggestion.label)} →</button>${companionHomeHint(today)}</section>`}
  ${priorityHomeCard()}
  ${next.length&&today.stage!=='during'?`<section class="card compact-upcoming"><div class="row"><h3>${stage==='during'?'Today’s upcoming activities':'Coming up in your plan'}</h3><button class="btn" data-action="setTripView" data-arg="day">View plan</button></div>${next.map(a=>`<div class="next-item"><div class="time-chip">${esc(a.startTime||'TBD')}</div><div><b>${esc(a.title)}</b><div class="muted">${esc(a.dayDate?displayDate(a.dayDate):a.timing||'Not scheduled')}</div></div></div>`).join('')}</section>`:''}
  ${!demoMode&&!temporaryMode?journeyPanel():''}${homeRecommendations()}
@@ -1628,12 +1747,14 @@ function pageExplore(){
  const label=exploreRegion==='custom'?exploreDestination:region?GUIDE_REGIONS[region].label:state.trip.destination||'your destination';
  return `<section class="panel"><h2>Explore ${esc(label)}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${exploreRegion==='auto'?(region?esc(guideContextDescription()):(state.trip.destination?'No single supported destination matched this trip.':'Choose a destination. No curated guides are available for this selection.')):'Browsing does not change your saved trip.'}</p><div class="view-tabs" data-tour="explore-nav"><button class="filter-btn ${exploreList==='ideas'?'active':''}" aria-pressed="${exploreList==='ideas'}" data-action="setExploreList" data-arg="ideas">Discover</button><button class="filter-btn ${exploreList==='saved'?'active':''}" aria-pressed="${exploreList==='saved'}" data-action="setExploreList" data-arg="saved">Saved places (${state.savedPlaces.length})</button></div><div ${exploreList==='ideas'?'':'hidden'}><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" data-action="setupTrip">Edit preferences</button></div></div>
  ${dnaEntryCard()}<div class="card"><form data-submit="searchExploreDestination"><label for="exploreDestination"><b>Destination</b></label><div class="row"><input class="field" id="exploreDestination" maxlength="120" value="${esc(exploreRegion==='custom'?exploreDestination:region?GUIDE_REGIONS[region].label:state.trip.destination||'')}" placeholder="Enter any city or area" required><button class="btn primary" type="submit">Explore</button></div></form><div class="filter-row category-chips">${[['auto','My trip'],...(showSampleChoices()||demoMode?Object.entries(GUIDE_REGIONS).map(([k,v])=>[k,v.label]):[])].map(([key,name])=>`<button class="filter-btn ${exploreRegion===key?'active':''}" aria-pressed="${exploreRegion===key}" data-action="selectExploreRegion" data-arg="${key}">${esc(name)}</button>`).join('')}</div><p class="muted">Explore any destination without changing your trip. Live lookup requires a configured, invited pilot session.</p></div>
- ${uxExploreFilters(filters)}${discoveryPanel()}${journeyExploreHint(locality,region)}${discoveryPracticalMarkup(region)}<div class="row"><h3>Recommended activity ideas</h3><span class="tag">${choices.length} ideas</span></div><p class="muted">${guides.some(matches)?'Local guides and general planning ideas.':'No curated local guides for this selection yet. General planning ideas are not verified local experiences.'}</p>
+ ${uxExploreFilters(filters)}${discoveryPanel()}${journeyExploreHint(locality,region)}${discoveryPracticalMarkup(region)}<div class="row"><h3>Recommended activity ideas</h3><span class="tag">${choices.length} idea${choices.length===1?'':'s'}</span></div><p class="muted">${guides.some(matches)?'Local guides and general planning ideas.':'No curated local guides for this selection yet. General planning ideas are not verified local experiences.'}</p>
  <div class="recommend-grid">${choices.slice(0,exploreLimit).map(p=>guideForIndex(p.key)?guideCard({...guideForIndex(p.key),reason:p.reason,dnaFit:p.dnaFit}):`<article class="recommend-card"><div class="recommend-visual ${esc(p.interest)}" aria-hidden="true">${p.icon}</div><div class="recommend-body"><span class="muted">${esc(p.category)} · approx. ${p.duration} min</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.reason)} · General activity, not a specific venue.${locality?' Consider options in '+esc(locality)+'; proximity not checked.':''}</p>${p.dnaFit?dnaBadge(p.dnaFit):''}<div class="recommend-actions"><button class="btn primary" data-action="addRecommendation" data-arg="${p.key}">Add to trip</button><button class="btn" data-action="savePlace" data-arg="${p.key}" ${state.savedPlaces.some(x=>x.name===p.name)?'disabled':''}>${state.savedPlaces.some(x=>x.name===p.name)?'Saved ✓':'♡ Save'}</button></div>${learningPanel(p,p.reason)}</div></article>`).join('')||'<p class="muted">No matching ideas. Try another category.</p>'}</div>${choices.length>exploreLimit?'<button class="btn" data-action="moreExplore">Show more ideas</button>':''}</div>
  <section ${exploreList==='saved'?'':'hidden'} class="saved-list"><h3>Your saved places (${state.savedPlaces.length})</h3>${state.savedPlaces.length?state.savedPlaces.map(p=>{const g=guideCatalog.find(g=>g.name===p.name);return `<div class="place"><span>${esc(p.name)}</span><div class="row">${g?`<button class="btn" data-action="openGuide" data-arg="${g.key}">View guide</button>`:''}<button class="btn" data-action="removePlaceByIndex" data-arg="${state.savedPlaces.indexOf(p)}">Remove</button></div></div>`;}).join(''):'<p class="muted">Save a place to find it again later.</p>'}</section><p class="footer">Curated facts and regional suggestions; no live routes, opening hours or amenities checked.</p></section>`;
 }
 function assistantResponse(question) {
-  const q=String(question||'').toLowerCase();
+  const q=String(question||'').toLowerCase().trim();
+  if(q===COMPANION_PROMPTS.focus.toLowerCase()||/^what should i (do|focus on) (today|next)\??$/.test(q))return companionFocusAnswer();
+  if(q===COMPANION_PROMPTS.commitments.toLowerCase()||/^how do my priorities fit (around|with|into) (my|this) trip\??$/.test(q))return companionCommitmentAnswer();
   const trip=state.trip;
   const activities=state.activities||[];
   const pending=activities.filter(a=>a.status==='Planned');
@@ -1666,6 +1787,7 @@ function pageHelp() {
   const history = state.issues.slice().reverse().map(x=>`<div class="step"><b>${esc(x.category)}</b> · ${esc(x.status)}<div class="muted" style="font-size:12px">${esc(x.createdAt)}${x.notes ? ' · '+esc(x.notes) : ''}</div></div>`).join('');
   const messages = assistantMessages.map(m=>`<div class="step message-bubble ${m.role==='user'?'user-message':'assistant-message'}" style="border:0;padding:10px 12px;margin:8px 0;border-radius:13px;max-width:92%;${m.role==='user'?'margin-left:auto':'margin-right:auto'}"><div style="font-size:10px;font-weight:800;letter-spacing:.08em;color:#176b87;margin-bottom:4px">${m.role==='user'?'YOU':'TRAVEL COMPANION'}</div><div>${esc(m.text)}</div></div>`).join('');
   return `<section class="panel" data-tour="ask-start"><div class="row" style="align-items:flex-start;flex-wrap:wrap"><div><h2>Ask Companion ✦</h2><p class="muted">A trip-aware place to think through plans, changes and travel questions.</p></div><span class="tag">Prototype assistant</span></div>
+  ${companionHelpCard()}
   <details class="card assistant-context" style="margin:14px 0"><summary>Trip context and progress</summary><div class="row"><div><div class="eyebrow">ACTIVE TRIP CONTEXT</div><h3 style="margin:4px 0">${esc(state.trip.name||'Your trip')}</h3><div class="muted" style="font-size:13px">${esc(state.trip.destination||'Destination not set')} · ${esc(state.trip.dates||'Dates to be planned')} · ${esc(state.trip.type||'Family trip')}</div></div><div class="big">🧭</div></div><div class="grid" style="margin-top:12px"><div><b>${state.activities.length}</b><div class="muted" style="font-size:11px">Total activities</div></div><div><b>${state.activities.filter(a=>a.status==='Completed').length}</b><div class="muted" style="font-size:11px">Completed</div></div></div></details>
   <div class="row" style="margin:12px 0 8px"><b>What can I help you with?</b><span class="muted" style="font-size:11px">Choose a prompt</span></div>
   <div class="grid" style="gap:8px"><button class="btn" style="text-align:left" data-action="quickAssistant" data-arg="Review my itinerary and tell me what to watch for.">🗓️ Review my itinerary</button><button class="btn" style="text-align:left" data-action="quickAssistant" data-arg="Suggest alternatives if an activity changes.">🔄 Suggest alternatives</button><button class="btn" style="text-align:left" data-action="quickAssistant" data-arg="Recommend activities based on my interests.">✨ Recommend activities</button><button class="btn" style="text-align:left" data-action="quickAssistant" data-arg="Use my approved travel memories.">♡ Use my travel memories</button></div>
@@ -2209,12 +2331,13 @@ function planBTarget(ctx=planBContext){
  if(!ctx||ctx.tripId!==state.trip.id||!ctx.targetId)return null;
  return planBTargets().find(t=>t.a.id===ctx.targetId)?.a||null;
 }
-function openPlanB(index=null,open=false,dayOverride=null,fromToday=false){
+function openPlanB(index=null,open=false,dayOverride=null,fromToday=false,reasonOverride=null){
  if(entryPending||accountBusy())return false;
  if(index!==null&&!planBTargets().some(t=>t.i===index))return false;
  const next=planBInit(index,open),old=planBContext;
  if(dayOverride!==null){if(!open||index!==null||!dateRange().map(dateKey).includes(dayOverride))return false;next.day=dayOverride;}
  if(fromToday){if(current!=='today'||todayModel().stage!=='during')return false;next.fromToday=true;}
+ if(reasonOverride!==null){if(!fromToday||!Object.hasOwn(COMPANION_DISRUPTIONS,reasonOverride))return false;next.reason=reasonOverride;}
  planBContext=next;planBPreview=null;
  if(!go('planb',false,false,true)){planBContext=old;return false;}
  return true;
@@ -2275,20 +2398,21 @@ function planBChoices(ctx){
  // Prefer distinct categories; if only one category fits, never invent more.
  return [...suggestions,...choices];
 }
-function planBSignature(ctx){return JSON.stringify({trip:state.trip,activities:state.activities,dna:effectiveDna(),ctx,consent:personalisationEnabled(),learning:learningSignature()});}
+function planBSignature(ctx){return JSON.stringify({trip:state.trip,activities:state.activities,dna:effectiveDna(),ctx,consent:personalisationEnabled(),learning:learningSignature(),commitments:companionPriorityProjection().windows});}
 function pagePlanB(){
  if(!planBContext||planBContext.tripId!==state.trip.id)planBContext=planBInit();
  const ctx=planBContext,targets=planBTargets(),target=planBTarget(ctx),days=dateRange().map(dateKey);
  if(ctx.targetId&&!target){planBContext=planBInit(null,true);if(ctx.fromToday===true)planBContext.fromToday=true;return pagePlanB();}
- const options=planBChoices(ctx);planBPreview={serial:String(++planBSerial),signature:planBSignature(ctx),options};
+ const options=planBChoices(ctx),projection=companionPriorityProjection();planBPreview={serial:String(++planBSerial),signature:planBSignature(ctx),options};
  const day=target?target.dayDate:ctx.day;
  return `<section class="panel planb-panel"><h2>Plan B · Change your plan</h2><p class="muted">Compare alternatives before changing your itinerary. Nothing changes until you confirm a choice.</p>
  <div class="card"><label><b>What needs to change?</b><select class="field" id="planBTarget" data-change="planBField" data-arg="target"><option value="open" ${!ctx.targetId?'selected':''}>Fill an open slot</option>${targets.map(({a,i})=>`<option value="${i}" ${ctx.targetId===a.id?'selected':''}>${esc(a.title||'Activity')} · ${esc(a.dayDate||'Unscheduled')} ${esc(a.startTime||'')}</option>`).join('')}</select></label>
  ${target?`<p class="muted">Current plan: ${esc(target.dayDate||'Unscheduled')} · ${esc(target.startTime||'Time not set')} · ${esc(target.durationMinutes||'Unknown')} min.</p>`:`<label><b>Day to plan</b><select class="field" id="planBDay" data-change="planBField" data-arg="day" ${days.length?'':'disabled'}>${days.length?days.map(k=>`<option value="${esc(k)}" ${ctx.day===k?'selected':''}>${esc(displayDate(k))}</option>`).join(''):'<option value="">Set trip dates first</option>'}</select></label>`}
  <label><b>Why are you changing it?</b><select class="field" id="planBReason" data-change="planBField" data-arg="reason">${Object.entries(PLAN_B_REASONS).map(([v,l])=>`<option value="${v}" ${ctx.reason===v?'selected':''}>${esc(l)}</option>`).join('')}</select></label></div>
  <div class="callout">${ctx.fromToday===true?'From Today: elapsed device-clock slots are excluded. Confirm destination time zone. ':''}${ctx.reason==='weather'?'For weather disruption, only consider a verified sheltered option if safe. ':ctx.reason==='budget'?'Prices are not known; check actual charges before choosing. ':ctx.reason==='access'?'Access and transport are not verified; confirm suitability before choosing. ':ctx.reason.startsWith('delay')?'Delay starts from the planned activity time (or 09:00 for an open slot), not live traffic. ':''}Estimated activity intervals only. Check actual time, weather, opening hours, bookings, costs, travel, terrain and accessibility yourself. If conditions are unsafe, do not travel.</div>
+ ${companionPlanCheck(ctx,projection)}
  <h3>Compare options</h3>${!days.includes(day)?'<p class="muted">Set travel dates and assign the activity to a day for timed alternatives.</p>':''}
- ${options.length?options.map((o,i)=>`<article class="card planb-option"><div class="row"><h3>${esc(o.title)}</h3><span class="tag">${o.type==='postpone'?'Free time':o.type==='move'?'Move':o.generic?'Generic idea':o.type==='add'?'Add':'Alternative'}</span></div><p class="muted">${esc(o.description)}</p>${o.time?`<p><b>${esc(displayDate(o.day))} · ${esc(o.time)} · ${o.duration} min</b></p><p class="muted">Fits the checked intervals and declared limits; live travel time is unknown.</p>`:''}<button class="btn ${o.type==='postpone'?'':'primary'}" data-action="applyPlanB" data-arg="${i}" data-arg2="${planBPreview.serial}">${o.type==='postpone'?'Postpone activity':o.type==='move'?'Review move':o.type==='replace'?'Review replacement':'Review addition'}</button>${['replace','add'].includes(o.type)?learningPanel({interest:o.category,duration:o.duration},o.description,o.guideKey):''}</article>`).join(''):'<div class="card"><b>No estimated option fits yet.</b><p>Keep the slot open, review timings and limits, or add a manual activity after checking conditions.</p></div>'}
+ ${options.length?options.map((o,i)=>`<article class="card planb-option"><div class="row"><h3>${esc(o.title)}</h3><span class="tag">${o.type==='postpone'?'Free time':o.type==='move'?'Move':o.generic?'Generic idea':o.type==='add'?'Add':'Alternative'}</span></div><p class="muted">${esc(o.description)}</p>${o.time?`<p><b>${esc(displayDate(o.day))} · ${esc(o.time)} · ${o.duration} min</b></p><p class="muted">Fits the checked intervals and declared limits; live travel time is unknown.</p>`:''}${companionOptionHint(o,projection)}<button class="btn ${o.type==='postpone'?'':'primary'}" data-action="applyPlanB" data-arg="${i}" data-arg2="${planBPreview.serial}">${o.type==='postpone'?'Postpone activity':o.type==='move'?'Review move':o.type==='replace'?'Review replacement':'Review addition'}</button>${['replace','add'].includes(o.type)?learningPanel({interest:o.category,duration:o.duration},o.description,o.guideKey):''}</article>`).join(''):'<div class="card"><b>No estimated option fits yet.</b><p>Keep the slot open, review timings and limits, or add a manual activity after checking conditions.</p></div>'}
  ${options.length&&options.every(o=>['move','postpone'].includes(o.type))?'<p class="muted">No distinct replacement fits the available time and choices. You can keep time free or review preferences.</p>':''}
  <div class="row planb-actions"><button class="btn" data-action="go" data-arg="trip">Keep my plan / My trip</button><button class="btn" data-action="go" data-arg="dna">Review Travel DNA</button></div><p class="footer">Local rule-based suggestions. No automatic travel changes, booking actions, or new data sharing.</p></section>`;
 }
@@ -2301,7 +2425,8 @@ function applyPlanB(index,serial){
  const target=planBTarget(ctx);
  if(choice.type!=='add'&&!target)return false;
  const summary=choice.type==='postpone'?'Postpone '+target.title+' and leave this time free?':choice.type==='move'?'Move '+target.title+' to '+choice.day+' at '+choice.time+'?':choice.type==='replace'?'Postpone '+target.title+' and add '+choice.title+' on '+choice.day+' at '+choice.time+'?':'Add '+choice.title+' on '+choice.day+' at '+choice.time+'?';
- if(!confirm(summary+' This only updates your itinerary; it does not change bookings.'))return false;
+ const overlap=companionOptionOverlap(choice,companionPriorityProjection());
+ if(!confirm(summary+(overlap?' Possible overlap with '+overlap+' opted-in commitment occurrence'+(overlap===1?'':'s')+'. Confirm your own arrangements.':'')+' This only updates your itinerary; it does not change bookings or priority deadlines.'))return false;
  // Recheck after confirmation; the existing persist guard also rejects stale local writes.
  if(preview.signature!==planBSignature(ctx)||JSON.stringify(planBChoices(ctx)[index])!==JSON.stringify(choice)){alert('The plan changed. Open Plan B again to review.');go('planb',false,true);return false;}
  const label=PLAN_B_REASONS[ctx.reason],now=new Date().toISOString();
@@ -3048,7 +3173,7 @@ function uxSetReviewMode(mode){
  return true;
 }
 
-const APP_RELEASE='PR-UX01-06';
+const APP_RELEASE='PR-015';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -3542,6 +3667,8 @@ function dispatchAction(name,arg='',arg2=''){
  if(Object.hasOwn(INDEX_ACTIONS,name)&&indexArg(arg)&&arg2===''){INDEX_ACTIONS[name](Number(arg));return true;}
  switch(name){
   case 'priorityComplete':case 'prioritySnooze':case 'priorityUnsnooze':if(priorityId(arg)&&priorityDate(arg2))return priorityOccurrenceAction(arg,arg2,name.slice(8).toLowerCase());break;
+  case 'companionDisruption':if(!arg2)return companionDisruption(arg);break;
+  case 'contextAssistant':if(!arg2)return contextAssistant(arg);break;
   case 'uxAgendaFilter':if(!arg2&&['all','travel','personal'].includes(arg))return uxSetAgendaFilter(arg);break;
   case 'uxReviewMode':if(!arg2&&['quick','guided'].includes(arg))return uxSetReviewMode(arg);break;
   case 'openPriorityToday':if(!arg&&!arg2&&priorityTodayAvailable())return openToday();break;
