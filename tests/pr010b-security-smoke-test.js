@@ -5,10 +5,10 @@ const csp=html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/i)?
 assert.ok(csp);
 const expected="default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'self'";
 assert.equal(csp.replace(/connect-src https:\/\/[a-z0-9]+\.supabase\.co;/,"connect-src 'none';"),expected);
-assert.deepEqual([...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m=>m[1]),['js/account-config.js?v=p02','js/account-client.js?v=p02','js/account.js?v=p02','js/app.js?v=p02']);
+assert.deepEqual([...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m=>m[1]),['js/account-config.js?v=p03','js/account-client.js?v=p03','js/account.js?v=p03','js/app.js?v=p03']);
 assert.equal((html.match(/<script\b/gi)||[]).length,4);
 assert.doesNotMatch(html, /\son[a-z]+\s*=/i);
-const pilotStart=app.indexOf("const APP_RELEASE='PR-P02'");
+const pilotStart=app.indexOf("const APP_RELEASE='PR-P03'");
 const block=app.slice(pilotStart,app.indexOf('const pages =',pilotStart));
 const priorityBlock=app.slice(app.indexOf('/* PR-P02: local-only priority recurrence'),pilotStart);
 assert.ok(block.length>6000&&block.length<30000);

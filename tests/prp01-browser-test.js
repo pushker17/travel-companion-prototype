@@ -37,7 +37,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   const beforeReload=await read();await page.reload();await page.locator('[data-action=entryGuest]').click();await page.locator('#content [data-arg=priorities]').click();
   await page.getByText('No active priorities yet.',{exact:false}).waitFor();assert.equal(await read(),beforeReload);
   await page.reload();await page.locator('[data-action=entryRecover]').click();await page.locator('#content [data-arg=priorities]').click();
-  await page.getByText('Synthetic revised bill',{exact:true}).waitFor();accept=true;await page.getByRole('button',{name:'Delete',exact:true}).click();await page.getByText('Priority deleted.',{exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Synthetic revised bill',exact:true,level:3}).waitFor();accept=true;await page.getByRole('button',{name:'Delete',exact:true}).click();await page.getByText('Priority deleted.',{exact:true}).waitFor();
   assert.equal(JSON.parse(await read()).priorities.length,0);
   assert.deepEqual(errors,[]);assert.deepEqual(network,[]);assert.deepEqual(policy,[]);
   console.log('PR-P01 browser passed: CRUD, local persistence/recovery, isolation, escape, responsiveness and no unexpected requests.');
