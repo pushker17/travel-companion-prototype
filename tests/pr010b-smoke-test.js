@@ -68,7 +68,7 @@ const event=(t,key,value)=>{const id=t.run('PILOT_FIELDS.'+key),target={id,value
 (async()=>{
  const saved=JSON.stringify({...fixture,feedback:[{id:'old-feedback-secret-id',rating:'5',category:'Trip planning',traveller:'Family traveller',feature:'Trip planning and itinerary',missing:'Useful selected feedback about the planner',use:'Definitely',other:'My selected comment'},{id:'other-id',rating:'3',missing:'Must not share other feedback'}]}),ui=JSON.stringify({personalisationConsent:true,theme:'dark',welcomeDone:true});
  const t=boot({[K]:saved,[U]:ui}),r=t.run;
- assert.equal(r('current'),'entry');assert.match(t.html,/Pilot release PR-P01/);assert.equal(r("dispatchAction('openPilot','issue')"),false);assert.equal(r("go('pilot')"),false);assert.equal(t.clipboard.length,0);assert.equal(t.shares.length,0);
+ assert.equal(r('current'),'entry');assert.match(t.html,/Pilot release PR-P02/);assert.equal(r("dispatchAction('openPilot','issue')"),false);assert.equal(r("go('pilot')"),false);assert.equal(t.clipboard.length,0);assert.equal(t.shares.length,0);
  r('entryGuest()');assert.equal(r('current'),'home');assert.equal(r('temporaryMode'),true);assert.doesNotMatch(t.html,/Active private trip/);
  assert.equal(r("dispatchAction('openPilot','issue')"),true);assert.equal(r('current'),'pilot');assert.match(t.html,/Quick guide &amp; common questions/);assert.match(t.html,/No automatic delivery/);
  assert.equal(r("dispatchAction('openPilot','constructor')"),false);assert.equal(r("dispatchAction('openPilot','issue','extra')"),false);
@@ -78,7 +78,7 @@ const event=(t,key,value)=>{const id=t.run('PILOT_FIELDS.'+key),target={id,value
  fill(t,{summary:'Planner display issue',details:'x'.repeat(3001),screen:'trip'});assert.equal(r('previewPilot()'),false);
  fill(t,{summary:'Planner display issue',details:'Please protect ghp_AAAAAAAAAAAAAAAAAAAAAAAA',screen:'trip'});assert.equal(r('previewPilot()'),false);assert.match(t.field('pilotStatus').textContent,/private credential/);
  fill(t,{summary:'Planner display issue',details:'Testing <img src=x onerror=alert(1)> & a literal </textarea>',screen:'trip',kind:'issue',device:'android',severity:'blocked',expected:'Show the itinerary'});
- assert.equal(r('previewPilot()'),true);assert.match(r('pilotPreview'),/Release: PR-P01/);assert.match(r('pilotPreview'),/Device: Android/);assert.match(r('pilotPreview'),/Cannot complete a task/);
+ assert.equal(r('previewPilot()'),true);assert.match(r('pilotPreview'),/Release: PR-P02/);assert.match(r('pilotPreview'),/Device: Android/);assert.match(r('pilotPreview'),/Cannot complete a task/);
  assert.doesNotMatch(r('pilotPreview'),/Active private trip|old-feedback-secret-id|Keep this review/);assert.match(t.html,/&lt;img src=x onerror=alert\(1\)&gt;/);assert.doesNotMatch(t.html,/<img src=x/);
  assert.equal(requests.length,0);assert.equal(t.clipboard.length,0);assert.equal(t.shares.length,0);assert.equal(t.downloads.length,0);assert.equal(t.storage[K],saved);assert.equal(t.storage[U],ui);
  await r('copyPilotReport()');assert.equal(t.clipboard[0],r('pilotPreview'));assert.match(t.field('pilotStatus').textContent,/nothing has been sent/);
@@ -103,7 +103,7 @@ const event=(t,key,value)=>{const id=t.run('PILOT_FIELDS.'+key),target={id,value
  a.run("go('account')");assert.equal(a.run('pilotDraft'),null);await action(a,'accountLogout');assert.equal(a.run('current'),'entry');assert.equal(a.run('pilotPreview'),'');assert.equal(rows[users['first@example.test'].id],undefined);
  // Reports consume no extra network requests; only the test account sign-in/out did.
  assert.equal(requests.filter(x=>x.path.includes('tc_write_workspace')).length,0);assert.equal(a.downloads.length,0);
- const html=fs.readFileSync(root+'/index.html','utf8');assert.equal((html.match(/\?v=p01"/g)||[]).length,5);assert.match(html,/connect-src 'none'/);
+ const html=fs.readFileSync(root+'/index.html','utf8');assert.equal((html.match(/\?v=p02"/g)||[]).length,5);assert.match(html,/connect-src 'none'/);
  if(process.env.MARKUP_DUMP)fs.writeFileSync(process.env.MARKUP_DUMP,JSON.stringify(snapshots));
  console.log('PR-010B pilot smoke passed: scoped forms, validation, escaped text, explicit preview/copy/share/download, no automatic transfer, source correction, selected-feedback only, draft lifecycle and guest/account isolation.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -95,7 +95,7 @@ const read=x=>JSON.parse(x);
  returning.run("selectJourneyCategory('past');resumeJourney(1)");assert.equal(returning.run('state.trip.id'),'past-id');assert.equal(rows[first].data.trip.id,'active-id');assert.equal(returning.run('tcAccount.dirty()'),true);assert.equal(accountStorage[K],saved);returning.run("go('account')");await action(returning,'accountSave');assert.equal(rows[first].data.trip.id,'past-id');assert.equal(rows[first].data.retrospectives[0].tripId,'past-id');
  await action(returning,'accountLogout');assert.equal(returning.run('current'),'entry');assert.doesNotMatch(returning.html,/private trip/);
  const b=boot(accountStorage);await signIn(b,'second@example.test');assert.equal(b.run('state.tripArchive.length'),0);assert.match(b.html,/No trips planned yet/);assert.doesNotMatch(b.html,/private trip/);assert.equal(rows[second],undefined);assert.equal(accountStorage[K],saved);assert.equal(rows[first].data.trip.id,'past-id');
- const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/app.js\?v=p01/);
+ const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/app.js\?v=p02/);
  if(process.env.MARKUP_DUMP)fs.writeFileSync(process.env.MARKUP_DUMP,JSON.stringify(snapshots));
  console.log('PR-010A onboarding + journeys smoke passed: neutral welcome, fresh guest, returning guest isolation, paged categories, read-only details, record-preserving reopen, atomic rollback, optional account copy, returning account, separate users and explicit save.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

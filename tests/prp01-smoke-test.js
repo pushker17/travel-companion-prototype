@@ -11,7 +11,7 @@ r('recoverGuest()');assert.match(b.html,/My Priorities/);assert.equal(b.storage[
 const baseline=j('state');r("go('priorities')");assert.match(b.html,/No active priorities yet/);assert.equal(b.storage[K],raw);
 const defaults={priorityTitle:'Review electricity bill',priorityCategory:'financial',priorityDate:'2027-01-25',priorityTime:'10:30',priorityRecurrence:'monthly',priorityImportance:'high',priorityNotes:'Generic note'};
 const form=(over={},travel=false)=>{for(const [k,v] of Object.entries({...defaults,...over}))b.field(k).value=v;b.field('priorityTravel').checked=travel;};
-assert.equal(act('priorityNew'),true);assert.match(b.html,/Repeat preference is saved for later use/);assert.doesNotMatch(b.html,/priorityTravel" checked/);
+assert.equal(act('priorityNew'),true);assert.match(b.html,/Repeat is anchored to the due date/);assert.doesNotMatch(b.html,/priorityTravel" checked/);
 for(const [field,value] of [['priorityTitle','   '],['priorityTitle','x'.repeat(101)],['priorityDate',''],['priorityDate','2027-02-29'],['priorityDate','1899-12-31'],['priorityTime','24:00'],['priorityCategory','__proto__'],['priorityRecurrence','constructor'],['priorityImportance','urgent'],['priorityNotes','x'.repeat(301)],['priorityTitle','a\u0001b']]){
  form({[field]:value});assert.equal(r('savePriority()'),false,field);assert.equal(b.storage[K],raw);assert.match(b.field('priorityError').textContent,/Enter a title/);
 }
@@ -55,5 +55,5 @@ for(const recurrence of ['once','daily','weekly','monthly','quarterly','yearly']
 r("go('priorities');priorityOpen()");form();assert.equal(r('savePriority()'),true);
 r("go('privacy')");b.field('eraseConfirm').value='DELETE';r('eraseAllLocalData()');assert.equal(b.storage[K],undefined);assert.equal(r('priorityRows().length'),0);
 const html=fs.readFileSync(__dirname+'/../index.html','utf8');
-assert.equal((html.match(/data-page="priorities"/g)||[]).length,2);assert.match(html,/connect-src 'none'/);assert.equal(r('APP_RELEASE'),'PR-P01');
-console.log('PR-P01 passed: legacy preservation, explicit CRUD, metadata-only recurrence, escape/validation, archive, conflict/rollback, temporary and sample isolation, recovery, export and deletion.');
+assert.equal((html.match(/data-page="priorities"/g)||[]).length,2);assert.match(html,/connect-src 'none'/);assert.equal(r('APP_RELEASE'),'PR-P02');
+console.log('PR-P01 passed: legacy preservation, explicit CRUD, repeat metadata, escape/validation, archive, conflict/rollback, temporary and sample isolation, recovery, export and deletion.');
