@@ -34,7 +34,7 @@ export function parseInput(body){
 function normalizePlace(p){
  if(!record(p)||!placeId(p.id)||!text(p.displayName?.text,240))return null;
  // Omit results with third-party attributions rather than dropping required credits.
- if(Array.isArray(p.attributions)&&p.attributions.length)return null;
+ if(p.attributions!==undefined&&(!Array.isArray(p.attributions)||p.attributions.length))return null;
  const status=['OPERATIONAL','CLOSED_TEMPORARILY','CLOSED_PERMANENTLY'].includes(p.businessStatus)?p.businessStatus:'UNKNOWN';
  if(status==='CLOSED_PERMANENTLY')return null;
  return {id:p.id,name:clipped(p.displayName.text,240),address:clipped(p.formattedAddress,400),status};
@@ -44,37 +44,43 @@ function validOrigin(s){try{const u=new URL(s);return u.protocol==='https:'&&u.o
 export function createBroker({apiKey,pilotCode,allowedOrigin,dayLimit=100,minuteLimit=12,fetchImpl=globalThis.fetch,clock=()=>Date.now()}={}){
  if(!text(apiKey,256)||typeof pilotCode!=='string'||!(/^[A-Za-z0-9_-]{32,128}$/.test(pilotCode))||!validOrigin(allowedOrigin)||!Number.isInteger(dayLimit)||dayLimit<1||dayLimit>10000||!Number.isInteger(minuteLimit)||minuteLimit<1||minuteLimit>120)throw Error('Invalid broker configuration. Set server-only credentials, exact HTTPS origin and bounded quotas.');
  let day='',minute=-1,daily=0,burst=0,inflight=0;
- function reserve(){
+ function reserve(count){
   const now=clock(),d=new Date(now).toISOString().slice(0,10),m=Math.floor(now/60000);
   if(d!==day){daily=0;day=d}if(m!==minute){burst=0;minute=m}
-  if(daily>=dayLimit||burst>=minuteLimit)fail(429,'BUDGET_LIMIT');daily++;burst++;
+  // Reserve the whole operation before the first upstream call. Failed attempts are not refunded.
+  if(daily+count>dayLimit||burst+count>minuteLimit)fail(429,'BUDGET_LIMIT');daily+=count;burst+=count;
  }
- async function provider(path,fields,body){
-  reserve();
-  let response;try{response=await fetchImpl(PLACES+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Goog-Api-Key':apiKey,'X-Goog-FieldMask':fields},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(7000)});}catch{fail(503,'PROVIDER_UNAVAILABLE')}
+ async function provider(path,fields,body,operationSignal){
+  const signal=AbortSignal.any([operationSignal,AbortSignal.timeout(7000)]);
+  if(signal.aborted)fail(503,'PROVIDER_UNAVAILABLE');
+  let response;try{response=await fetchImpl(PLACES+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Goog-Api-Key':apiKey,'X-Goog-FieldMask':fields},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal});}catch{fail(503,'PROVIDER_UNAVAILABLE')}
+  if(signal.aborted)fail(503,'PROVIDER_UNAVAILABLE');
   if(!response.ok)fail(response.status===429?429:503,response.status===429?'PROVIDER_LIMIT':'PROVIDER_UNAVAILABLE');
   // Bound untrusted upstream response bytes before parsing.
   try{
    const reader=response.body.getReader();let total=0;const chunks=[];
-   for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>262144){await reader.cancel();fail(503,'PROVIDER_UNAVAILABLE')}chunks.push(Buffer.from(value))}
+   for(;;){const {done,value}=await reader.read();if(signal.aborted){await reader.cancel();fail(503,'PROVIDER_UNAVAILABLE')}if(done)break;total+=value.byteLength;if(total>262144){await reader.cancel();fail(503,'PROVIDER_UNAVAILABLE')}chunks.push(Buffer.from(value))}
    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   }catch{fail(503,'PROVIDER_UNAVAILABLE')}
  }
- async function operate(raw){
+ async function operate(raw,signal=AbortSignal.timeout(10000)){
   const input=parseInput(raw);
+  if(signal.aborted)fail(503,'PROVIDER_UNAVAILABLE');
+  reserve(input.op==='places'?2:1);
   if(input.op==='regions'){
-   const out=await provider('places:autocomplete','suggestions.placePrediction.placeId,suggestions.placePrediction.text.text',{input:input.query,includedPrimaryTypes:['(regions)'],includeQueryPredictions:false});
+   const out=await provider('places:autocomplete','suggestions.placePrediction.placeId,suggestions.placePrediction.text.text',{input:input.query,includedPrimaryTypes:['(regions)'],includeQueryPredictions:false},signal);
    const items=(Array.isArray(out?.suggestions)?out.suggestions:[]).slice(0,5).map(x=>x?.placePrediction).filter(x=>placeId(x?.placeId)&&text(x?.text?.text,240)).map(x=>({id:x.placeId,name:clipped(x.text.text,240),address:'',status:'UNKNOWN'}));
    return {provider:'Google Maps',checkedAt:new Date(clock()).toISOString(),items};
   }
   if(input.op==='details'){
-   const result=normalizePlace(await provider('places/'+input.id,FIELDS));
+   const result=normalizePlace(await provider('places/'+input.id,FIELDS,undefined,signal));
+   if(result&&result.id!==input.id)fail(503,'PROVIDER_UNAVAILABLE');
    return {provider:'Google Maps',checkedAt:new Date(clock()).toISOString(),items:result?[result]:[]};
   }
-  const region=await provider('places/'+input.regionId,'id,displayName,types,viewport,attributions');
-  if(region?.id!==input.regionId||!text(region.displayName?.text,240)||!Array.isArray(region.types)||!region.types.some(regionType)||!viewport(region.viewport)||(Array.isArray(region.attributions)&&region.attributions.length))fail(422,'REGION_UNAVAILABLE');
+  const region=await provider('places/'+input.regionId,'id,displayName,types,viewport,attributions',undefined,signal);
+  if(region?.id!==input.regionId||!text(region.displayName?.text,240)||!Array.isArray(region.types)||!region.types.some(regionType)||!viewport(region.viewport)||(region.attributions!==undefined&&(!Array.isArray(region.attributions)||region.attributions.length)))fail(422,'REGION_UNAVAILABLE');
   const [term,type]=TOPICS[input.topic];
-  const out=await provider('places:searchText','places.'+FIELDS.split(',').join(',places.')+',places.location,places.types,places.primaryType',{textQuery:(input.query?input.query+' '+term:term)+' in '+region.displayName.text,includedType:type,strictTypeFiltering:true,pageSize:10,locationRestriction:{rectangle:region.viewport}});
+  const out=await provider('places:searchText','places.'+FIELDS.split(',').join(',places.')+',places.location,places.types,places.primaryType',{textQuery:(input.query?input.query+' '+term:term)+' in '+region.displayName.text,includedType:type,strictTypeFiltering:true,pageSize:10,locationRestriction:{rectangle:region.viewport}},signal);
   const unique=new Set(),items=[];
   for(const p of (Array.isArray(out?.places)?out.places:[]).slice(0,10)){
    const item=inside(p?.location,region.viewport)&&(p.primaryType===type||(Array.isArray(p.types)&&p.types.includes(type)))?normalizePlace(p):null;
@@ -83,6 +89,7 @@ export function createBroker({apiKey,pilotCode,allowedOrigin,dayLimit=100,minute
   return {provider:'Google Maps',checkedAt:new Date(clock()).toISOString(),items};
  }
  function send(res,status,body,origin){
+  if(res.destroyed||res.writableEnded)return;
   const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Vary':'Origin','Content-Security-Policy':"default-src 'none'"};
   if(origin===allowedOrigin)headers['Access-Control-Allow-Origin']=allowedOrigin;
   res.writeHead(status,headers);res.end(JSON.stringify(body));
@@ -98,13 +105,16 @@ export function createBroker({apiKey,pilotCode,allowedOrigin,dayLimit=100,minute
   if(typeof auth!=='string'||!auth.startsWith('Bearer ')||!secretEqual(auth.slice(7),pilotCode)){send(res,401,{error:'AUTH_REQUIRED'},origin);return;}
   if(inflight>=4){send(res,429,{error:'BUSY'},origin);return;}
   inflight++;
+  // Bound the whole operation and stop on HTTP disconnect. No new provider request after cancellation.
+  const abort=new AbortController(),signal=AbortSignal.any([abort.signal,AbortSignal.timeout(10000)]);
+  const closed=()=>abort.abort();res.once('close',closed);
   try{
    let size=0;const chunks=[];
-   for await(const chunk of req){size+=chunk.length;if(size>2048){send(res,413,{error:'REQUEST_TOO_LARGE'},origin);return;}chunks.push(chunk);}
+   for await(const chunk of req){if(signal.aborted)fail(503,'UNAVAILABLE');size+=chunk.length;if(size>2048){send(res,413,{error:'REQUEST_TOO_LARGE'},origin);return;}chunks.push(chunk);}
    let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{fail(400,'INVALID_INPUT')}
-   const data=await operate(body);send(res,200,data,origin);
+   const data=await operate(body,signal);if(signal.aborted)fail(503,'UNAVAILABLE');send(res,200,data,origin);
   }catch(err){send(res,err instanceof DiscoveryError?err.status:503,{error:err instanceof DiscoveryError?err.code:'UNAVAILABLE'},origin);}
-  finally{inflight--;}
+  finally{inflight--;res.removeListener('close',closed);abort.abort();}
  };
  return {handler,operate};
 }
