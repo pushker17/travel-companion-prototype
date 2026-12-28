@@ -470,3 +470,21 @@ html[data-text="large"] .ux-metrics span{font-size:1em}
 .companion-actions>.btn:focus-visible,.companion-disruptions>summary:focus-visible {outline:2px solid currentColor;outline-offset:3px}
 @media(max-width:480px){.companion-actions>.btn{flex:1 1 135px}.companion-checkin .row{align-items:flex-start;flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){.companion-actions>.btn,.companion-disruptions>summary{transition:none!important}}
+
+/* PR-017: inherit the existing palette, typography and controls. */
+.budget-summary,.budget-page .card{margin-block:12px}
+.budget-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.budget-metric{border:1px solid currentColor;border-color:var(--line,#d3dbdf);border-radius:12px;padding:10px;min-width:0}
+.budget-metric small,.budget-cost small,.budget-options small{display:block;overflow-wrap:anywhere}
+.budget-metric b{display:block;font-size:1.05em;overflow-wrap:anywhere;margin-top:4px}
+.budget-negative,.budget-alert{color:var(--danger,#b34a38);font-weight:600}
+.budget-alert{border-left:3px solid currentColor;padding-left:9px;margin:8px 0}
+.budget-line{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:7px;border-bottom:1px solid var(--line,#d3dbdf);padding:9px 0;overflow-wrap:anywhere}
+.budget-cost{border-top:1px solid var(--line,#d3dbdf);padding:12px 0;overflow-wrap:anywhere}
+.budget-editor label{display:block;margin-top:12px}
+.budget-editor .field{width:100%;box-sizing:border-box}
+.budget-editor details,.budget-options{margin:12px 0}
+.budget-actions{margin:12px 0}
+@media(min-width:760px){.budget-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}.budget-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.budget-form-grid label,.budget-form-grid input,.budget-form-grid select{grid-column:span 2}}
+
+html[data-theme="dark"] .budget-negative,html[data-theme="dark"] .budget-alert{color:#ffd4cb}
