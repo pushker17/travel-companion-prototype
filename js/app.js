@@ -100,8 +100,14 @@ function budgetMoney(v,c){
 }
 function budgetNet(e){return e.paid===null?null:e.paid-e.refund;}
 function budgetForecast(e){const paid=budgetNet(e);return budgetSettled(e)?paid:e.estimate===null?null:Math.max(e.estimate,paid??0);}
+function budgetCategoryForActivity(a){
+ const category=String(a.category||'').trim().toLowerCase(),title=String(a.title||'').trim().toLowerCase();
+ if(['stay','hotel','accommodation','lodging'].includes(category)||/\b(?:hotel|resort|hostel|accommodation|guesthouse)\s+(?:check[ -]?in|check[ -]?out)\b/.test(title))return 'stay';
+ if(['transport','arrival','transfer','flight','train','bus','taxi','transit'].includes(category)||/\b(?:airport|station|bus terminal)\s+(?:pick[ -]?up|drop[ -]?off|transfer)\b|\b(?:transfer to|transfer from)\b/.test(title))return 'transport';
+ return category==='food'?'food':category==='shopping'?'shopping':'experiences';
+}
 function budgetLinks(t,activities){
- const links=activities.filter(a=>budgetId(a.id)).map(a=>({key:'activity:'+a.id,anchor:JSON.stringify([a.id,a.title||'',a.experience?.destination||'',a.experience?.placeName||'',a.experience?.area||'']),label:a.title||'Untitled activity',category:a.category==='food'?'food':a.category==='shopping'?'shopping':'experiences',date:a.dayDate||'',required:!['Skipped','Postponed'].includes(a.status)}));
+ const links=activities.filter(a=>budgetId(a.id)).map(a=>({key:'activity:'+a.id,anchor:JSON.stringify([a.id,a.title||'',a.experience?.destination||'',a.experience?.placeName||'',a.experience?.area||'']),label:a.title||'Untitled activity',category:budgetCategoryForActivity(a),date:a.dayDate||'',required:!['Skipped','Postponed'].includes(a.status)}));
  const j=journeyCurrent(t);
  if(j?.stayName)links.push({key:'stay',anchor:JSON.stringify([j.destination,j.stayName,j.stayArea]),label:j.stayName,category:'stay',date:t.startDate||'',required:true});
  if(j?.arrivalName)links.push({key:'arrival',anchor:JSON.stringify([j.destination,j.arrivalName,j.arrivalArea,j.stayName,j.stayArea,j.mode]),label:'Arrival transport · '+j.arrivalName,category:'transport',date:t.startDate||'',required:true});
@@ -141,7 +147,57 @@ function budgetCompare(t,activities,p,o,projection=null){
  return {delta,projected,balance:p.total-projected,available:p.total-p.reserve-projected,uncertain:m.unknown>0||m.orphan.length>0};
 }
 
-function validateTripShape(t){return plainRecord(t)&&(!Object.hasOwn(t,'budgetPlan')||validBudgetPlan(t.budgetPlan))&&(!Object.hasOwn(t,'lifecycle')||(typeof t.lifecycle==='string'&&Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle)))&&(!Object.hasOwn(t,'dna')||validDna(t.dna))&&(!Object.hasOwn(t,'locationContext')||validLocationContext(t.locationContext))&&(!Object.hasOwn(t,'journeyContext')||validJourneyContext(t.journeyContext))&&fieldsAreStrings(t,['id','name','dates','type','destination','travellerType','pace','budgetRange','startDate','endDate'])&&validDateValue(t.startDate)&&validDateValue(t.endDate)&&optionalNumeric(t,'travellerCount')&&(t.interests==null||(Array.isArray(t.interests)&&t.interests.length<=100&&t.interests.every(v=>typeof v==='string')));}
+/* PR-018A/B: optional, trip-scoped destination essentials and group coordination.
+   No contact directory, personal profiles, live location, sharing or provider requests. */
+const READY_KINDS=Object.freeze({pharmacy:'Pharmacy',medical:'Medical facility',transport:'Public transport / taxi point',toilet:'Public toilets / facilities',food:'Food / essentials shop',atm:'ATM / cash point',charging:'Charging / connectivity',information:'Visitor information',other:'Other public essential'});
+const READY_PHASES=Object.freeze({before:'Before travel',during:'During travel',after:'After travel'});
+const READY_NEEDS=Object.freeze({rest:'Rest breaks',stepFree:'Step-free access',meal:'Meal / water stops',buffer:'Extra time between activities'});
+const READY_TEMPLATES=Object.freeze({
+ stay:{kind:'essential',phase:'before',label:'Confirm stay and arrival arrangements'},
+ documents:{kind:'essential',phase:'before',label:'Check required travel documents and reservations privately'},
+ localcontact:{kind:'essential',phase:'before',label:'Verify local emergency contact information from official sources'},
+ localessentials:{kind:'essential',phase:'before',label:'Identify public pharmacy, medical facility and transport options'},
+ offline:{kind:'essential',phase:'before',label:'Keep offline directions and return travel information'},
+ facilities:{kind:'essential',phase:'during',label:'Check food, water, toilets and access at planned places'},
+ departure:{kind:'essential',phase:'after',label:'Confirm onward or return arrangements'},
+ roles:{kind:'group',phase:'before',label:'Agree who will coordinate transport, stay and essentials'},
+ comfort:{kind:'group',phase:'before',label:'Discuss comfort, pace and accessibility needs privately'},
+ meet:{kind:'group',phase:'during',label:'Agree a public meeting point and fallback arrangement'},
+ breaks:{kind:'group',phase:'during',label:'Allow time for meals, rest and regrouping'},
+ check:{kind:'group',phase:'during',label:'Confirm everyone is ready before changing the plan'},
+ return:{kind:'group',phase:'after',label:'Check return arrangements and reconcile entered trip costs'}
+});
+const READY_TASK_LIMIT=60,READY_PLACE_LIMIT=30,READY_ROLE_LIMIT=12;
+let readinessEditor=null,readinessTab='essentials';
+function readyText(v,max,optional=false){return typeof v==='string'&&v.length<=max&&v===v.trim()&&(optional||v.length>0);}
+function readyId(v){return typeof v==='string'&&/^[A-Za-z0-9_-]{1,180}$/.test(v);}
+function readyKeys(v,keys){return plainRecord(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));}
+function readyDestination(t){const d=String(t?.destination||'').trim();return d.length<=120&&d.toLowerCase()!=='destination to be confirmed'?d:'';}
+function newReadiness(){return {version:1,places:[],tasks:[],roles:[],coordination:null};}
+function validReadyPlace(v){return readyKeys(v,['id','kind','label','area','destination','checkedOn'])&&readyId(v.id)&&typeof v.kind==='string'&&Object.hasOwn(READY_KINDS,v.kind)&&readyText(v.label,120)&&readyText(v.area,160,true)&&readyText(v.destination,120)&&typeof v.checkedOn==='string'&&validDateValue(v.checkedOn);}
+function validReadyRole(v){return readyKeys(v,['id','label'])&&readyId(v.id)&&readyText(v.label,60);}
+function validReadyTask(v){
+ return readyKeys(v,['id','kind','label','phase','roleId','done','template','destination'])&&readyId(v.id)&&['essential','group'].includes(v.kind)&&readyText(v.label,160)&&typeof v.phase==='string'&&Object.hasOwn(READY_PHASES,v.phase)&&typeof v.roleId==='string'&&(v.roleId===''||readyId(v.roleId))&&typeof v.done==='boolean'&&typeof v.template==='string'&&(v.template===''||(Object.hasOwn(READY_TEMPLATES,v.template)&&READY_TEMPLATES[v.template].kind===v.kind))&&readyText(v.destination,120,true)&&(v.kind==='essential'||v.destination==='');
+}
+function validReadyCoordination(v){
+ return readyKeys(v,['destination','meeting','date','time','fallback','needs'])&&readyText(v.destination,120,true)&&readyText(v.meeting,160,true)&&typeof v.date==='string'&&validDateValue(v.date)&&typeof v.time==='string'&&validClock(v.time)&&readyText(v.fallback,160,true)&&Array.isArray(v.needs)&&v.needs.length<=Object.keys(READY_NEEDS).length&&v.needs.every(n=>typeof n==='string'&&Object.hasOwn(READY_NEEDS,n))&&new Set(v.needs).size===v.needs.length&&((v.date||v.time||v.fallback)?!!v.meeting:true)&&(!v.meeting||!!v.destination)&&!!(v.meeting||v.needs.length);
+}
+function validReadiness(p){
+ if(!readyKeys(p,['version','places','tasks','roles','coordination'])||p.version!==1||!Array.isArray(p.places)||p.places.length>READY_PLACE_LIMIT||!p.places.every(validReadyPlace)||!Array.isArray(p.tasks)||p.tasks.length>READY_TASK_LIMIT||!p.tasks.every(validReadyTask)||!Array.isArray(p.roles)||p.roles.length>READY_ROLE_LIMIT||!p.roles.every(validReadyRole)||!(p.coordination===null||validReadyCoordination(p.coordination)))return false;
+ const unique=rows=>new Set(rows.map(x=>x.id)).size===rows.length,roleIds=new Set(p.roles.map(r=>r.id)),templates=p.tasks.filter(x=>x.template).map(x=>x.template);
+ return unique(p.places)&&unique(p.tasks)&&unique(p.roles)&&new Set(p.places.map(x=>JSON.stringify([x.kind,x.label.toLowerCase(),x.area.toLowerCase(),x.destination.toLowerCase().replace(/\s+/g,' ')]))).size===p.places.length&&new Set(p.roles.map(r=>r.label.toLowerCase())).size===p.roles.length&&new Set(templates).size===templates.length&&p.tasks.every(x=>!x.roleId||roleIds.has(x.roleId));
+}
+function readyHasContent(p){return !!(p&&(p.places.length||p.tasks.length||p.roles.length||p.coordination));}
+function readySameDestination(value,t){return value.toLowerCase().replace(/\s+/g,' ')===readyDestination(t).toLowerCase().replace(/\s+/g,' ');}
+function readyTaskStale(task,t){return task.kind==='essential'&&!readySameDestination(task.destination,t);}
+function readyPlaceStale(place,t){return !readySameDestination(place.destination,t);}
+function readyMeetingStale(c,t){return !!(c?.meeting&&(!readySameDestination(c.destination,t)||(c.date&&((t.startDate&&c.date<t.startDate)||(t.endDate&&c.date>t.endDate)))));}
+function readyModel(t){
+ const p=t.readinessPlan||newReadiness(),staleTasks=p.tasks.filter(x=>readyTaskStale(x,t)),stalePlaces=p.places.filter(x=>readyPlaceStale(x,t)),done=p.tasks.filter(x=>x.done&&!readyTaskStale(x,t)).length;
+ return {p,done,open:p.tasks.length-done,staleTasks,stalePlaces,meetingStale:readyMeetingStale(p.coordination,t),roles:p.roles.length};
+}
+
+function validateTripShape(t){return plainRecord(t)&&(!Object.hasOwn(t,'readinessPlan')||validReadiness(t.readinessPlan))&&(!Object.hasOwn(t,'budgetPlan')||validBudgetPlan(t.budgetPlan))&&(!Object.hasOwn(t,'lifecycle')||(typeof t.lifecycle==='string'&&Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle)))&&(!Object.hasOwn(t,'dna')||validDna(t.dna))&&(!Object.hasOwn(t,'locationContext')||validLocationContext(t.locationContext))&&(!Object.hasOwn(t,'journeyContext')||validJourneyContext(t.journeyContext))&&fieldsAreStrings(t,['id','name','dates','type','destination','travellerType','pace','budgetRange','startDate','endDate'])&&validDateValue(t.startDate)&&validDateValue(t.endDate)&&optionalNumeric(t,'travellerCount')&&(t.interests==null||(Array.isArray(t.interests)&&t.interests.length<=100&&t.interests.every(v=>typeof v==='string')));}
 function validateActivityShape(a){return plainRecord(a)&&(!Object.hasOwn(a,'experience')||validExperience(a.experience))&&(!Object.hasOwn(a,'experienceReview')||validExperienceReview(a.experienceReview))&&(!Object.hasOwn(a,'discoveryPlaceId')||discoveryValidId(a.discoveryPlaceId))&&fieldsAreStrings(a,['id','title','status','dayDate','startTime','timing','category','guideKey','statusReason','statusChangedAt','recommendationReason'])&&validDateValue(a.dayDate)&&optionalNumeric(a,'durationMinutes')&&optionalBool(a,'completionConfirmed')&&optionalBool(a,'generated');}
 function validateStateShape(o){
  if(!plainRecord(o)||o.schemaVersion!==1||!validJsonTree(o)||(Object.hasOwn(o,'onboardingComplete')&&typeof o.onboardingComplete!=='boolean'))return false;
@@ -923,7 +979,7 @@ function sampleState(region='goa'){
  return sample;
 }
 function resetJourneySession(){
- budgetEditor=null;
+ budgetEditor=null;readinessEditor=null;readinessTab='essentials';
  resetDiscovery();
  resetDnaDraft();resetPlanB();resetItineraryEditor();resetPrioritiesEditor();resetPriorityTodaySession();resetUxSession();learningNotice='';
  navResetPending=true;
@@ -1165,6 +1221,7 @@ function pageToday(){
  <article class="card today-next"><h3>${esc(action.title)}</h3>${next?`<h3 class="today-name">${esc(next.a.title)}</h3><p>${esc(next.a.startTime)} · ${planValidDuration(next.a.durationMinutes)?esc(next.a.durationMinutes)+' min':'Duration not set'} · ${esc(status(next))}</p><p><b>${esc(m.reminder)}</b></p><small class="muted">${m.lead} min planning buffer (${d.buffer?'Travel DNA':'default'}); not a departure time or travel estimate.</small>`:`<p>${esc(action.text)}</p>`}
  <div class="row today-actions"><button class="btn primary" data-action="${action.action}" data-arg="${esc(action.arg||'')}">${esc(action.label)}</button>${action.action!=='todayPlanB'?'<button class="btn" data-action="todayPlanB">Plan B</button>':''}</div></article>
  ${companionTodayPanel(m)}
+ ${readyHasContent(state.trip.readinessPlan)?readySummary(state.trip,true,true):''}
  ${m.earlier.length||m.unknown.length||m.unassigned||m.priorPending||m.issues||m.other||m.warnings.length?`<div class="callout today-attention"><b>Needs your attention</b><ul>${m.earlier.length?'<li>'+m.earlier.length+' planned start(s) already passed — check actual status.</li>':''}${m.unknown.length?'<li>'+m.unknown.length+' activity time(s) not set.</li>':''}${m.unassigned?'<li>'+m.unassigned+' planned activity(s) outside assigned trip days.</li>':''}${m.priorPending?'<li>'+m.priorPending+' earlier-day activity(s) still planned.</li>':''}${m.issues?'<li>'+m.issues+' unresolved or partially resolved trip issue(s).</li>':''}${m.other?'<li>'+m.other+' activity record(s) with other status.</li>':''}${m.warnings.slice(0,2).map(w=>'<li>'+esc(w)+'</li>').join('')}${m.warnings.length>2?'<li>More planning warnings in My trip.</li>':''}</ul><div class="row today-actions"><button class="btn" data-action="todayDay">Review day</button><button class="btn" data-action="setTripView" data-arg="overview">All days</button></div></div>`:''}
  ` : ''}
  ${priorityTodayPanel(m)}
@@ -1178,7 +1235,7 @@ const JOURNEY_CATEGORIES=Object.freeze({active:'Active',upcoming:'Upcoming',plan
 let journeyCategory='active',journeyLimit=8,journeyDetail=null,journeyActivityLimit=12;
 function tripHasContent(t,activities=[]){
  if(!t)return false;
- return Boolean(t.budgetPlan||(Array.isArray(activities)&&activities.length)||String(t.destination||'').trim()||t.startDate||t.endDate||t.dates||(String(t.name||'').trim()&&!['my new trip','my trip','your next trip'].includes(String(t.name).trim().toLowerCase())));
+ return Boolean(readyHasContent(t.readinessPlan)||t.budgetPlan||(Array.isArray(activities)&&activities.length)||String(t.destination||'').trim()||t.startDate||t.endDate||t.dates||(String(t.name||'').trim()&&!['my new trip','my trip','your next trip'].includes(String(t.name).trim().toLowerCase())));
 }
 function establishedUser(){
  return state.onboardingComplete===true||tripHasContent(state.trip,state.activities)||state.tripArchive.some(a=>tripHasContent(a.trip,a.activities))||state.retrospectives.length>0;
@@ -1285,7 +1342,7 @@ function journeyLifecycle(tripId,action){
  if(action===e.trip.lifecycle)return false;
  if(action==='delete'){
   const accountText=inAccountMode()?' This change is staged until you Save to account.':'';
-  if(!confirm('Permanently delete this trip, activities, linked issues, reviews and memories linked by ID, including this-trip preferences and budget records? Global preferences, saved places and unrelated records stay. Legacy or ambiguous linked memories and exported copies are not deleted.'+accountText))return false;
+  if(!confirm('Permanently delete this trip, activities, linked issues, reviews and memories linked by ID, including this-trip preferences, budget records and trip readiness? Global preferences, saved places and unrelated records stay. Legacy or ambiguous linked memories and exported copies are not deleted.'+accountText))return false;
   if(prompt('Type DELETE to permanently remove this journey.')!=='DELETE')return false;
  }else if(!confirm(action==='archive'?'Archive this trip and keep every activity? You can reopen it in My journeys.':`Mark this trip ${JOURNEY_OUTCOMES[action].toLowerCase()}? Plans and actual completed activities are retained. You can reopen the trip later.`))return false;
  if(!commitRecordChange(()=>{
@@ -1318,7 +1375,7 @@ function pageJourneys(){
   const e=getJourney(journeyDetail);if(!e){journeyDetail=null;return pageJourneys();}
   const done=e.activities.filter(a=>a.status==='Completed').length;
   const label=JOURNEY_CATEGORIES[e.category];
-  return `<section class="panel journey-library"><button class="btn" data-action="backJourneys">← Back to my journeys</button><div class="row"><div><h2>${esc(e.trip.name||'Untitled trip')}</h2><p class="muted">${esc(e.trip.destination||'Destination not set')} · ${esc(journeyDateText(e.trip))}</p></div><span class="tag">${label}</span></div><p>${done} of ${e.activities.length} ${e.activities.length===1?'activity':'activities'} marked completed.${e.index===-1?' This is your current trip.':' This is an archived trip; viewing it does not change your current plan.'}</p><div class="row">${canResumeJourney(e)?`<button class="btn primary" data-action="resumeJourney" data-arg="${e.index}">${e.index===-1?'Open current trip':e.category==='past'?'Reopen trip':'Resume trip'}</button>`:''}${e.trip.id?`<button class="btn" data-action="reviewJourney" data-arg="${e.index}">Review this trip</button>`:''}</div>${lifecycleControls(e)}${journeyArchiveLocations(e.trip)}${budgetReview(e.trip,e.activities)}
+  return `<section class="panel journey-library"><button class="btn" data-action="backJourneys">← Back to my journeys</button><div class="row"><div><h2>${esc(e.trip.name||'Untitled trip')}</h2><p class="muted">${esc(e.trip.destination||'Destination not set')} · ${esc(journeyDateText(e.trip))}</p></div><span class="tag">${label}</span></div><p>${done} of ${e.activities.length} ${e.activities.length===1?'activity':'activities'} marked completed.${e.index===-1?' This is your current trip.':' This is an archived trip; viewing it does not change your current plan.'}</p><div class="row">${canResumeJourney(e)?`<button class="btn primary" data-action="resumeJourney" data-arg="${e.index}">${e.index===-1?'Open current trip':e.category==='past'?'Reopen trip':'Resume trip'}</button>`:''}${e.trip.id?`<button class="btn" data-action="reviewJourney" data-arg="${e.index}">Review this trip</button>`:''}</div>${lifecycleControls(e)}${journeyArchiveLocations(e.trip)}${budgetReview(e.trip,e.activities)}${readySummary(e.trip,false)}
   <section class="card"><h3>Activities</h3>${e.activities.length?e.activities.slice(0,journeyActivityLimit).map(a=>`<div class="journey-row"><div><b>${esc(a.title||'Untitled activity')}</b><small>${esc(a.dayDate||'No date')}${a.startTime?' · '+esc(a.startTime):''}</small>${experienceLabel(a,e.trip)}</div><span class="tag">${esc(a.status||'Not set')}</span></div>`).join(''):'<p class="muted">No activities saved.</p>'}
   ${e.activities.length>journeyActivityLimit?`<button class="btn" data-action="journeyMoreActivities">Show more activities (${Math.min(journeyActivityLimit,e.activities.length)} of ${e.activities.length})</button>`:''}</section><p class="muted">Past dates do not mean all activities were completed. The saved outcomes above are the record.</p></section>`;
  }
@@ -1347,6 +1404,7 @@ function pageHome(){
  <section class="panel trip-hero guided-hero"><div><span class="tag">${stage==='setup'?'Getting started':stage==='before'?'Before your trip':stage==='during'?'Travelling now':'After your trip'}</span><h2>${esc(state.trip.name||'Your next trip')}</h2><p class="muted">${esc(state.trip.destination||'No destination yet')} · ${esc(state.trip.dates||'Dates not set')}</p>${uxHomeTripHint()}<div class="hero-progress"><div class="row"><b>Trip progress</b><span id="progressLabel">${count} of ${total} ${total===1?'activity':'activities'}</span></div><div class="progress"><span id="progressBar" style="width:${percent}%"></span></div></div><button class="btn primary" data-action="setTripView" data-arg="day">${stage==='after'?'View my trip':stage==='during'?'Resume my trip':'My trip'} →</button></div><div class="trip-art" aria-hidden="true"><div class="orb"><span>🧭</span></div></div></section>
  ${today.stage==='during'?todayHomeCard(today):`<section class="card next-best"><h3>${esc(suggestion.title)}</h3><p>${esc(suggestion.text)}</p><button class="btn primary" data-action="${suggestion.action}" data-arg="${esc(suggestion.arg??'')}">${esc(suggestion.label)} →</button>${companionHomeHint(today)}</section>`}
  ${budgetSummary(state.trip,state.activities)}
+ ${readySummary(state.trip,true,true)}
  ${priorityHomeCard()}
  ${next.length&&today.stage!=='during'?`<section class="card compact-upcoming"><div class="row"><h3>${stage==='during'?'Today’s upcoming activities':'Coming up in your plan'}</h3><button class="btn" data-action="setTripView" data-arg="day">View plan</button></div>${next.map(a=>`<div class="next-item"><div class="time-chip">${esc(a.startTime||'TBD')}</div><div><b>${esc(a.title)}</b><div class="muted">${esc(a.dayDate?displayDate(a.dayDate):a.timing||'Not scheduled')}</div></div></div>`).join('')}</section>`:''}
  ${!demoMode&&!temporaryMode?journeyPanel():''}${homeRecommendations()}
@@ -1484,6 +1542,7 @@ function pageTrip(){
  return `<section class="panel trip-panel"><div class="row"><div><h2>${esc(state.trip.name||'My Trip')}</h2><p class="muted">${esc(state.trip.destination||'Destination not set')} · ${esc(state.trip.dates||'Dates not set')}</p></div><button class="btn" data-action="openHelpCenter">?</button></div><div class="trip-compact-progress"><b>${completedCount()} of ${state.activities.length} done</b><div class="progress"><span style="width:${state.activities.length?Math.round(completedCount()/state.activities.length*100):0}%"></span></div>${totalWarnings?`<button class="warning-link" data-action="setTripView" data-arg="overview">⚠ ${totalWarnings} planning warning(s) across your trip</button>`:''}</div>
  ${uxTripOverview(totalWarnings)}
  ${budgetSummary(state.trip,state.activities)}
+ ${readySummary(state.trip,true,true)}
  ${nav}
  ${tripNotice?`<div class="record-message" role="status">${esc(tripNotice)}</div>`:''}
  ${tripView==='day'?`<div class="day-nav">${dayNav}${grouped.some(d=>d.key===dateKey(new Date()))?'<button class="text-control" data-action="goToday">Today</button><button class="text-control" data-action="openToday">Today dashboard</button>':''}</div>${!dates.length?'<div class="callout">Set travel dates in Trip settings to organise your plan by day. Your activities are preserved. <button class="btn" data-action="setupTrip">Set dates</button></div>':''}${activeBody}`:tripView==='overview'?'<p class="muted">Choose any day to view its activities and warnings.</p><div class="day-overview">'+overview+'</div>'+itineraryEntry():''}
@@ -1842,7 +1901,7 @@ function pageExplore(){
  const guides=guideCatalog.filter(g=>guideRegion(g)===region).map(g=>{const p=placeSeed[g.index],rank=matched?recs.find(r=>r.key===g.index):null;return {...p,key:g.index,reason:[journeyGuideMatch(g,locality,region)?'Catalogue locality matches your stay area':null,rank?.reason||'Browse this local guide; verify suitability.'].filter(Boolean).join(' · '),learningFit:rank?.learningFit,dnaFit:rank?.dnaFit||dnaFit(p),score:rank?.score||0};});
  const choices=[...guides,...placeSeed.map((p,key)=>recs.find(r=>r.key===key)||{...p,key,score:0,reason:'General planning idea'}).filter(p=>!guideForIndex(p.key))].filter(matches).map(p=>discoveryPersonalRank(p,region)).sort((a,b)=>(region&&exploreRegion!=='auto'&&!matched?Number(!!guideForIndex(b.key))-Number(!!guideForIndex(a.key)):0)||Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||learningCompare(a,b)||Number(!!a.repeat)-Number(!!b.repeat)||Number(journeyGuideMatch(guideForIndex(b.key),locality,region))-Number(journeyGuideMatch(guideForIndex(a.key),locality,region))||b.score-a.score);
  const label=exploreRegion==='custom'?exploreDestination:region?GUIDE_REGIONS[region].label:state.trip.destination||'your destination';
- return `<section class="panel"><h2>Explore ${esc(label)}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${exploreRegion==='auto'?(region?esc(guideContextDescription()):(state.trip.destination?'No single supported destination matched this trip.':'Choose a destination. No curated guides are available for this selection.')):'Browsing does not change your saved trip.'}</p>${state.trip.budgetPlan?budgetSummary(state.trip,state.activities):''}<div class="view-tabs" data-tour="explore-nav"><button class="filter-btn ${exploreList==='ideas'?'active':''}" aria-pressed="${exploreList==='ideas'}" data-action="setExploreList" data-arg="ideas">Discover</button><button class="filter-btn ${exploreList==='saved'?'active':''}" aria-pressed="${exploreList==='saved'}" data-action="setExploreList" data-arg="saved">Saved places (${state.savedPlaces.length})</button></div><div ${exploreList==='ideas'?'':'hidden'}><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" data-action="setupTrip">Edit preferences</button></div></div>
+ return `<section class="panel"><h2>Explore ${esc(label)}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${exploreRegion==='auto'?(region?esc(guideContextDescription()):(state.trip.destination?'No single supported destination matched this trip.':'Choose a destination. No curated guides are available for this selection.')):'Browsing does not change your saved trip.'}</p>${state.trip.budgetPlan?budgetSummary(state.trip,state.activities):''}${tripHasContent(state.trip,state.activities)?'<section class="card readiness-summary"><div class="row ux-wrap"><div><h3>Current-trip essentials</h3><small>'+esc(readyDestination(state.trip)||'Destination not set')+' · public references and checks</small></div>'+readyButton('readyOpen','View essentials','essentials')+'</div></section>':''}<div class="view-tabs" data-tour="explore-nav"><button class="filter-btn ${exploreList==='ideas'?'active':''}" aria-pressed="${exploreList==='ideas'}" data-action="setExploreList" data-arg="ideas">Discover</button><button class="filter-btn ${exploreList==='saved'?'active':''}" aria-pressed="${exploreList==='saved'}" data-action="setExploreList" data-arg="saved">Saved places (${state.savedPlaces.length})</button></div><div ${exploreList==='ideas'?'':'hidden'}><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" data-action="setupTrip">Edit preferences</button></div></div>
  ${dnaEntryCard()}<div class="card"><form data-submit="searchExploreDestination"><label for="exploreDestination"><b>Destination</b></label><div class="row"><input class="field" id="exploreDestination" maxlength="120" value="${esc(exploreRegion==='custom'?exploreDestination:region?GUIDE_REGIONS[region].label:state.trip.destination||'')}" placeholder="Enter any city or area" required><button class="btn primary" type="submit">Explore</button></div></form><div class="filter-row category-chips">${[['auto','My trip'],...(showSampleChoices()||demoMode?Object.entries(GUIDE_REGIONS).map(([k,v])=>[k,v.label]):[])].map(([key,name])=>`<button class="filter-btn ${exploreRegion===key?'active':''}" aria-pressed="${exploreRegion===key}" data-action="selectExploreRegion" data-arg="${key}">${esc(name)}</button>`).join('')}</div><p class="muted">Explore any destination without changing your trip. Live lookup requires a configured, invited pilot session.</p></div>
  ${uxExploreFilters(filters)}${discoveryPanel()}${journeyExploreHint(locality,region)}${discoveryPracticalMarkup(region)}<div class="row"><h3>Recommended activity ideas</h3><span class="tag">${choices.length} idea${choices.length===1?'':'s'}</span></div><p class="muted">${guides.some(matches)?'Local guides and general planning ideas.':'No curated local guides for this selection yet. General planning ideas are not verified local experiences.'}</p>
  <div class="recommend-grid">${choices.slice(0,exploreLimit).map(p=>guideForIndex(p.key)?guideCard({...guideForIndex(p.key),reason:p.reason,dnaFit:p.dnaFit}):`<article class="recommend-card"><div class="recommend-visual ${esc(p.interest)}" aria-hidden="true">${p.icon}</div><div class="recommend-body"><span class="muted">${esc(p.category)} · approx. ${p.duration} min</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.reason)} · General activity, not a specific venue.${locality?' Consider options in '+esc(locality)+'; proximity not checked.':''}</p>${p.dnaFit?dnaBadge(p.dnaFit):''}<div class="recommend-actions"><button class="btn primary" data-action="addRecommendation" data-arg="${p.key}">Add to trip</button><button class="btn" data-action="savePlace" data-arg="${p.key}" ${state.savedPlaces.some(x=>x.name===p.name)?'disabled':''}>${state.savedPlaces.some(x=>x.name===p.name)?'Saved ✓':'♡ Save'}</button></div>${learningPanel(p,p.reason)}</div></article>`).join('')||'<p class="muted">No matching ideas. Try another category.</p>'}</div>${choices.length>exploreLimit?'<button class="btn" data-action="moreExplore">Show more ideas</button>':''}</div>
@@ -2147,14 +2206,14 @@ function setPersonalisation(enabled){
  if(current==='privacy')go('privacy',false,false,true);return true;
 }
 function experienceReviewCount(){return [state.activities,...state.tripArchive.map(x=>x.activities)].flat().filter(a=>Object.hasOwn(a,'experienceReview')).length;}
-function privacyCount(category){return category==='budgets'?[state.trip,...state.tripArchive.map(a=>a.trip)].filter(t=>t.budgetPlan).length:category==='experienceReviews'?experienceReviewCount():category==='priorities'?priorityRows().length:state[category].length;}
-const PRIVACY_CATEGORIES=Object.freeze({budgets:'trip budgets (including archived)',priorities:'personal priorities (including archived)',experienceReviews:'individual visit feedback records',savedPlaces:'saved places',feedback:'feedback',issues:'recorded issues',retrospectives:'trip reviews',memories:'approved and pending lessons and recommendation preferences'});
+function privacyCount(category){return category==='readiness'?[state.trip,...state.tripArchive.map(a=>a.trip)].filter(t=>readyHasContent(t.readinessPlan)).length:category==='budgets'?[state.trip,...state.tripArchive.map(a=>a.trip)].filter(t=>t.budgetPlan).length:category==='experienceReviews'?experienceReviewCount():category==='priorities'?priorityRows().length:state[category].length;}
+const PRIVACY_CATEGORIES=Object.freeze({readiness:'trip readiness records (including archived)',budgets:'trip budgets (including archived)',priorities:'personal priorities (including archived)',experienceReviews:'individual visit feedback records',savedPlaces:'saved places',feedback:'feedback',issues:'recorded issues',retrospectives:'trip reviews',memories:'approved and pending lessons and recommendation preferences'});
 function eraseCategory(category){
  if(!privacyUsable()||storageReadFailed||!Object.hasOwn(PRIVACY_CATEGORIES,category)||(category==='priorities'&&inAccountMode()))return;
  const count=privacyCount(category);if(!count){privacyNotice='There are no '+PRIVACY_CATEGORIES[category]+' to delete.';go('privacy');return;}
  const extra=category==='retrospectives'?' Approved or pending lessons are separate; delete them separately if desired.':'';
  if(!confirm('Permanently delete '+count+' '+PRIVACY_CATEGORIES[category]+(inAccountMode()?' from this account session? Choose Save to account to apply the deletion to your saved workspace.':' stored in this browser?')+extra))return;
- if(!commitRecordChange(()=>{if(category==='budgets'){for(const t of [state.trip,...state.tripArchive.map(a=>a.trip)])delete t.budgetPlan;}else if(category==='experienceReviews'){for(const a of [state.activities,...state.tripArchive.map(x=>x.activities)].flat())delete a.experienceReview;}else state[category]=[];})){privacyNotice='Deletion was blocked. Saved records are unchanged.';go('privacy');return;}
+ if(!commitRecordChange(()=>{if(category==='readiness'){for(const t of [state.trip,...state.tripArchive.map(a=>a.trip)])delete t.readinessPlan;}else if(category==='budgets'){for(const t of [state.trip,...state.tripArchive.map(a=>a.trip)])delete t.budgetPlan;}else if(category==='experienceReviews'){for(const a of [state.activities,...state.tripArchive.map(x=>x.activities)].flat())delete a.experienceReview;}else state[category]=[];})){privacyNotice='Deletion was blocked. Saved records are unchanged.';go('privacy');return;}
  ui.sections=Object.create(null);saveUi();assistantMessages=[];issue='';privacyNotice='Deleted '+PRIVACY_CATEGORIES[category]+(inAccountMode()?' from the account session. Choose Save to account to apply this change.':' from the saved local records.');go('privacy',false,false,true);
 }
 function eraseAllLocalData(){
@@ -2184,19 +2243,19 @@ function connectedServicesSummary(){
  return '<details class="card"><summary>Connected services · '+(paused?'paused':accountConfigured||discoveryOrigin()?'configuration available':'local tools only')+'</summary>'+
  '<p class="muted">Configuration status only, not a live service check. Nothing connects from this panel.</p>'+
  '<dl><dt>Account workspace</dt><dd>'+accountStatus+'</dd><dt>Live destination discovery</dt><dd>'+discoveryStatus+'</dd><dt>Live routes, weather, prices and AI</dt><dd>Not connected</dd></dl>'+
- '<p>When discovery is configured, you choose each search in Explore. The invite code authorises the broker; the provider receives only the relevant search, category and location reference, not your itinerary, budgets, reminders, notes or payment information. Account records are saved only through the existing account workflow.</p>'+
+ '<p>When discovery is configured, you choose each search in Explore. The invite code authorises the broker; the provider receives only the relevant search, category and location reference, not your itinerary, budgets, group readiness, reminders, notes or payment information. Account records are saved only through the existing account workflow.</p>'+
  '<p class="muted">Curated guides, local estimates, Plan B and My Priorities continue to work without connected providers. No automatic bookings, transactions, GPS tracking or background monitoring.</p></details>';
 }
 function pagePrivacy(){
  const isolated=!privacyUsable(),context=demoMode?'Sample trip':temporaryMode?'Temporary session':inAccountMode()?'Account mode':'Saved browser mode';
  const status=storageReadFailed&&!isolated?'Saved records require recovery. The original data has not been overwritten.':isolated?'You are using memory-only records; exit to manage real saved data.':inAccountMode()?'Your account records are held in this tab and saved to your authenticated cloud workspace only when you choose Save to account. Device-local guest records are separate.':'Guest records are stored on this browser, not in an authenticated vault. You can optionally sign in to use a private account workspace when the backend is configured.';
- const labels=[['budgets','Trip budgets (including archived)'],['savedPlaces','Saved places'],['feedback','Feedback'],['issues','Recorded issues'],['retrospectives','Trip reviews'],['experienceReviews','Individual visit feedback'],['memories','Travel lessons &amp; recommendation preferences'],...(!inAccountMode()?[['priorities','My Priorities (including archived)']]:[])];
+ const labels=[['readiness','Trip readiness records (including archived)'],['budgets','Trip budgets (including archived)'],['savedPlaces','Saved places'],['feedback','Feedback'],['issues','Recorded issues'],['retrospectives','Trip reviews'],['experienceReviews','Individual visit feedback'],['memories','Travel lessons &amp; recommendation preferences'],...(!inAccountMode()?[['priorities','My Priorities (including archived)']]:[])];
  return `<section class="panel privacy-panel"><div class="row"><h2>Privacy &amp; Security</h2><span class="tag">${context}</span></div><p class="muted">Understand where your information is stored and choose how it is used.</p>${privacyNotice?`<div class="record-message" role="status">${esc(privacyNotice)}</div>`:''}
  <section class="privacy-card"><h3>Where your data lives</h3><p>${esc(status)}</p><p class="muted">People with access to this browser profile, an active session, or scripts on the same website origin may be able to read records. Do not enter passwords, payment details, passport numbers, precise home addresses or sensitive family information.</p>
  ${isolated?'<div class="callout">Exit the '+(demoMode?'sample trip':'temporary session')+' to manage saved records.</div>':'<button class="btn primary" data-action="enterTemporary">Start a temporary session</button><p class="muted">Starts an empty session with no saved travel data. Changes disappear on exit or refresh; existing records remain unchanged.</p>'}</section>
  <section class="privacy-card"><h3>Personalisation &amp; consent</h3><p>Current trip details are always used to help plan your trip. Optional history personalisation uses past completed activities, saved places and only individually approved lessons.</p><label class="privacy-toggle"><input type="checkbox" id="historyConsent" data-change="historyConsent" ${personalisationEnabled()?'checked':''} ${isolated?'disabled':''}><span><b>Use my travel history and approved lessons</b><small>${personalisationEnabled()?'On · you can turn this off without deleting records.':'Off · your stored history is not used for recommendations.'}</small></span></label><button class="btn" data-action="go" data-arg="memory">Manage individual lessons</button> <button class="btn" data-action="go" data-arg="dna">Manage Travel DNA</button> <button class="btn danger" data-action="eraseAllDna" ${isolated||storageReadFailed||!dnaRecordCount()?'disabled':''}>Delete all Travel DNA</button><p class="muted">The sample demonstrates personalised suggestions with example data. No information is sent to an AI service.</p></section>
  <section class="privacy-card"><h3>Location &amp; account protection</h3><p><b>Precise location:</b> Not requested. External map and source links open only when you choose them; those sites have their own privacy policies.</p><p><b>Accounts:</b> Optional email-code sign-in and owner-scoped cloud storage when configured. Family sharing remains a later release.</p><button class="btn" data-action="go" data-arg="account">My account</button>${connectedServicesSummary()}</section>
- <section class="privacy-card"><h3>Download your data</h3><p>A password-protected backup is recommended. The backup may contain confidential trip information, manually entered budgets and local priorities. It is downloaded on your device only.</p><button class="btn primary" data-action="exportLocalData" ${isolated||storageReadFailed?'disabled':''}>Download backup</button><p class="muted">No automatic upload or restore. Keep the password safely; we cannot recover it.</p></section>
+ <section class="privacy-card"><h3>Download your data</h3><p>A password-protected backup is recommended. The backup may contain confidential trip information, manually entered budgets, trip readiness and local priorities. It is downloaded on your device only.</p><button class="btn primary" data-action="exportLocalData" ${isolated||storageReadFailed?'disabled':''}>Download backup</button><p class="muted">No automatic upload or restore. Keep the password safely; we cannot recover it.</p></section>
  <section class="privacy-card"><h3>Delete selected records</h3><p class="muted">Only the chosen category is removed. Trip reviews and approved lessons are separate. ${inAccountMode()?'Save to account to apply changes to cloud storage.':''}</p><div class="privacy-categories">${labels.map(([k,label])=>`<div class="row"><span><b>${label}</b> · ${privacyCount(k)}</span><button class="btn danger" data-action="eraseCategory" data-arg="${k}" ${isolated||storageReadFailed||!privacyCount(k)?'disabled':''}>Delete ${label.toLowerCase()}</button></div>`).join('')}</div></section>
  ${inAccountMode()?'<section class="privacy-card privacy-danger"><h3>Delete all account travel records</h3><p>Manage complete cloud workspace deletion in My account. Guest records will not be affected.</p><button class="btn danger" data-action="go" data-arg="account">Manage account deletion</button></section>':` <section class="privacy-card privacy-danger"><h3>Delete all app data</h3><p>Remove local travel records, priorities, saved preferences, and older Travel Companion storage on this browser. This cannot be undone. Download a backup first if you need it.</p><label for="eraseConfirm">Type DELETE to confirm</label><input class="field" id="eraseConfirm" autocomplete="off" placeholder="DELETE" ${isolated?'disabled':''}><button class="btn danger" data-action="eraseAllLocalData" ${isolated?'disabled':''}>Delete all local app data</button><p class="muted">Other websites, other devices and files already downloaded are not affected.</p></section>`}</section>`;
 }
@@ -3266,7 +3325,7 @@ function uxReviewGlance(id){
  const e=experienceJourneys().find(x=>x.trip.id===id);
  if(!e)return '<p class="muted">Choose a trip to see its review summary.</p>';
  const completed=e.activities.filter(a=>experienceCompleted(e,a));
- return '<div class="ux-metrics" aria-label="Review at a glance"><div><b>'+e.activities.length+'</b><span>Activities</span></div><div><b>'+completed.length+'</b><span>Completed visits</span></div><div><b>'+completed.filter(a=>a.experienceReview).length+'</b><span>Visits reviewed</span></div></div>'+budgetReview(e.trip,e.activities);
+ return '<div class="ux-metrics" aria-label="Review at a glance"><div><b>'+e.activities.length+'</b><span>Activities</span></div><div><b>'+completed.length+'</b><span>Completed visits</span></div><div><b>'+completed.filter(a=>a.experienceReview).length+'</b><span>Visits reviewed</span></div></div>'+budgetReview(e.trip,e.activities)+readySummary(e.trip,false);
 }
 function uxReviewModeBar(){
  return '<div class="view-tabs ux-tabs" aria-label="Trip review layout"><button type="button" class="filter-btn '+(uxReviewQuick?'active':'')+'" aria-pressed="'+uxReviewQuick+'" data-action="uxReviewMode" data-arg="quick">Quick review · one page</button><button type="button" class="filter-btn '+(!uxReviewQuick?'active':'')+'" aria-pressed="'+!uxReviewQuick+'" data-action="uxReviewMode" data-arg="guided">Guided review</button></div>';
@@ -3297,10 +3356,10 @@ function budgetSummary(t,activities,editable=true){
  const p=t.budgetPlan,m=budgetModel(t,activities);
  return '<section class="card budget-summary"><div class="row ux-wrap"><h3>Trip budget</h3>'+(editable?budgetButton('budgetOpen','Manage budget','',true):'')+'</div>'+budgetMetrics(p,m)+'</section>';
 }
-function budgetReview(t,activities){
+function budgetReview(t,activities,includeSummary=true){
  if(!t.budgetPlan)return '';
  const p=t.budgetPlan,m=budgetModel(t,activities),money=x=>budgetMoney(x,p.currency),difference=p.originalTotal-m.spent;
- return '<section class="card budget-summary"><h3>Budget review</h3>'+budgetMetrics(p,m)+'<div class="budget-metrics">'+budgetMetric('Original allocation',money(p.originalTotal))+budgetMetric(m.final?(difference>=0?'Final savings vs original':'Final overspend vs original'):'Recorded balance vs original',money(m.final?Math.abs(difference):difference),difference<0?'budget-negative':'')+budgetMetric('Current allocation',money(p.total))+budgetMetric('Planning forecast (saved)',p.baseline?money(p.baseline.known):'Not saved')+'</div>'+
+ return '<section class="card budget-summary"><h3>Budget review</h3>'+(includeSummary?budgetMetrics(p,m):'')+'<div class="budget-metrics">'+budgetMetric('Original allocation',money(p.originalTotal))+budgetMetric(m.final?(difference>=0?'Final savings vs original':'Final overspend vs original'):'Recorded balance vs original',money(m.final?Math.abs(difference):difference),difference<0?'budget-negative':'')+(includeSummary?budgetMetric('Current allocation',money(p.total)):'')+budgetMetric('Planning forecast (saved)',p.baseline?money(p.baseline.known):'Not saved')+'</div>'+
  (p.baseline?'<p>Forecast saved '+esc(p.baseline.at.slice(0,10))+' · '+p.baseline.unknown+' unknown at capture. Recorded spend minus saved known forecast: <b>'+esc(money(m.spent-p.baseline.known))+'</b>.</p>':'<p class="muted">No planning forecast captured.</p>')+
  '<p class="muted">'+(m.final?'All entered obligations are settled and linked costs accounted for. Check any unrecorded purchases.':'Not final: '+m.unsettled+' unsettled cost(s), '+m.actualUnknown+' unknown actual amount(s), '+m.unknown+' missing/unknown forecast cost(s), '+m.orphan.length+' changed link(s). Complete/cancel the journey and reconcile items.')+'</p>'+
  '<details><summary>Category variance</summary>'+Object.entries(BUDGET_CATEGORIES).map(([k,l])=>'<div class="budget-line"><b>'+l+'</b><span>Recorded '+esc(money(m.categories[k].actual))+(p.baseline?' · Forecast variance '+esc(money(m.categories[k].actual-p.baseline.categories[k])):'')+'</span></div>').join('')+'</details></section>';
@@ -3453,10 +3512,189 @@ function pageBudget(){
  '<details><summary>By day</summary>'+Object.entries(m.days).sort(([a],[b])=>a.localeCompare(b)).map(([d,a])=>'<div class="budget-line"><b>'+esc(d)+'</b><span>'+money(a.actual)+' recorded · '+money(a.forecast)+' known projected'+(a.unknown?' · '+a.unknown+' unknown':'')+'</span></div>').join('')+'</details></section>'+
  '<section class="card"><h3>Cost records ('+p.entries.length+')</h3>'+(p.entries.length?p.entries.map(e=>'<article class="budget-cost"><div class="row ux-wrap"><div><b>'+esc(e.label)+'</b><small>'+esc(BUDGET_CATEGORIES[e.category])+' · '+esc(e.date||'Linked day / undated')+' · '+esc(BUDGET_STATUS[e.status])+'</small></div><b>'+money(budgetNet(e))+'</b></div><p class="muted">Expected '+money(e.estimate)+' · Paid '+money(e.paid)+' · Refund '+money(e.refund)+'</p>'+(m.orphan.some(x=>x.id===e.id)?'<p class="budget-alert">Original itinerary or reservation link changed. Cost retained; edit to detach before creating a new link.</p>':e.link?'<small>Linked to '+esc(linkLabels.get(e.link)||'trip item')+'</small>':'')+
  (!budgetEditor?'<div class="row ux-wrap">'+budgetButton('budgetEdit','Edit',e.id)+(e.basis&&e.estimate!==null&&e.status==='open'&&!m.orphan.some(x=>x.id===e.id)&&p.options.length<BUDGET_OPTION_LIMIT?budgetButton('budgetCompare','Compare price',e.id):'')+budgetButton('budgetDeleteEntry','Delete',e.id)+'</div>':'')+(!budgetEditor?budgetOptionRows(t,activities,p,e,m):'')+'</article>').join(''):'<p class="muted">No costs entered. Add manual costs or link your itinerary items.</p>')+'</section>'+
- budgetReview(t,activities)+(!budgetEditor?'<details class="card"><summary>Budget preferences &amp; removal</summary>'+((m.final||p.reference)?budgetButton('budgetReference',p.reference?'Remove reference approval':'Approve as future budget reference'):'<p class="muted">A reconciled completed or cancelled trip may be explicitly approved as a reference for future budgets.</p>')+budgetButton('budgetRemove','Remove this budget')+'</details>':'')+'</section>';
+ budgetReview(t,activities,false)+(!budgetEditor?'<details class="card"><summary>Budget preferences &amp; removal</summary>'+((m.final||p.reference)?budgetButton('budgetReference',p.reference?'Remove reference approval':'Approve as future budget reference'):'<p class="muted">A reconciled completed or cancelled trip may be explicitly approved as a reference for future budgets.</p>')+budgetButton('budgetRemove','Remove this budget')+'</details>':'')+'</section>';
 }
 
-const APP_RELEASE='PR-017A–D';
+/* PR-018: existing-screen entry points and a local, explicit trip readiness editor. */
+function readyButton(action,label,arg='',primary=false){return '<button type="button" class="btn '+(primary?'primary':'')+'" data-action="'+action+'" data-arg="'+esc(arg)+'">'+esc(label)+'</button>';}
+function readySummary(t,editable=true,compact=false){
+ const m=readyModel(t),exists=readyHasContent(t.readinessPlan);
+ if(!exists&&!editable)return '';
+ const review=m.staleTasks.length+m.stalePlaces.length+(m.meetingStale?1:0);
+ return '<section class="card readiness-summary"><div class="row ux-wrap"><div><h3>Trip readiness</h3><small>'+(!exists?'Optional essentials and group checklist.':m.done+' of '+m.p.tasks.length+' checks done · '+m.p.places.length+' saved public place(s) · '+m.roles+' role(s)'+(review?' · '+review+' need review':''))+'</small></div>'+
+ (editable?readyButton('readyOpen',exists?'Manage readiness':'Set up readiness','essentials',!compact):'')+'</div></section>';
+}
+function readyAvailable(){return !entryPending&&!accountBusy()&&(!storageReadFailed||demoMode||temporaryMode||inAccountMode());}
+function readySignature(){return JSON.stringify([state.trip.id,state.trip.destination,state.trip.startDate,state.trip.endDate,state.trip.readinessPlan||null]);}
+function readyKind(){return readinessTab==='group'?'group':'essential';}
+function readyOpen(tab='essentials'){
+ if(!['essentials','group'].includes(tab)||entryPending)return false;
+ if(current==='readiness')return readySwitch(tab);
+ const previous=readinessTab;readinessTab=tab;
+ if(!go('readiness',false,false,true)){readinessTab=previous;return false;}
+ return true;
+}
+function readySwitch(tab){
+ if(current!=='readiness'||!['essentials','group'].includes(tab))return false;
+ if(tab===readinessTab)return true;
+ if(readinessEditor&&!confirm('Discard the open readiness form?'))return false;
+ readinessEditor=null;readinessTab=tab;go('readiness',false,true,true);return true;
+}
+function readyEdit(mode,key=''){
+ if(current!=='readiness'||!readyAvailable())return false;
+ const p=state.trip.readinessPlan||newReadiness(),kind=readyKind();
+ if(!['place','task','role','coordination'].includes(mode)||(mode==='place'&&(kind!=='essential'||!readyDestination(state.trip)))||(['role','coordination'].includes(mode)&&kind!=='group')||(mode==='coordination'&&key))return false;
+ const rows=mode==='place'?p.places:mode==='task'?p.tasks:mode==='role'?p.roles:[],limit=mode==='place'?READY_PLACE_LIMIT:mode==='task'?READY_TASK_LIMIT:READY_ROLE_LIMIT;
+ if(mode!=='coordination'&&(key?!rows.some(x=>x.id===key&&(mode!=='task'||x.kind===kind)):rows.length>=limit))return false;
+ if(readinessEditor&&!confirm('Discard the open readiness form?'))return false;
+ readinessEditor={mode,key,kind,signature:readySignature(),stateRef:state};
+ go('readiness',false,true,true);return true;
+}
+function readyCancel(){if(current!=='readiness'||!readinessEditor)return false;readinessEditor=null;go('readiness',false,true,true);return true;}
+function readyRead(id){return String(document.getElementById(id)?.value??'').trim();}
+function readyChecked(id){return document.getElementById(id)?.checked===true;}
+function readyField(id,label,value='',type='text',max=160){return '<label for="'+id+'">'+esc(label)+'</label><input class="field" id="'+id+'" type="'+type+'" value="'+esc(value)+'" '+(type==='text'?'maxlength="'+max+'" autocomplete="off"':'')+'>';}
+function readySelect(id,label,options,value){return '<label for="'+id+'">'+esc(label)+'</label><select class="field" id="'+id+'">'+optionMarkup(options,value)+'</select>';}
+function readyRoleOptions(p){return [['','Unassigned'],...p.roles.map(r=>[r.id,r.label])];}
+function readyForm(){
+ if(!readinessEditor)return '';
+ const ed=readinessEditor,p=state.trip.readinessPlan||newReadiness(),destination=readyDestination(state.trip);let heading='',body='';
+ if(ed.mode==='place'){
+  const old=p.places.find(x=>x.id===ed.key);
+  heading=old?'Edit public place reference':'Add public place reference';
+  body='<p>Destination: <b>'+esc(destination)+'</b></p>'+readySelect('readyPlaceKind','Category',Object.entries(READY_KINDS),old?.kind||'other')+readyField('readyPlaceLabel','Public place name',old?.label||'','text',120)+readyField('readyPlaceArea','Public locality or area (optional)',old?.area||'','text',160)+readyField('readyPlaceChecked','Date you independently checked it (optional)',old?.checkedOn||'','date')+
+   (old?'<label class="readiness-check"><input id="readyPlaceRechecked" type="checkbox"> I have independently checked this reference for the destination shown above.</label>':'')+
+   (old&&readyPlaceStale(old,state.trip)?'<p class="callout">Previously saved for '+esc(old.destination)+'. Confirm it belongs to this destination before saving, or retain the old record using Cancel.</p>':'')+
+   '<p class="muted">Use public names and areas only. No personal addresses, coordinates, contacts, health details or payment information. This is your reference, not a verified venue, emergency directory or availability check.</p>';
+ }else if(ed.mode==='task'){
+  const old=p.tasks.find(x=>x.id===ed.key);
+  heading=old?'Edit checklist item':'Add checklist item';
+  body=readyField('readyTaskLabel','What needs checking?',old?.label||'')+readySelect('readyPhase','When',Object.entries(READY_PHASES),old?.phase||'before')+readySelect('readyRole','Responsible role (optional)',readyRoleOptions(p),old?.roleId||'')+
+   '<p class="muted">Keep tasks general, trip-specific and non-recurring. Use My Priorities for personal recurring reminders. Editing a completed task’s wording, phase or destination reopens it for confirmation.</p>'+
+   (old&&readyTaskStale(old,state.trip)?'<p class="callout">Destination changed. Saving this item updates its scope and leaves it open for a fresh check.</p>':'');
+ }else if(ed.mode==='role'){
+  const old=p.roles.find(x=>x.id===ed.key);
+  heading=old?'Edit group role':'Add group role';
+  body=readyField('readyRoleLabel','Role or alias (e.g. Navigator)',old?.label||'','text',60)+'<p class="muted">Use a role or generic alias, not a person’s full name or identifying details. Assign roles to trip checklist items; no invitations or shared account access are created.</p>';
+ }else{
+  const c=p.coordination;
+  heading='Group arrangements';
+  body='<p>Destination: <b>'+esc(destination||'Not set')+'</b></p>'+
+   readyField('readyMeeting','Public meeting point (optional)',c?.meeting||'')+readyField('readyMeetingDate','Meeting date (optional)',c?.date||'','date')+readyField('readyMeetingTime','Meeting time (optional)',c?.time||'','time')+readyField('readyFallback','Fallback arrangement (optional)',c?.fallback||'')+
+   '<h4>Group planning needs (optional)</h4>'+Object.entries(READY_NEEDS).map(([key,label])=>'<label class="readiness-check"><input id="readyNeed-'+key+'" type="checkbox" '+(c?.needs.includes(key)?'checked':'')+'> '+label+'</label>').join('')+
+   (c&&readyMeetingStale(c,state.trip)?'<p class="callout">Destination or trip dates changed. Review the meeting details before saving. A saved meeting does not prove that everyone agreed or arrived.</p>':'')+
+   '<p class="muted">Use general arrangements and public landmarks only; no private contact, identity, location tracking or medical details. These selections are reminders, not automatic changes to itinerary or Travel DNA.</p>';
+ }
+ return '<section class="card readiness-editor"><div class="row ux-wrap"><h3>'+heading+'</h3>'+readyButton('readyCancel','Cancel')+'</div><form id="readinessForm" data-submit="readySave" novalidate>'+body+'<div class="row"><button type="submit" class="btn primary">Save</button></div></form></section>';
+}
+function readyCommit(next){
+ if(!validReadiness(next)){alert('Invalid readiness data or record limit reached. Check entries.');return false;}
+ return commitRecordChange(()=>{if(readyHasContent(next))state.trip.readinessPlan=next;else delete state.trip.readinessPlan;});
+}
+function readySave(){
+ if(current!=='readiness'||!readinessEditor||!readyAvailable())return false;
+ const ed=readinessEditor,t=state.trip,p=clone(t.readinessPlan||newReadiness()),destination=readyDestination(t),fail=m=>{alert(m);return false;};
+ if(ed.stateRef!==state||ed.signature!==readySignature())return fail('The trip or readiness details changed. Reopen the editor before saving.');
+ if(ed.mode==='place'){
+  const old=p.places.find(x=>x.id===ed.key);
+  const v={id:old?.id||id('ready-place'),kind:readyRead('readyPlaceKind'),label:readyRead('readyPlaceLabel'),area:readyRead('readyPlaceArea'),destination,checkedOn:readyRead('readyPlaceChecked')};
+  if(!validReadyPlace(v)||(v.checkedOn&&v.checkedOn>dateKey(new Date())))return fail('Enter a public place name, destination and valid check date no later than today.');
+  if(old&&readyPlaceStale(old,t)&&!readyChecked('readyPlaceRechecked'))return fail('Confirm this reference is for the current destination, or cancel to retain the existing reference.');
+  const identityChanged=old&&(old.kind!==v.kind||old.label!==v.label||old.area!==v.area||!readySameDestination(old.destination,t));
+  if(identityChanged&&v.checkedOn&&!readyChecked('readyPlaceRechecked'))return fail('Confirm the changed reference was independently checked, or leave the check date blank.');
+  if(p.places.some(x=>x.id!==v.id&&x.kind===v.kind&&x.label.toLowerCase()===v.label.toLowerCase()&&x.area.toLowerCase()===v.area.toLowerCase()&&readySameDestination(x.destination,t)))return fail('This public place is already saved for this destination.');
+  if(old)p.places=p.places.map(x=>x.id===v.id?v:x);else p.places.push(v);
+ }else if(ed.mode==='task'){
+  const old=p.tasks.find(x=>x.id===ed.key),label=readyRead('readyTaskLabel'),phase=readyRead('readyPhase'),roleId=readyRead('readyRole');
+  const v={id:old?.id||id('ready-task'),kind:ed.kind,label,phase,roleId,done:!!(old?.done&&old.label===label&&old.phase===phase&&!readyTaskStale(old,t)),template:old?.template||'',destination:ed.kind==='essential'?destination:''};
+  if(!validReadyTask(v)||(roleId&&!p.roles.some(r=>r.id===roleId)))return fail('Enter a checklist item, valid phase and optional existing role.');
+  if(old)p.tasks=p.tasks.map(x=>x.id===v.id?v:x);else p.tasks.push(v);
+ }else if(ed.mode==='role'){
+  const old=p.roles.find(x=>x.id===ed.key),v={id:old?.id||id('ready-role'),label:readyRead('readyRoleLabel')};
+  if(!validReadyRole(v)||p.roles.some(x=>x.id!==v.id&&x.label.toLowerCase()===v.label.toLowerCase()))return fail('Enter a unique role or alias of 1–60 characters.');
+  if(old)p.roles=p.roles.map(x=>x.id===v.id?v:x);else p.roles.push(v);
+ }else if(ed.mode==='coordination'){
+  const v={destination,meeting:readyRead('readyMeeting'),date:readyRead('readyMeetingDate'),time:readyRead('readyMeetingTime'),fallback:readyRead('readyFallback'),needs:Object.keys(READY_NEEDS).filter(k=>readyChecked('readyNeed-'+k))};
+  if(!validReadyCoordination(v))return fail('Enter a public meeting point for meeting date/time or fallback details, or choose group planning needs. Use Remove arrangements to clear them.');
+  if(v.meeting&&!destination)return fail('Set a trip destination before saving a public meeting point.');
+  if(v.date&&((t.startDate&&v.date<t.startDate)||(t.endDate&&v.date>t.endDate)))return fail('Choose a meeting date within the saved trip dates.');
+  p.coordination=v;
+ }else return false;
+ if(!readyCommit(p)){ed.stateRef=state;alert('Readiness not saved. Your earlier records remain unchanged.');return false;}
+ readinessEditor=null;go('readiness',false,true,true);return true;
+}
+function readyChange(action,key=''){
+ if(current!=='readiness'||!readyAvailable()||readinessEditor)return false;
+ const t=state.trip,p=clone(t.readinessPlan||newReadiness());
+ if(action==='templates'){
+  const kind=readyKind(),destination=readyDestination(t),existing=new Set(p.tasks.map(x=>x.template).filter(Boolean));
+  const items=Object.entries(READY_TEMPLATES).filter(([k,v])=>v.kind===kind&&!existing.has(k));
+  if(!items.length)return false;
+  if(p.tasks.length+items.length>READY_TASK_LIMIT){alert('Not enough room for all suggested checks. Remove unused items or add individual checks.');return false;}
+  p.tasks.push(...items.map(([k,v])=>({id:id('ready-task'),kind:v.kind,label:v.label,phase:v.phase,roleId:'',done:false,template:k,destination:v.kind==='essential'?destination:''})));
+ }else if(action==='toggle'||action==='recheck'){
+  const task=p.tasks.find(x=>x.id===key&&x.kind===readyKind());if(!task)return false;
+  const stale=readyTaskStale(task,t);
+  if(action==='toggle'){if(stale){alert('Destination changed. Recheck this item for the current trip first.');return false;}task.done=!task.done;}
+  else{if(!stale||!confirm('Reopen this check for the current destination? Its previous completion no longer applies.'))return false;task.destination=readyDestination(t);task.done=false;}
+ }else if(action==='deleteTask'){
+  if(!p.tasks.some(x=>x.id===key&&x.kind===readyKind())||!confirm('Remove this checklist item?'))return false;
+  p.tasks=p.tasks.filter(x=>x.id!==key);
+ }else if(action==='deletePlace'){
+  if(readyKind()!=='essential'||!p.places.some(x=>x.id===key)||!confirm('Remove this saved public place reference?'))return false;
+  p.places=p.places.filter(x=>x.id!==key);
+ }else if(action==='deleteRole'){
+  if(readyKind()!=='group'||!p.roles.some(x=>x.id===key)||!confirm('Remove this group role and clear its assignments? Checklist items and completion stay.'))return false;
+  p.roles=p.roles.filter(x=>x.id!==key);p.tasks.forEach(x=>{if(x.roleId===key)x.roleId='';});
+ }else if(action==='removeCoordination'){
+  if(readyKind()!=='group'||!p.coordination||!confirm('Remove group meeting and planning-needs details? Checklist and roles stay.'))return false;
+  p.coordination=null;
+ }else if(action==='remove'){
+  if(!readyHasContent(t.readinessPlan)||!confirm('Remove this trip’s readiness checklist, public place references, group roles and arrangements? Trip, itinerary, budget and unrelated data stay.'))return false;
+  if(!readyCommit(newReadiness()))return false;go('readiness',false,true,true);return true;
+ }else return false;
+ if(!readyCommit(p))return false;go('readiness',false,true,true);return true;
+}
+function readyTaskRows(t,p,kind,editable){
+ const rows=p.tasks.filter(x=>x.kind===kind),done=rows.filter(x=>x.done&&!readyTaskStale(x,t)).length,existing=new Set(p.tasks.map(x=>x.template)),newCount=Object.entries(READY_TEMPLATES).filter(([k,v])=>v.kind===kind&&!existing.has(k)).length;
+ return '<section class="card"><div class="row ux-wrap"><div><h3>'+(kind==='group'?'Group checklist':'Destination checklist')+'</h3><small>'+done+' of '+rows.length+' checked</small></div>'+(editable&&p.tasks.length<READY_TASK_LIMIT?readyButton('readyAddTask','+ Add check','',true):'')+'</div>'+
+ (editable&&newCount?'<p>'+readyButton('readyTemplates','Add '+newCount+' suggested check'+(newCount===1?'':'s'))+'</p>':'')+
+ (rows.length?Object.entries(READY_PHASES).map(([phase,label])=>{const list=rows.filter(x=>x.phase===phase);return list.length?'<h4>'+label+'</h4>'+list.map(x=>{
+  const stale=readyTaskStale(x,t),role=p.roles.find(r=>r.id===x.roleId);
+  return '<article class="readiness-line"><div><b>'+esc(x.label)+'</b><small>'+esc(role?'Role: '+role.label:'Unassigned')+' · '+(stale?'Destination changed — review':x.done?'Checked':'Open')+'</small></div>'+
+   (editable?'<div class="row ux-wrap">'+(stale?readyButton('readyRecheck','Recheck',x.id):readyButton('readyToggle',x.done?'Reopen':'Mark checked',x.id,!x.done))+readyButton('readyEditTask','Edit',x.id)+readyButton('readyDeleteTask','Remove',x.id)+'</div>':'')+'</article>';
+ }).join(''):'';}).join(''):'<p class="muted">No checklist items yet. Add only checks relevant to this trip.</p>')+'</section>';
+}
+function readyPlaceRows(t,p,editable){
+ return '<section class="card"><div class="row ux-wrap"><div><h3>Saved public essentials</h3><small>References you enter and check yourself; not live listings.</small></div>'+(editable&&readyDestination(t)&&p.places.length<READY_PLACE_LIMIT?readyButton('readyAddPlace','+ Add place','',true):'')+'</div>'+
+ (!readyDestination(t)?'<p class="muted">Set a trip destination first to add public place references.</p>'+(editable?readyButton('setupTrip','Set trip destination'):''):'')+
+ (p.places.length?p.places.map(x=>'<article class="readiness-line"><div><b>'+esc(x.label)+'</b><small>'+esc(READY_KINDS[x.kind])+(x.area?' · '+esc(x.area):'')+' · '+esc(x.destination)+'</small><small>'+ (readyPlaceStale(x,t)?'Destination changed — review before using. ': '')+(x.checkedOn?'You entered last-check date '+esc(x.checkedOn)+'. Reconfirm locally.':'Not independently checked in this record.')+'</small></div>'+
+ (editable?'<div class="row ux-wrap">'+(readyDestination(t)?readyButton('readyEditPlace','Edit',x.id):'')+readyButton('readyDeletePlace','Remove',x.id)+'</div>':'')+'</article>').join(''):'<p class="muted">No saved public essentials yet.</p>')+
+ '<p class="muted">Use official local sources to verify emergency contacts and public services. For urgent help contact local emergency services directly; this app does not locate, dispatch or monitor them.</p>'+readyButton('go','Browse existing Explore guides','explore')+'</section>';
+}
+function readyRoleRows(t,p,editable){
+ const c=p.coordination;
+ return '<section class="card"><div class="row ux-wrap"><div><h3>Group roles</h3><small>Optional aliases for coordinating trip tasks, not accounts or travellers counted.</small></div>'+(editable&&p.roles.length<READY_ROLE_LIMIT?readyButton('readyAddRole','+ Add role','',true):'')+'</div>'+
+ (p.roles.length?p.roles.map(r=>'<article class="readiness-line"><div><b>'+esc(r.label)+'</b><small>'+p.tasks.filter(x=>x.roleId===r.id).length+' assigned check(s)</small></div>'+(editable?'<div class="row ux-wrap">'+readyButton('readyEditRole','Edit',r.id)+readyButton('readyDeleteRole','Remove',r.id)+'</div>':'')+'</article>').join(''):'<p class="muted">No roles yet. You can also use this checklist when travelling alone.</p>')+'</section>'+
+ '<section class="card"><div class="row ux-wrap"><h3>Group arrangements</h3>'+(editable?readyButton('readyCoordination',c?'Edit arrangements':'Set arrangements','',true):'')+'</div>'+
+ (c?(c.meeting?'<p><b>Public meeting point:</b> '+esc(c.meeting)+'</p><small>'+esc([c.destination,c.date,c.time].filter(Boolean).join(' · '))+'</small>'+(c.fallback?'<p><b>Fallback:</b> '+esc(c.fallback)+'</p>':''):'')+
+ (readyMeetingStale(c,t)?'<p class="callout">Trip destination or dates changed. Review meeting arrangements before relying on them.</p>':'')+
+ (c.needs.length?'<p><b>Planning needs:</b> '+esc(c.needs.map(k=>READY_NEEDS[k]).join(' · '))+'</p>':'')+
+ (editable?readyButton('readyRemoveCoordination','Remove arrangements'):''):'<p class="muted">Agree a public meeting point, fallback and general comfort needs.</p>')+
+ '<p class="muted">For your planning only. No messages, live locations, invitations, bookings or automated changes are sent or made.</p></section>';
+}
+function pageReadiness(){
+ const t=state.trip,m=readyModel(t),p=m.p,editable=readyAvailable()&&!readinessEditor,tab=readinessTab;
+ const top='<section class="panel readiness-page"><div class="row ux-wrap"><div><h2>Trip readiness</h2><p class="muted">'+esc(t.name||'My trip')+' · '+esc(readyDestination(t)||'Destination not set')+'</p></div>'+readyButton('go','← My trip','trip')+'</div>'+
+ '<div class="view-tabs" aria-label="Trip readiness views">'+[['essentials','Destination essentials'],['group','Family / group']].map(([k,l])=>'<button type="button" class="filter-btn '+(tab===k?'active':'')+'" aria-pressed="'+(tab===k)+'" data-action="readyTab" data-arg="'+k+'">'+l+'</button>').join('')+'</div>';
+ if(!readyAvailable())return top+'<p class="callout">Readiness changes are disabled while saved data needs recovery or an account operation is running.</p>'+readySummary(t,false)+'</section>';
+ return top+(!readinessEditor?'<p class="muted">'+(tab==='essentials'?'Identify practical essentials and check arrangements before you rely on them.':'Coordinate roles, checks and meetings on this device. No shared family account or live tracking.')+'</p>':'')+readyForm()+
+ (tab==='essentials'?readyTaskRows(t,p,'essential',editable)+readyPlaceRows(t,p,editable):readyRoleRows(t,p,editable)+readyTaskRows(t,p,'group',editable))+
+ (editable&&readyHasContent(p)?'<details class="card"><summary>Manage readiness records</summary>'+readyButton('readyRemove','Remove this trip’s readiness')+'</details>':'')+
+ '<p class="footer">Readiness stays with this trip. Guest records stay on-device; account records are saved only by the existing explicit private-account workflow when configured. No group data sharing. Do not enter sensitive personal details.</p></section>';
+}
+
+const APP_RELEASE='PR-018A/B';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -3606,7 +3844,7 @@ function downloadPilotReport(){
  catch{pilotMessage('Download unavailable. Copy the preview text instead.');}
 }
 
-const pages = { budget:pageBudget, priorities:pagePriorities, today:pageToday, planb:pagePlanB, dna:pageDna, entry: pageEntry, journeys: pageJourneys, home: pageHome, trip: pageTrip, explore: pageExplore, help: pageHelp, review: pageReview, memory: pageMemory, feedback: pageFeedback, pilot: pagePilot, privacy: pagePrivacy, account:()=>typeof tcAccount==='undefined'?'<section class="panel"><h2>My account</h2><p>Account connection is unavailable.</p></section>':tcAccount.page() };
+const pages = { readiness:pageReadiness, budget:pageBudget, priorities:pagePriorities, today:pageToday, planb:pagePlanB, dna:pageDna, entry: pageEntry, journeys: pageJourneys, home: pageHome, trip: pageTrip, explore: pageExplore, help: pageHelp, review: pageReview, memory: pageMemory, feedback: pageFeedback, pilot: pagePilot, privacy: pagePrivacy, account:()=>typeof tcAccount==='undefined'?'<section class="panel"><h2>My account</h2><p>Account connection is unavailable.</p></section>':tcAccount.page() };
 /* PR-010B.1: same-document navigation. Only an opaque document marker and
    integer cursor are put in browser history. Route metadata is memory-only;
    no workspace, record, credential, draft or URL/query is stored there. */
@@ -3674,6 +3912,7 @@ function navDismissOverlay(name){
  return true;
 }
 function navExtraDraft(){
+ if(current==='readiness'&&readinessEditor)return 'Discard the open readiness form?';
  if(current==='budget'&&budgetEditor)return 'Discard the open budget form?';
  const priorityPrompt=priorityDraftPrompt();if(priorityPrompt)return priorityPrompt;
  if(current==='explore'&&selectedGuideKey){
@@ -3717,6 +3956,7 @@ function navApply(s){
   if(current==='priorities')resetPrioritiesEditor();
   if(current==='planb')resetPlanB();
   if(current==='budget')budgetEditor=null;
+  if(current==='readiness')readinessEditor=null;
   tripDirty=false;
   if(entryPending){
    if(typeof tcAccount!=='undefined')tcAccount.resetEntry();
@@ -3823,11 +4063,12 @@ function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   if(current==='priorities'&&(p!=='priorities'||!forceRecordRender))resetPrioritiesEditor();
   if(current==='planb'&&p!=='planb')resetPlanB();
   if(p!=='budget')budgetEditor=null;
+  if(p!=='readiness')readinessEditor=null;
   if(p!=='trip')resetItineraryEditor();
   if(current!==p||(renderedRoute!==routeKey(p)&&current==='explore'))learningNotice='';
   const priorRoute=renderedRoute;current=p;renderedRoute=routeKey(p);if(document.documentElement?.dataset)document.documentElement.dataset.entryMode=entryPending?'yes':'no'; renderMarkup(content,(storageReadFailed&&!entryPending&&!temporaryMode&&!demoMode?'<div class="callout" role="alert">Saved data could not be read. Saving is disabled to protect existing browser storage. Do not clear site data until you have backed it up.</div>':'')+(demoMode?'<div class="sample-banner" role="status"><div><b>Sample trip · practice mode</b><small>Changes are temporary and never affect your real trips.</small></div><button class="btn" data-action="exitSample">Exit sample</button></div>':temporaryMode?temporaryBanner():'')+(inAccountMode()?tcAccount.banner():'')+'<div id="tourRegion">'+tourCoach()+'</div>'+(learningNotice?'<p class="callout" role="status">'+esc(learningNotice)+'</p>':'')+pages[p]()+'<p class="pilot-release">Travel Companion · Pilot release '+APP_RELEASE+'</p>');
   document.querySelectorAll('[data-page]').forEach(b=>{
-    const active=b.dataset.page===p||(['planb','budget'].includes(p)&&b.dataset.page==='trip')||((p==='pilot'&&b.dataset.page==='feedback')||(p==='dna'&&b.dataset.page==='memory')); b.classList.toggle('active',active);
+    const active=b.dataset.page===p||(['planb','budget','readiness'].includes(p)&&b.dataset.page==='trip')||((p==='pilot'&&b.dataset.page==='feedback')||(p==='dna'&&b.dataset.page==='memory')); b.classList.toggle('active',active);
     if(b.setAttribute)b.setAttribute('aria-current',active?'page':'false');
   });
   const localNote=document.getElementById('localNote');if(localNote)localNote.textContent=demoMode||temporaryMode?'Temporary session · not saved':inAccountMode()?'Account workspace · save explicitly':'Saved on this device';
@@ -3952,6 +4193,13 @@ function dispatchAction(name,arg='',arg2=''){
  if(Object.hasOwn(NO_ARG_ACTIONS,name)&&arg===''&&arg2===''){NO_ARG_ACTIONS[name]();return true;}
  if(Object.hasOwn(INDEX_ACTIONS,name)&&indexArg(arg)&&arg2===''){INDEX_ACTIONS[name](Number(arg));return true;}
  switch(name){
+  case 'readyOpen':if(!arg2&&['essentials','group'].includes(arg))return readyOpen(arg);break;
+  case 'readyTab':if(!arg2&&['essentials','group'].includes(arg))return readySwitch(arg);break;
+  case 'readyAddPlace':case 'readyAddTask':case 'readyAddRole':case 'readyCoordination':if(!arg&&!arg2)return readyEdit({readyAddPlace:'place',readyAddTask:'task',readyAddRole:'role',readyCoordination:'coordination'}[name]);break;
+  case 'readyEditPlace':case 'readyEditTask':case 'readyEditRole':if(!arg2&&readyId(arg))return readyEdit({readyEditPlace:'place',readyEditTask:'task',readyEditRole:'role'}[name],arg);break;
+  case 'readyCancel':if(!arg&&!arg2)return readyCancel();break;
+  case 'readyTemplates':case 'readyRemoveCoordination':case 'readyRemove':if(!arg&&!arg2)return readyChange({readyTemplates:'templates',readyRemoveCoordination:'removeCoordination',readyRemove:'remove'}[name]);break;
+  case 'readyToggle':case 'readyRecheck':case 'readyDeleteTask':case 'readyDeletePlace':case 'readyDeleteRole':if(!arg2&&readyId(arg))return readyChange({readyToggle:'toggle',readyRecheck:'recheck',readyDeleteTask:'deleteTask',readyDeletePlace:'deletePlace',readyDeleteRole:'deleteRole'}[name],arg);break;
   case 'budgetOpen':if(!arg&&!arg2)return budgetOpen();break;
   case 'budgetFromActivity':if(!arg2&&budgetId(arg))return budgetFromActivity(arg);break;
   case 'budgetSetup':case 'budgetAdd':if(!arg&&!arg2)return budgetEdit(name==='budgetSetup'?'setup':'entry');break;
@@ -4053,6 +4301,7 @@ if(document.addEventListener){
   if(e.target?.tagName!=='FORM')return;
   if(entryPending&&(current!=='account'||!['accountSend','accountVerify'].includes(e.target.dataset.submit)))return;
   switch(e.target.dataset.submit){
+   case 'readySave':if(e.target.id==='readinessForm')readySave();break;
    case 'budgetSave':if(e.target.id==='budgetForm')budgetSave();break;
    case 'savePriority':if(e.target.id==='priorityForm')savePriority();break;
    case 'saveJourneyContext':saveJourneyContext();break;
