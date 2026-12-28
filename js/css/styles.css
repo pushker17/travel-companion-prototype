@@ -426,3 +426,35 @@ html[data-entry-mode="yes"] body{padding-bottom:16px}
 
 /* PR-014C: scoped wrapping for user-entered place names; existing themes/layout preserved. */
 .journey-location-card{overflow-wrap:anywhere}.journey-location-card dd{margin:0 0 10px}.journey-location-card dt{font-weight:700}.journey-location-card h4{margin:14px 0 8px}.journey-location-card .row{flex-wrap:wrap}.journey-location-card .field{min-width:0;max-width:100%}
+
+/* PR-UX01–06: additive responsive layout using the existing palette/tokens. */
+.ux-wrap{flex-wrap:wrap;min-width:0;gap:8px}
+.ux-overview,.ux-agenda,.ux-priority-row,.ux-detail,.ux-trip-glance{min-width:0;overflow-wrap:anywhere}
+.ux-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));gap:8px;margin:12px 0}
+.ux-metrics>div{border:1px solid var(--line);background:var(--surface-secondary);border-radius:10px;padding:10px;min-width:0;overflow-wrap:anywhere}
+.ux-metrics b{display:block;font-size:1.15em;color:var(--ink);line-height:1.25}
+.ux-metrics span{display:block;color:var(--muted);font-size:.85em;margin-top:3px;line-height:1.35}
+.ux-tabs,.ux-actions{display:flex;flex-wrap:wrap;gap:8px}
+.ux-actions>.btn{flex:0 1 auto;min-width:0}
+.ux-agenda h4,.ux-priority-row h3{margin:0 0 4px;line-height:1.35}
+.ux-agenda p,.ux-priority-row p{margin:6px 0;line-height:1.45}
+.ux-agenda-travel{display:grid;grid-template-columns:minmax(76px,auto) minmax(0,1fr);gap:12px;align-items:start;border-top:1px solid var(--line);padding:12px 2px}
+.ux-agenda-travel .time-chip{white-space:normal;max-width:110px;text-align:center;overflow-wrap:anywhere}
+.ux-agenda-personal{border-left:3px solid var(--blue);margin:9px 0}
+.ux-priority-row .ux-detail{margin-top:8px;border-top:1px solid var(--line)}
+.ux-detail>summary{cursor:pointer;color:var(--link);font-weight:700;padding:10px 2px;line-height:1.4;min-height:44px;overflow-wrap:anywhere}
+.ux-detail>summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:5px}
+.ux-more-filters{margin:0 0 10px}
+.ux-nav-group{min-width:0;border-top:1px solid var(--line);padding-top:5px;margin-top:5px}
+.ux-nav-label{display:block;font-size:.75em;color:var(--muted);font-weight:700;padding:5px 10px;line-height:1.35}
+.ux-nav-group>button{width:100%;min-height:44px;text-align:left;white-space:normal}
+#mobileMore{max-height:calc(100dvh - 115px - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain}
+#mobileMore .ux-nav-group{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+#mobileMore .ux-nav-label{grid-column:1/-1}
+.ux-review-quick>div+div{border-top:1px solid var(--line);padding-top:15px;margin-top:15px}
+.ux-review-quick [data-action="nextReviewStep"],.ux-review-quick [data-action="setReviewStep"]{display:none!important}
+.ux-overview .btn,.ux-agenda .btn,.ux-priority-row .btn,.ux-tabs .filter-btn,.ux-more-filters .filter-btn{min-height:44px}
+html[data-text="large"] .ux-metrics span{font-size:1em}
+@media(max-width:480px){.ux-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.ux-actions>.btn{flex:1 1 125px}.ux-tabs>.filter-btn{flex:1 1 90px}.ux-agenda-travel{grid-template-columns:minmax(64px,auto) minmax(0,1fr);gap:8px}.ux-agenda .card,.ux-priority-row .card{padding:10px}.ux-nav-label{padding:4px 8px}}
+@media(max-width:340px){.ux-metrics>div{padding:8px}.ux-agenda .row,.ux-priority-row .row{align-items:flex-start;flex-wrap:wrap}.ux-tabs>.filter-btn{flex:1 1 75px}}
+@media(prefers-reduced-motion:reduce){.ux-overview *,.ux-agenda *,.ux-priority-row *,.ux-tabs *{scroll-behavior:auto!important;transition:none!important}}

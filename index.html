@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#103d47">
 <title>Travel Companion — Your journey, connected</title>
-<link rel="stylesheet" href="js/css/styles.css?v=p04">
+<link rel="stylesheet" href="js/css/styles.css?v=ux0106">
 </head>
 <body>
 <header class="app-header">
@@ -27,19 +27,14 @@
   <aside class="sidebar">
     <nav id="sideNav" aria-label="Main navigation">
       <button data-page="home" class="active"><span aria-hidden="true">⌂</span> Home</button>
+      <button data-page="today"><span aria-hidden="true">◷</span> Today</button>
       <button data-page="trip"><span aria-hidden="true">▣</span> My trip</button>
       <button data-page="explore"><span aria-hidden="true">⌖</span> Explore</button>
       <button data-page="help"><span aria-hidden="true">✦</span> Ask Companion</button>
       <div class="nav-divider"></div>
+      <button data-page="priorities"><span aria-hidden="true">✓</span> My Priorities</button>
       <details id="desktopMore" class="desktop-more"><summary>More options</summary>
-      <button data-page="review"><span aria-hidden="true">✓</span> Trip review</button>
-      <button data-page="memory"><span aria-hidden="true">♡</span> My travel preferences</button>
-    <button data-page="priorities"><span aria-hidden="true">✓</span> My Priorities</button>
-      <button data-page="feedback"><span aria-hidden="true">✉</span> Improve this app</button>
-    <button data-page="privacy"><span aria-hidden="true">♙</span> Privacy &amp; Security</button>
-    <button data-page="journeys"><span aria-hidden="true">▤</span> My journeys</button>
-    <button data-page="account"><span aria-hidden="true">◎</span> My account</button>
-      </details>
+      <div class="ux-nav-group"><span class="ux-nav-label">Your journeys</span><button data-page="journeys"><span aria-hidden="true">▤</span> My journeys</button><button data-page="review"><span aria-hidden="true">✓</span> Trip review</button></div><div class="ux-nav-group"><span class="ux-nav-label">Your commitments & preferences</span><button data-page="memory"><span aria-hidden="true">♡</span> My travel preferences</button></div><div class="ux-nav-group"><span class="ux-nav-label">App & account</span><button data-page="feedback"><span aria-hidden="true">✉</span> Improve this app</button><button data-page="privacy"><span aria-hidden="true">♙</span> Privacy &amp; Security</button><button data-page="account"><span aria-hidden="true">◎</span> My account</button></div></details>
     </nav>
     <div class="local-note" id="localNote">Saved on this device</div>
   </aside>
@@ -47,14 +42,7 @@
 </div>
 <div class="mobile-more" id="mobileMore" hidden>
   <nav aria-label="More navigation">
-    <button data-page="review"><span aria-hidden="true">✓</span> Trip review</button>
-    <button data-page="memory"><span aria-hidden="true">♡</span> My travel preferences</button>
-    <button data-page="priorities"><span aria-hidden="true">✓</span> My Priorities</button>
-    <button data-page="feedback"><span aria-hidden="true">✉</span> Improve this app</button>
-    <button data-page="privacy"><span aria-hidden="true">♙</span> Privacy &amp; Security</button>
-    <button data-page="journeys"><span aria-hidden="true">▤</span> My journeys</button>
-    <button data-page="account"><span aria-hidden="true">◎</span> My account</button>
-  </nav>
+    <div class="ux-nav-group"><span class="ux-nav-label">Your journeys</span><button data-page="today"><span aria-hidden="true">◷</span> Today</button><button data-page="journeys"><span aria-hidden="true">▤</span> My journeys</button><button data-page="review"><span aria-hidden="true">✓</span> Trip review</button></div><div class="ux-nav-group"><span class="ux-nav-label">Your commitments & preferences</span><button data-page="priorities"><span aria-hidden="true">✓</span> My Priorities</button><button data-page="memory"><span aria-hidden="true">♡</span> My travel preferences</button></div><div class="ux-nav-group"><span class="ux-nav-label">App & account</span><button data-page="feedback"><span aria-hidden="true">✉</span> Improve this app</button><button data-page="privacy"><span aria-hidden="true">♙</span> Privacy &amp; Security</button><button data-page="account"><span aria-hidden="true">◎</span> My account</button></div></nav>
 </div>
 <nav class="mobilebar" id="mobileNav" aria-label="Mobile navigation">
   <button data-page="home" class="active"><span aria-hidden="true">⌂</span>Home</button>
@@ -97,9 +85,9 @@
  <details class="card"><summary>Unencrypted export (advanced)</summary><p class="muted">Anyone with access to the downloaded plaintext file can read it. Only use this if you have a safe reason.</p><button class="btn danger" type="button" data-action="exportPlainBackup">Download unencrypted copy</button></details>
  <p class="muted">The package includes an offline decryption utility. This prototype does not import backups or recover lost passphrases.</p>
 </dialog>
-<script src="js/account-config.js?v=p04"></script>
-<script src="js/account-client.js?v=p04"></script>
-<script src="js/account.js?v=p04"></script>
-<script src="js/app.js?v=p04"></script>
+<script src="js/account-config.js?v=ux0106"></script>
+<script src="js/account-client.js?v=ux0106"></script>
+<script src="js/account.js?v=ux0106"></script>
+<script src="js/app.js?v=ux0106"></script>
 </body>
 </html>
