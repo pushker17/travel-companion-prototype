@@ -70,7 +70,7 @@ m=f.j("priorityTodayModel(new Date('2027-01-07T10:30:00'))");assert.equal(m.snoo
 const many=boot({[K]:JSON.stringify({...other,priorities:Array.from({length:200},(_,i)=>row('r'+i,yesterday))})});
 many.r('recoverGuest();openToday()');assert.equal(many.r('priorityTodayModel().visible.length'),200);assert.match(many.html,/More due priorities \(195\)/);
 const activeTrip=boot({[K]:JSON.stringify({...other,trip:{...other.trip,name:'Synthetic trip',destination:'Goa',startDate:yesterday,endDate:tomorrow},activities:[{id:'visit',title:'Synthetic travel activity',status:'Planned',dayDate:today,startTime:'12:00',durationMinutes:60}],priorities:[row('active',today)]})});
-activeTrip.r('recoverGuest();openToday()');assert.match(activeTrip.html,/activities done today/);assert.match(activeTrip.html,/Before you head out/);assert.match(activeTrip.html,/Personal priorities today/);assert.match(activeTrip.html,/Synthetic active/);
+activeTrip.r('recoverGuest();openToday()');assert.match(activeTrip.html,/0 of 1 activity done today/);assert.match(activeTrip.html,/Before you head out/);assert.match(activeTrip.html,/Personal priorities today/);assert.match(activeTrip.html,/Synthetic active/);
 // Stale-tab guard preserves a newer record instead of overwriting it.
 const stale=boot({[K]:raw});stale.r('recoverGuest();openToday()');
 const newer=JSON.stringify({...JSON.parse(raw),priorities:[...rows,row('newer-tab',today)]});stale.storage[K]=newer;

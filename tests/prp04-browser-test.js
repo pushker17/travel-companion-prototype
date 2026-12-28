@@ -31,7 +31,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   assert.equal(saved.priorities.find(x=>x.id==='priority-bill').occurrences.snooze.date,tomorrow);assert.equal(saved.activities.length,0);assert.equal(saved.trip.destination,'');
   for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'horizontal overflow at '+width);}
   const active={...saved,trip:{...saved.trip,name:'Synthetic Goa',destination:'Goa',startDate:yesterday,endDate:tomorrow},activities:[{id:'visit',title:'Synthetic activity',status:'Planned',dayDate:today,startTime:'12:00',durationMinutes:60}]};
-  await page.evaluate(({k,v})=>localStorage.setItem(k,v),{k:K,v:JSON.stringify(active)});await page.reload();await page.locator('[data-action=entryRecover]').click();await enterToday();assert.match(await page.locator('#content').innerText(),/activities done today/);await panel.waitFor();assert.match(await page.locator('#content').innerText(),/Before you head out/);
+  await page.evaluate(({k,v})=>localStorage.setItem(k,v),{k:K,v:JSON.stringify(active)});await page.reload();await page.locator('[data-action=entryRecover]').click();await enterToday();assert.match(await page.locator('#content').innerText(),/0 of 1 activity done today/);await panel.waitFor();assert.match(await page.locator('#content').innerText(),/Before you head out/);
   assert.deepEqual(errors,[]);assert.deepEqual(network,[]);assert.deepEqual(policy,[]);
   console.log('PR-P04 browser passed: local reminders, genuine controls, reload, snooze/completion, trip Today, responsive layout, policy and network.');
  }finally{await browser.close();}
