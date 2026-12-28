@@ -78,7 +78,14 @@ const signIn=async(t,email)=>{
  const beforeExperienceRequests=requests.length;
  assert.equal(run("commitRecordChange(()=>{state.activities[0].experience={destination:'Goa',placeName:'Synthetic beach',area:'Candolim'};state.activities[0].experienceReview={rating:4,revisit:'yes',notes:'Synthetic reflection'};state.travelDNA={diet:'vegan'};})"),true);
  assert.equal(requests.length,beforeExperienceRequests);assert.equal(rows[first],undefined);assert.equal(storage[K],guestRecord);
- await action(t,'accountSave');assert.equal(rows[first].data.activities[0].experience.placeName,'Synthetic beach');assert.equal(rows[first].data.activities[0].experienceReview.rating,4);assert.equal(rows[first].data.travelDNA.diet,'vegan');assert.equal(rows[first].data.memories.find(m=>m.learning).learning.direction,'less');assert.equal(rows[first].data.trip.name,'Guest Goa');assert.equal(rows[first].revision,1);assert.equal(rows[first].data.trip.journeyContext.stayName,'Synthetic account hotel');assert.equal(rows[first].data.trip.journeyContext.transfer.minutes,30);assert.equal(run('tcAccount.dirty()'),false);
+ // PR-014E: actual confirmed optimiser apply stages dates/times only, never uploads.
+ run("commitRecordChange(()=>{const a=new Date();a.setDate(a.getDate()+2);state.trip.startDate=state.trip.endDate=dateKey(a);state.activities.push({id:'opt-account',title:'Flexible synthetic activity',category:'food',status:'Planned',dayDate:state.trip.startDate,startTime:'07:00',durationMinutes:60})});go('trip');setTripView('overview')");
+ assert.equal(run("dispatchAction('openItineraryOptimizer')"),true);t.field('itineraryOptions').querySelectorAll=()=>[{value:'opt-account'}];t.field('itineraryStart').value='09:00';t.field('itineraryEnd').value='19:00';
+ const beforeOptimiseRequests=requests.length;
+ assert.equal(run("dispatchAction('previewItinerary')"),true);assert.equal(run("state.activities.find(a=>a.id==='opt-account').startTime"),'07:00');
+ assert.equal(run("dispatchAction('applyItinerary',itineraryPreview.serial)"),true);assert.equal(run("state.activities.find(a=>a.id==='opt-account').startTime"),'09:00');
+ assert.equal(requests.length,beforeOptimiseRequests);assert.equal(rows[first],undefined);assert.equal(storage[K],guestRecord);
+ await action(t,'accountSave');assert.equal(rows[first].data.activities[0].experience.placeName,'Synthetic beach');assert.equal(rows[first].data.activities[0].experienceReview.rating,4);assert.equal(rows[first].data.activities.find(a=>a.id==='opt-account').startTime,'09:00');assert.equal(rows[first].data.travelDNA.diet,'vegan');assert.equal(rows[first].data.memories.find(m=>m.learning).learning.direction,'less');assert.equal(rows[first].data.trip.name,'Guest Goa');assert.equal(rows[first].revision,1);assert.equal(rows[first].data.trip.journeyContext.stayName,'Synthetic account hotel');assert.equal(rows[first].data.trip.journeyContext.transfer.minutes,30);assert.equal(run('tcAccount.dirty()'),false);
  assert.equal(storage[K],guestRecord);
  run("go('trip');commitRecordChange(()=>{state.trip.name='Account-only Goa'})");assert.equal(run('tcAccount.dirty()'),true);assert.equal(storage[K],guestRecord);assert.equal(rows[first].data.trip.name,'Guest Goa');
  run("go('privacy');setPersonalisation(true)");assert.equal(run('personalisationEnabled()'),true);assert.equal(run("learningFit({interest:'food'}).direction"),'less');assert.equal(JSON.parse(storage[U]).personalisationConsent,true);
@@ -116,7 +123,7 @@ const signIn=async(t,email)=>{
  await action(t,'accountLogout');assert.equal(run('inAccountMode()'),false);assert.equal(run('current'),'entry');run("recoverGuest()");assert.equal(run('state.trip.name'),'Guest Goa');assert.equal(storage[K],guestRecord);
  assert.equal(run('personalisationEnabled()'),true);
  // Unconfigured HTML has strict CSP; integration scripts are same-origin, no external SDK.
- const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/account-config.js\?v=014d1/);assert.match(html,/js\/account-client.js\?v=014d1/);assert.match(html,/js\/account.js\?v=014d1/);
+ const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/account-config.js\?v=014e/);assert.match(html,/js\/account-client.js\?v=014e/);assert.match(html,/js\/account.js\?v=014e/);
  assert.doesNotMatch(html+scripts.join('\n'),/<[a-z][^>]*\son[a-z]+\s*=/i);
  if(process.env.MARKUP_DUMP)fs.writeFileSync(process.env.MARKUP_DUMP,JSON.stringify(snapshots));
  console.log('PR-010 smoke passed: guest fallback, optional OTP flow (simulated), no automatic upload, session-only credentials, manual private save, separate users, revision conflicts, lost response, concurrent staged edits, sample/temporary isolation, consent, migration, typed cloud deletion and logout.');
