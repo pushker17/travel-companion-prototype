@@ -55,5 +55,5 @@ for(const recurrence of ['once','daily','weekly','monthly','quarterly','yearly']
 r("go('priorities');priorityOpen()");form();assert.equal(r('savePriority()'),true);
 r("go('privacy')");b.field('eraseConfirm').value='DELETE';r('eraseAllLocalData()');assert.equal(b.storage[K],undefined);assert.equal(r('priorityRows().length'),0);
 const html=fs.readFileSync(__dirname+'/../index.html','utf8');
-assert.equal((html.match(/data-page="priorities"/g)||[]).length,2);assert.match(html,/connect-src 'none'/);assert.equal(r('APP_RELEASE'),'PR-017A–D');
+assert.equal((html.match(/data-page="priorities"/g)||[]).length,2);assert.match(html,/connect-src 'none'/);assert.equal(r('APP_RELEASE'),'PR-018A/B');
 console.log('PR-P01 passed: legacy preservation, explicit CRUD, repeat metadata, escape/validation, archive, conflict/rollback, temporary and sample isolation, recovery, export and deletion.');
