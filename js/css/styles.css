@@ -488,3 +488,17 @@ html[data-text="large"] .ux-metrics span{font-size:1em}
 @media(min-width:760px){.budget-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}.budget-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.budget-form-grid label,.budget-form-grid input,.budget-form-grid select{grid-column:span 2}}
 
 html[data-theme="dark"] .budget-negative,html[data-theme="dark"] .budget-alert{color:#ffd4cb}
+
+/* PR-018: readiness uses the established theme, forms and navigation. */
+.readiness-summary{margin-block:12px}
+.readiness-summary small,.readiness-line small{display:block;color:var(--muted);overflow-wrap:anywhere}
+.readiness-page .card{margin-block:12px}
+.readiness-line{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.readiness-line>div:first-child{flex:1 1 210px;min-width:0}
+.readiness-line .row{flex:0 1 auto}
+.readiness-editor label:not(.readiness-check){display:block;margin-top:12px}
+.readiness-editor .field{width:100%;box-sizing:border-box}
+.readiness-check{display:flex;align-items:flex-start;gap:10px;min-height:42px;padding:9px 0;line-height:1.5}
+.readiness-check input{flex:none;margin:4px 0 0;min-width:18px;min-height:18px}
+.budget-editor label:has(input[type="checkbox"]){padding:9px 0;line-height:1.5;min-height:42px}
+.budget-editor input[type="checkbox"]{width:18px;height:18px;vertical-align:middle;margin-right:6px}
