@@ -1281,7 +1281,7 @@ function pageTrip(){
  ${tripNotice?`<div class="record-message" role="status">${esc(tripNotice)}</div>`:''}
  ${tripView==='day'?`<div class="day-nav">${dayNav}${grouped.some(d=>d.key===dateKey(new Date()))?'<button class="text-control" data-action="goToday">Today</button><button class="text-control" data-action="openToday">Today dashboard</button>':''}</div>${!dates.length?'<div class="callout">Set travel dates in Trip settings to organise your plan by day. Your activities are preserved. <button class="btn" data-action="setupTrip">Set dates</button></div>':''}${activeBody}`:tripView==='overview'?'<p class="muted">Choose any day to view its activities and warnings.</p><div class="day-overview">'+overview+'</div>'+itineraryEntry():''}
  <div id="tripSettingsView" ${tripView==='settings'?'':'hidden'}><div class="view-tabs" aria-label="Trip settings">${[['details','Trip details'],['build','Build plan'],['manual','Add activity'],['locations','Journey locations']].map(([v,l])=>`<button class="filter-btn ${tripSettingsTab===v?'active':''}" aria-pressed="${tripSettingsTab===v}" data-action="setSettingsTab" data-arg="${v}">${l}</button>`).join('')}</div><div class="card" ${tripSettingsTab==='details'?'':'hidden'}><h3>Trip details</h3><p class="muted">Choose where, when and how you want to travel.</p>${profile}${dnaEntryCard()}</div><div class="card" ${tripSettingsTab==='build'?'':'hidden'}><h3>Build your itinerary</h3>${builder}<button class="btn" data-action="setSettingsTab" data-arg="details">Edit trip details</button></div><div class="card" ${tripSettingsTab==='manual'?'':'hidden'}><h3>Add your own activity</h3>${manual}</div>${tripView==='settings'&&tripSettingsTab==='locations'?journeyLocationForm():''}</div>
- ${tripView!=='settings'?journeyLocationSummary(tripView==='day'?active.items:[]):''}${discoveryTripPanel()}${tripHasContent(state.trip,state.activities)?lifecycleControls(getJourney(-1)):''}${tripView!=='settings'?'<div class="row trip-secondary"><button class="btn" data-action="go" data-arg="explore">Explore places</button><button class="btn" data-action="go" data-arg="review">Review trip</button></div>':''}<p class="footer">Planning warnings use estimated durations and buffers, not live travel times.</p></section>`;
+ ${tripView!=='settings'?journeyLocationSummary(tripView==='day'?active.items:[]):''}${discoveryTripPanel()}${priorityTravelPanel('trip')}${tripHasContent(state.trip,state.activities)?lifecycleControls(getJourney(-1)):''}${tripView!=='settings'?'<div class="row trip-secondary"><button class="btn" data-action="go" data-arg="explore">Explore places</button><button class="btn" data-action="go" data-arg="review">Review trip</button></div>':''}<p class="footer">Planning warnings use estimated durations and buffers, not live travel times.</p></section>`;
 }
 
 /* PR-014D.1: user-authored optional place and experience review, never provider content.
@@ -2679,7 +2679,7 @@ function pagePriorities(){
  (disabled?'<div class="callout" role="alert">Saved data requires recovery. Priority changes are blocked.</div>':'')+
  (priorityNotice?'<div class="record-message" role="status">'+esc(priorityNotice)+'</div>':'')+
  (priorityRows().length>=PRIORITY_LIMIT?'<p class="muted">Limit of '+PRIORITY_LIMIT+' priorities reached, including archived entries. Delete an entry to add another.</p>':'')+
- priorityForm()+'<h3>Active priorities ('+active.length+')</h3>'+(active.length?priorityList(active):'<div class="empty-state"><p>No active priorities yet. Add a commitment when you want to keep track of it.</p></div>')+
+ (priorityEditor?'':priorityTravelPanel('priorities'))+priorityForm()+'<h3>Active priorities ('+active.length+')</h3>'+(active.length?priorityList(active):'<div class="empty-state"><p>No active priorities yet. Add a commitment when you want to keep track of it.</p></div>')+
  (archived.length?'<details class="card"><summary>Archived priorities ('+archived.length+')</summary>'+priorityList(archived)+'</details>':'')+'</section>';
 }
 function priorityOpen(key=''){
@@ -2754,7 +2754,122 @@ function priorityOccurrenceAction(key,dueDate,action){
  priorityNotice=message;go('priorities',false,true,true);return true;
 }
 
-const APP_RELEASE='PR-P02';
+/* PR-P03: a transient comparison of opted-in deadlines against saved trip dates.
+   The review never changes a priority, an activity, a trip, or stored data. */
+const PRIORITY_TRAVEL_MARGIN=7,PRIORITY_TRAVEL_MAX_DAYS=31;
+const PRIORITY_TRAVEL_GROUPS=Object.freeze({before:'Before trip',during:'During trip',after:'After trip'});
+function priorityDayNumber(date){return Date.parse(date+'T00:00:00Z')/86400000;}
+function priorityTravelShift(date,days){
+ const n=Math.min(priorityDayNumber('9999-12-31'),Math.max(priorityDayNumber('1900-01-01'),priorityDayNumber(date)+days));
+ return new Date(n*86400000).toISOString().slice(0,10);
+}
+// Jump directly to the first possible index in the small review window. Do not
+// enumerate elapsed daily repeats from an old anchor, or generate new records.
+function priorityTravelFirstIndex(p,from){
+ if(from<=p.dueDate)return 0;
+ if(p.recurrence==='once')return 1;
+ if(p.recurrence==='daily'||p.recurrence==='weekly')return Math.ceil((priorityDayNumber(from)-priorityDayNumber(p.dueDate))/(p.recurrence==='weekly'?7:1));
+ const period={monthly:1,quarterly:3,yearly:12}[p.recurrence];
+ const monthIndex=d=>Number(d.slice(0,4))*12+Number(d.slice(5,7))-1;
+ const i=Math.max(0,Math.floor((monthIndex(from)-monthIndex(p.dueDate))/period));
+ const candidate=priorityScheduledDate(p,i);
+ return candidate&&candidate<from?i+1:i;
+}
+function priorityTravelPhase(date,start,end){return date<start?'before':date>end?'after':'during';}
+function priorityTravelWindows(activities,start,end){
+ const windows=new Map();
+ for(const a of activities){
+  if(a.status!=='Planned'||a.completionConfirmed===true||Object.hasOwn(a,'experienceReview')||!priorityDate(a.dayDate)||a.dayDate<start||a.dayDate>end)continue;
+  const minute=planMins(a.startTime),duration=Number(a.durationMinutes);
+  if(minute===null||!planValidDuration(a.durationMinutes)||minute+duration>1440)continue;
+  if(!windows.has(a.dayDate))windows.set(a.dayDate,[]);
+  windows.get(a.dayDate).push([minute,minute+duration]);
+ }
+ // Merge intervals before looking up potential overlaps. No assumed duration
+ // for a priority and no comparison with unconfirmed travel/transfer times.
+ for(const [date,intervals] of windows){
+  const merged=[];
+  for(const w of intervals.sort((a,b)=>a[0]-b[0]||a[1]-b[1])){
+   const last=merged[merged.length-1];
+   if(last&&w[0]<=last[1])last[1]=Math.max(last[1],w[1]);else merged.push(w.slice());
+  }
+  windows.set(date,merged);
+ }
+ return windows;
+}
+function priorityTravelModel(t=state.trip,rows=priorityRows(),activities=state.activities,now=new Date()){
+ if(entryPending||!priorityLocalMode()||(storageReadFailed&&!demoMode&&!temporaryMode))return {kind:'unavailable'};
+ const opted=rows.filter(p=>p.travelRelevant===true&&p.archived===false&&validPriority(p));
+ if(!opted.length)return {kind:'optin'};
+ const start=t.startDate,end=t.endDate;
+ if(!priorityDate(start)||!priorityDate(end)||end<start||priorityDayNumber(end)-priorityDayNumber(start)>=PRIORITY_TRAVEL_MAX_DAYS||Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle))return {kind:'dates'};
+ const from=priorityTravelShift(start,-PRIORITY_TRAVEL_MARGIN),to=priorityTravelShift(end,PRIORITY_TRAVEL_MARGIN);
+ const groups={before:[],during:[],after:[]},counts={before:0,during:0,after:0};
+ const windows=priorityTravelWindows(activities,start,end);
+ for(const p of opted){
+  const first=priorityOccurrence(p);
+  if(!first)continue; // completed one-time or exhausted schedule
+  const done=new Set(priorityCompletionRows(p).map(c=>c.dueDate)),byPhase={before:[],during:[],after:[]};
+  function add(date,carry=false){
+   const phase=priorityTravelPhase(date,start,end),next=date===first.dueDate,minute=planMins(p.dueTime);
+   const overlap=phase==='during'&&minute!==null&&(windows.get(date)||[]).some(w=>minute>=w[0]&&minute<w[1]);
+   byPhase[phase].push({date,carry,next,overlap,snooze:next?first.snooze:null});
+   counts[phase]++;
+  }
+  // Include only the earliest unresolved date outside the look-back window.
+  // Any later dates within the window are projections, never actionable copies.
+  if(first.dueDate<from)add(first.dueDate,true);
+  const initial=priorityTravelFirstIndex(p,from);
+  for(let step=0;step<PRIORITY_TRAVEL_MAX_DAYS+2*PRIORITY_TRAVEL_MARGIN;step++){
+   const date=priorityScheduledDate(p,initial+step);
+   if(!date||date>to)break;
+   if(date>=from&&!done.has(date))add(date);
+  }
+  for(const phase of Object.keys(groups))if(byPhase[phase].length)groups[phase].push({
+   id:p.id,title:p.title,category:p.category,importance:p.importance,recurrence:p.recurrence,dueTime:p.dueTime,
+   nextDate:first.dueDate,status:priorityStatus(p,now,first),historyFull:priorityCompletionRows(p).length>=PRIORITY_HISTORY_LIMIT,items:byPhase[phase]
+  });
+ }
+ const order={high:0,normal:1,low:2};
+ for(const phase of Object.keys(groups))groups[phase].sort((a,b)=>a.items[0].date.localeCompare(b.items[0].date)||(a.dueTime||'23:59').localeCompare(b.dueTime||'23:59')||order[a.importance]-order[b.importance]||a.id.localeCompare(b.id));
+ return {kind:'ready',start,end,from,to,groups,counts,total:Object.values(counts).reduce((a,b)=>a+b,0)};
+}
+function priorityTravelSuggestion(category,phase){
+ if(category==='family')return phase==='after'?'Review family commitments and reconnect or check arrangements after returning.':'Check family responsibilities and arrange any support or check-in yourself.';
+ if(category==='financial')return phase==='after'?'Review the deadline after returning and decide what you need to do.':'Review your bill deadline and decide how you will handle it before or while away.';
+ return phase==='after'?'Add this commitment to your own return checklist.':'Check whether this commitment needs your attention or a user-arranged alternative.';
+}
+function priorityTravelGroup(model,phase){
+ const rows=model.groups[phase],reason={before:'Due before departure.',during:'Scheduled on a trip date; check how you will handle it while travelling.',after:'Scheduled within seven days after your return.'}[phase];
+ return '<details class="card"><summary>'+PRIORITY_TRAVEL_GROUPS[phase]+' ('+model.counts[phase]+')</summary>'+
+ (rows.length?rows.map(row=>{
+  const next=row.items.find(i=>i.next),snooze=next?.snooze,overlaps=row.items.filter(i=>i.overlap).map(i=>i.date);
+  return '<article class="card" style="overflow-wrap:anywhere"><h4>'+esc(row.title)+'</h4><p class="muted">'+esc(PRIORITY_CATEGORIES[row.category])+' · '+esc(PRIORITY_IMPORTANCE[row.importance])+' importance · '+esc(PRIORITY_RECURRENCE[row.recurrence])+'</p>'+
+   '<p><b>Scheduled dates:</b> '+row.items.map(i=>esc(i.date)+(i.carry?' (older unfinished)':'')).join(', ')+'</p>'+
+   '<p class="muted">'+(row.dueTime?'Entered time: '+esc(row.dueTime):'Time not set')+' · '+(next?esc(row.status)+' · earliest unfinished '+esc(row.nextDate):'Projected repeats · earlier unfinished '+esc(row.nextDate))+'</p>'+
+   (row.items.length>(next?1:0)?'<p class="muted">Later dates are projections; complete each occurrence in My Priorities.</p>':'')+
+   '<p>'+reason+(row.items.some(i=>i.carry)?' Includes the earliest unfinished date outside the seven-day look-back.':'')+'</p>'+
+   (snooze?'<p><b>Snoozed until:</b> '+esc(snooze.date+' · '+snooze.time)+' ('+esc(PRIORITY_TRAVEL_GROUPS[priorityTravelPhase(snooze.date,model.start,model.end)].toLowerCase())+'). Original deadline unchanged.</p>':'')+
+   (overlaps.length?'<p class="callout">Possible time overlap with a planned activity: '+overlaps.map(esc).join(', ')+'. Check local times and decide yourself; no plan has changed.</p>':'')+
+   (row.historyFull?'<p class="muted">Completion history limit reached; manage future occurrences in My Priorities.</p>':'')+
+   '<p><b>Suggested action:</b> '+esc(priorityTravelSuggestion(row.category,phase))+'</p></article>';
+ }).join(''):'<p class="muted">No matching unfinished occurrences.</p>')+'</details>';
+}
+function priorityTravelPanel(surface){
+ const m=priorityTravelModel();
+ if(m.kind==='unavailable')return '';
+ if(m.kind==='optin')return surface==='priorities'?'<p class="muted">To compare a commitment with your travel dates, turn on Travel relevance when adding or editing it.</p>':'';
+ if(m.kind==='dates')return '<section class="card"><h3>Priorities around this trip</h3><p class="muted">Save valid current trip dates (up to 31 days) to compare your opted-in commitments. Nothing is rescheduled.</p>'+
+  (surface==='priorities'?'<button class="btn" data-action="setupTrip">Set trip dates</button>':'')+'</section>';
+ return '<details class="card"><summary>Priorities around this trip · '+m.total+' occurrence'+(m.total===1?'':'s')+'</summary>'+
+ '<p class="muted">Saved trip dates: '+esc(m.start)+' to '+esc(m.end)+'. Review window: '+esc(m.from)+' to '+esc(m.to)+' (up to 7 days either side, plus the earliest older unfinished occurrence). Only travel-relevant, non-archived, unfinished commitments are shown.</p>'+
+ '<p><b>Before:</b> '+m.counts.before+' · <b>During:</b> '+m.counts.during+' · <b>After:</b> '+m.counts.after+'</p>'+
+ (m.total?Object.keys(PRIORITY_TRAVEL_GROUPS).map(phase=>priorityTravelGroup(m,phase)).join(''):'<p class="muted">No matching unfinished priority occurrences in the review window.</p>')+
+ '<p class="muted">This is a read-only date comparison using your device-local dates and entered times, not time-zone conversion, confirmed availability or notification delivery. No deadline, appointment, activity, payment or booking is changed.</p>'+
+ (surface==='trip'?'<button class="btn" data-action="go" data-arg="priorities">Manage in My Priorities</button>':'<button class="btn" data-action="go" data-arg="trip">View My trip</button>')+'</details>';
+}
+
+const APP_RELEASE='PR-P03';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
