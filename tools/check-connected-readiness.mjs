@@ -21,9 +21,9 @@ export function checkPublicConfig(html,config,{requireOffline=false}={}){
  if(policy[0][1]!==template.replace('CONNECT',allowed))fail();
  if(!/<meta name="referrer" content="no-referrer">/i.test(html)||policy[0].index>html.search(/<(?:script|link)\b/i))fail();
  const scripts=[...html.matchAll(/<script src="([^"]+)"><\/script>/gi)].map(m=>m[1]);
- if(scripts.join('|')!==['js/account-config.js','js/account-client.js','js/account.js','js/app.js'].map(s=>s+'?v=pr016').join('|')||(html.match(/<script\b/gi)||[]).length!==4)fail();
+ if(scripts.join('|')!==['js/account-config.js','js/account-client.js','js/account.js','js/app.js'].map(s=>s+'?v=pr017ad').join('|')||(html.match(/<script\b/gi)||[]).length!==4)fail();
  const style=[...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/gi)];
- if(style.length!==1||style[0][1]!=='js/css/styles.css?v=pr016'||/\son[a-z]+\s*=/i.test(html))fail();
+ if(style.length!==1||style[0][1]!=='js/css/styles.css?v=pr017ad'||/\son[a-z]+\s*=/i.test(html))fail();
  if(requireOffline&&(url||broker))fail();
  return Object.freeze({account:!!url,discovery:!!broker,signup,offline:!url&&!broker});
 }
