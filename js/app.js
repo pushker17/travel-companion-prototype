@@ -66,6 +66,7 @@ function validateStateShape(o){
  if(!plainRecord(o)||o.schemaVersion!==1||!validJsonTree(o)||(Object.hasOwn(o,'onboardingComplete')&&typeof o.onboardingComplete!=='boolean'))return false;
  if(Object.hasOwn(o,'trip')&&!validateTripShape(o.trip))return false;
  if(Object.hasOwn(o,'travelDNA')&&!validDna(o.travelDNA))return false;
+ if(Object.hasOwn(o,'priorities')&&!validPriorities(o.priorities))return false;
  for(const k of RECORD_LISTS)if(Object.hasOwn(o,k)&&(!Array.isArray(o[k])||!o[k].every(plainRecord)))return false;
  const each=(key,check)=>(o[key]||[]).every(check);
  const rating=r=>r.rating==null||['string','number'].includes(typeof r.rating);
@@ -165,7 +166,7 @@ function returnToLanding(message=''){
  entryPending=true;entryStage='choose';entryNotice=String(message||'');go('entry',false,true,true);
 }
 function entryWelcome(){
- if(!pilotCanLeave()||!dnaCanLeave())return;
+ if(!pilotCanLeave()||!dnaCanLeave()||!priorityCanLeave())return;
  if(entryPending){entryBack();return;}
  if(inAccountMode()){go('account');return;}
  if(demoMode||temporaryMode||accountBusy()){alert('Exit the sample or temporary session first and wait for account operations to finish.');return;}
@@ -784,7 +785,7 @@ function highlightTour(){
  if(tourActive&&current===guideSteps[tourIndex].page)document.querySelector?.('[data-tour="'+guideSteps[tourIndex].target+'"]')?.classList?.add?.('tour-highlight');
 }
 function beginTour(resume=false){
- if(!dnaCanLeave())return;
+ if(!dnaCanLeave()||!priorityCanLeave())return;
  if(activeRecordForm()&&!canDiscard(activeRecordForm()))return;
  if(current==='trip'&&!tripCanLeave())return;
  closeHelpCenter();saveWelcome();tourActive=true;tourIndex=resume?ui.tourStep:0;
@@ -793,7 +794,7 @@ function beginTour(resume=false){
 function visitTourStep(force=false){if(force){tripDirty=false;const active=activeRecordForm();if(active){forms[active]={edit:null,notice:''};recordTabs[active]='form';}go(guideSteps[tourIndex].page,false,true,true);}else go(guideSteps[tourIndex].page,false,false,true);document.getElementById('coachTitle')?.focus?.();}
 function pauseTour(status='paused'){tourActive=false;ui.tourStatus=status;ui.tourStep=tourIndex;saveUi();replaceCoach();}
 function moveTour(delta){
- if(!dnaCanLeave())return;
+ if(!dnaCanLeave()||!priorityCanLeave())return;
  const next=tourIndex+delta;
  if(next<0)return;
  if(next>=guideSteps.length){pauseTour('completed');return;}
@@ -842,7 +843,7 @@ function sampleState(region='goa'){
 }
 function resetJourneySession(){
  resetDiscovery();
- resetDnaDraft();resetPlanB();resetItineraryEditor();learningNotice='';
+ resetDnaDraft();resetPlanB();resetItineraryEditor();resetPrioritiesEditor();learningNotice='';
  navResetPending=true;
  clearPilotSession();
  journeyCategory='active';journeyLimit=8;journeyDetail=null;journeyActivityLimit=12;
@@ -851,7 +852,7 @@ function resetJourneySession(){
 }
 function enterSample(region='goa'){
  if(entryPending||!Object.hasOwn(GUIDE_REGIONS,region))return;
- if(!pilotCanLeave()||!dnaCanLeave())return;
+ if(!pilotCanLeave()||!dnaCanLeave()||!priorityCanLeave())return;
  if(accountBusy()){alert('Wait for the account operation to finish first.');return;}
  if(temporaryMode&&!entryScratch){alert('Exit your temporary session before trying the sample trip.');return;}
  if(demoMode){closeHelpCenter();go('home');return;}
@@ -1135,7 +1136,7 @@ function pageHome(){
   const choices=[['plan','▣','Create a new trip','Plan a new trip with dates and a day-by-day plan'],['travel','⌖','I’m already travelling','Set your current trip and find practical help'],['explore','✦','Explore destinations','Get ideas and learn about places'],...(showSampleChoices()?[['sample','▷','Try a sample trip','North Goa · practise without touching your own data']]:[['help','?','Ask Companion','Get practical help with travel plans']])];
   return `<section class="panel welcome-panel" data-tour="home-start"><div class="welcome-hero"><span class="welcome-compass" aria-hidden="true">✦</span><h2>${establishedUser()?'Welcome back, traveller!':'Welcome, traveller!'}</h2><p>Your journey, made easier. Plan, discover and get help at every stage of your trip.</p></div><h3>${establishedUser()?'Plan your next adventure':'Let’s plan your first adventure'}</h3>
  ${journeyEntries().length?journeyPanel():'<p class="muted">No trips planned yet. Start planning a new trip.</p>'}
- ${inAccountMode()&&!temporaryMode&&tcAccount.canCopyLocal()?'<section class="card"><h3>Already planned a trip on this device?</h3><p>Optionally copy your guest records into this empty account. Nothing is uploaded automatically.</p><button class="btn" data-action="go" data-arg="account">Manage guest record copy</button></section>':''}<div class="intent-grid">${choices.map(([key,icon,name,description])=>`<button class="intent-card" data-action="chooseIntent" data-arg="${key}"><span class="quick-icon" aria-hidden="true">${icon}</span><span><b>${name}</b><small>${description}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div>${showSampleChoices()?sampleOptions(true):''}<div class="row welcome-actions">${tourButton()}<button class="text-control" data-action="go" data-arg="privacy">Privacy &amp; Security</button></div><p class="footer">${inAccountMode()?'Account changes are kept in this session until you choose Save to account.':temporaryMode?'Temporary changes are discarded on exit or reload.':'Guest records stay on this browser; no account needed.'} Do not enter sensitive personal information.</p>${!inAccountMode()&&!temporaryMode?'<button class="text-control" data-action="entryWelcome">Return to welcome</button>':''}</section>`;
+ ${inAccountMode()&&!temporaryMode&&tcAccount.canCopyLocal()?'<section class="card"><h3>Already planned a trip on this device?</h3><p>Optionally copy your guest travel records into this empty account. My Priorities stays on this device. Nothing is uploaded automatically.</p><button class="btn" data-action="go" data-arg="account">Manage guest record copy</button></section>':''}<div class="intent-grid">${choices.map(([key,icon,name,description])=>`<button class="intent-card" data-action="chooseIntent" data-arg="${key}"><span class="quick-icon" aria-hidden="true">${icon}</span><span><b>${name}</b><small>${description}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div>${showSampleChoices()?sampleOptions(true):''}${priorityHomeCard()}<div class="row welcome-actions">${tourButton()}<button class="text-control" data-action="go" data-arg="privacy">Privacy &amp; Security</button></div><p class="footer">${inAccountMode()?'Account changes are kept in this session until you choose Save to account.':temporaryMode?'Temporary changes are discarded on exit or reload.':'Guest records stay on this browser; no account needed.'} Do not enter sensitive personal information.</p>${!inAccountMode()&&!temporaryMode?'<button class="text-control" data-action="entryWelcome">Return to welcome</button>':''}</section>`;
  }
  const count=completedCount(),total=state.activities.length,percent=total?Math.round(count/total*100):0,stage=tripStage(),suggestion=nextAction(),today=todayModel();
  const next=state.activities.filter(a=>a.status==='Planned'&&(stage!=='during'||a.dayDate===dateKey(new Date()))).sort((a,b)=>(a.dayDate||'9999').localeCompare(b.dayDate||'9999')||(a.startTime||'99:99').localeCompare(b.startTime||'99:99')).slice(0,2);
@@ -1145,7 +1146,7 @@ function pageHome(){
  ${next.length&&today.stage!=='during'?`<section class="card compact-upcoming"><div class="row"><h3>${stage==='during'?'Today’s upcoming activities':'Coming up in your plan'}</h3><button class="btn" data-action="setTripView" data-arg="day">View plan</button></div>${next.map(a=>`<div class="next-item"><div class="time-chip">${esc(a.startTime||'TBD')}</div><div><b>${esc(a.title)}</b><div class="muted">${esc(a.dayDate?displayDate(a.dayDate):a.timing||'Not scheduled')}</div></div></div>`).join('')}</section>`:''}
  ${!demoMode&&!temporaryMode?journeyPanel():''}${homeRecommendations()}
  <div class="quick-grid"><button class="quick-card" data-action="go" data-arg="explore"><span class="quick-icon peach">⌖</span><strong>Explore places</strong><small>Stories and ideas</small></button><button class="quick-card" data-action="go" data-arg="help"><span class="quick-icon lilac">✦</span><strong>Ask Companion</strong><small>Help with your plans</small></button><button class="quick-card" data-action="openHelpCenter"><span class="quick-icon">?</span><strong>How to use the app</strong><small>Help and guided tour</small></button></div>
- <div class="row welcome-actions">${tourButton()}</div><p class="footer">${inAccountMode()?'Account records stay in this session until you choose Save to account.':'Your data stays in this browser.'} No live travel information is fetched.</p>`;
+ ${priorityHomeCard()}<div class="row welcome-actions">${tourButton()}</div><p class="footer">${inAccountMode()?'Account records stay in this session until you choose Save to account.':'Your data stays in this browser.'} No live travel information is fetched.</p>`;
 }
 /* PR-014C: user-entered location context and route-readiness, independent of any
    discovery provider. No lookup, geocoding, traffic, coordinate or API calls. */
@@ -1902,7 +1903,7 @@ let privacyNotice='',backupEpoch=0,backupBusy=false;
 const LEGACY_STORAGE_KEY='travel-companion-v02';
 function privacyUsable(){return !demoMode&&!temporaryMode;}
 function enterTemporary(){
- if(!pilotCanLeave()||!dnaCanLeave())return;
+ if(!pilotCanLeave()||!dnaCanLeave()||!priorityCanLeave())return;
  if(accountBusy()){alert('Wait for the account operation to finish first.');return;}
  if(demoMode){alert('Exit the sample trip first.');return;}
  if(temporaryMode)return;
@@ -1923,10 +1924,10 @@ function setPersonalisation(enabled){
  if(current==='privacy')go('privacy',false,false,true);return true;
 }
 function experienceReviewCount(){return [state.activities,...state.tripArchive.map(x=>x.activities)].flat().filter(a=>Object.hasOwn(a,'experienceReview')).length;}
-function privacyCount(category){return category==='experienceReviews'?experienceReviewCount():state[category].length;}
-const PRIVACY_CATEGORIES=Object.freeze({experienceReviews:'individual visit feedback records',savedPlaces:'saved places',feedback:'feedback',issues:'recorded issues',retrospectives:'trip reviews',memories:'approved and pending lessons and recommendation preferences'});
+function privacyCount(category){return category==='experienceReviews'?experienceReviewCount():category==='priorities'?priorityRows().length:state[category].length;}
+const PRIVACY_CATEGORIES=Object.freeze({priorities:'personal priorities (including archived)',experienceReviews:'individual visit feedback records',savedPlaces:'saved places',feedback:'feedback',issues:'recorded issues',retrospectives:'trip reviews',memories:'approved and pending lessons and recommendation preferences'});
 function eraseCategory(category){
- if(!privacyUsable()||storageReadFailed||!Object.hasOwn(PRIVACY_CATEGORIES,category))return;
+ if(!privacyUsable()||storageReadFailed||!Object.hasOwn(PRIVACY_CATEGORIES,category)||(category==='priorities'&&inAccountMode()))return;
  const count=privacyCount(category);if(!count){privacyNotice='There are no '+PRIVACY_CATEGORIES[category]+' to delete.';go('privacy');return;}
  const extra=category==='retrospectives'?' Approved or pending lessons are separate; delete them separately if desired.':'';
  if(!confirm('Permanently delete '+count+' '+PRIVACY_CATEGORIES[category]+(inAccountMode()?' from this account session? Choose Save to account to apply the deletion to your saved workspace.':' stored in this browser?')+extra))return;
@@ -1938,7 +1939,7 @@ function eraseAllLocalData(){
  if(inAccountMode()){go('account');return;} // never wipe guest records from the account context
  const confirmation=document.getElementById('eraseConfirm')?.value||'';
  if(confirmation!=='DELETE'){privacyNotice='Type DELETE exactly to confirm. No data was removed.';go('privacy');return;}
- if(!confirm('Permanently remove all Travel Companion data from this browser, including trips, history, reviews, lessons, feedback and preferences? This does not delete downloaded files or data on other devices.'))return;
+ if(!confirm('Permanently remove all Travel Companion data from this browser, including trips, history, reviews, lessons, feedback, priorities and preferences? This does not delete downloaded files or data on other devices.'))return;
  if(!storeMatches()){privacyNotice='The stored records changed or could not be read. Reload before deleting; no data was removed.';go('privacy');return;}
  try{localStorage.removeItem(STORAGE_KEY);if(localStorage.getItem(STORAGE_KEY)!=null)throw new Error('Remove failed');}
  catch(e){privacyNotice='Could not remove the primary travel records. Check browser storage permissions.';go('privacy');return;}
@@ -1954,15 +1955,15 @@ function eraseAllLocalData(){
 function pagePrivacy(){
  const isolated=!privacyUsable(),context=demoMode?'Sample trip':temporaryMode?'Temporary session':inAccountMode()?'Account mode':'Saved browser mode';
  const status=storageReadFailed&&!isolated?'Saved records require recovery. The original data has not been overwritten.':isolated?'You are using memory-only records; exit to manage real saved data.':inAccountMode()?'Your account records are held in this tab and saved to your authenticated cloud workspace only when you choose Save to account. Device-local guest records are separate.':'Guest records are stored on this browser, not in an authenticated vault. You can optionally sign in to use a private account workspace when the backend is configured.';
- const labels=[['savedPlaces','Saved places'],['feedback','Feedback'],['issues','Recorded issues'],['retrospectives','Trip reviews'],['experienceReviews','Individual visit feedback'],['memories','Travel lessons &amp; recommendation preferences']];
+ const labels=[['savedPlaces','Saved places'],['feedback','Feedback'],['issues','Recorded issues'],['retrospectives','Trip reviews'],['experienceReviews','Individual visit feedback'],['memories','Travel lessons &amp; recommendation preferences'],...(!inAccountMode()?[['priorities','My Priorities (including archived)']]:[])];
  return `<section class="panel privacy-panel"><div class="row"><h2>Privacy &amp; Security</h2><span class="tag">${context}</span></div><p class="muted">Understand where your information is stored and choose how it is used.</p>${privacyNotice?`<div class="record-message" role="status">${esc(privacyNotice)}</div>`:''}
  <section class="privacy-card"><h3>Where your data lives</h3><p>${esc(status)}</p><p class="muted">People with access to this browser profile, an active session, or scripts on the same website origin may be able to read records. Do not enter passwords, payment details, passport numbers, precise home addresses or sensitive family information.</p>
  ${isolated?'<div class="callout">Exit the '+(demoMode?'sample trip':'temporary session')+' to manage saved records.</div>':'<button class="btn primary" data-action="enterTemporary">Start a temporary session</button><p class="muted">Starts an empty session with no saved travel data. Changes disappear on exit or refresh; existing records remain unchanged.</p>'}</section>
  <section class="privacy-card"><h3>Personalisation &amp; consent</h3><p>Current trip details are always used to help plan your trip. Optional history personalisation uses past completed activities, saved places and only individually approved lessons.</p><label class="privacy-toggle"><input type="checkbox" id="historyConsent" data-change="historyConsent" ${personalisationEnabled()?'checked':''} ${isolated?'disabled':''}><span><b>Use my travel history and approved lessons</b><small>${personalisationEnabled()?'On · you can turn this off without deleting records.':'Off · your stored history is not used for recommendations.'}</small></span></label><button class="btn" data-action="go" data-arg="memory">Manage individual lessons</button> <button class="btn" data-action="go" data-arg="dna">Manage Travel DNA</button> <button class="btn danger" data-action="eraseAllDna" ${isolated||storageReadFailed||!dnaRecordCount()?'disabled':''}>Delete all Travel DNA</button><p class="muted">The sample demonstrates personalised suggestions with example data. No information is sent to an AI service.</p></section>
  <section class="privacy-card"><h3>Location &amp; account protection</h3><p><b>Precise location:</b> Not requested. External map and source links open only when you choose them; those sites have their own privacy policies.</p><p><b>Accounts:</b> Optional email-code sign-in and owner-scoped cloud storage when configured. Family sharing remains a later release.</p><button class="btn" data-action="go" data-arg="account">My account</button></section>
- <section class="privacy-card"><h3>Download your data</h3><p>A password-protected backup is recommended. The backup may contain confidential trip information. It is downloaded on your device only.</p><button class="btn primary" data-action="exportLocalData" ${isolated||storageReadFailed?'disabled':''}>Download backup</button><p class="muted">No automatic upload or restore. Keep the password safely; we cannot recover it.</p></section>
+ <section class="privacy-card"><h3>Download your data</h3><p>A password-protected backup is recommended. The backup may contain confidential trip information and local priorities. It is downloaded on your device only.</p><button class="btn primary" data-action="exportLocalData" ${isolated||storageReadFailed?'disabled':''}>Download backup</button><p class="muted">No automatic upload or restore. Keep the password safely; we cannot recover it.</p></section>
  <section class="privacy-card"><h3>Delete selected records</h3><p class="muted">Only the chosen category is removed. Trip reviews and approved lessons are separate. ${inAccountMode()?'Save to account to apply changes to cloud storage.':''}</p><div class="privacy-categories">${labels.map(([k,label])=>`<div class="row"><span><b>${label}</b> · ${privacyCount(k)}</span><button class="btn danger" data-action="eraseCategory" data-arg="${k}" ${isolated||storageReadFailed||!privacyCount(k)?'disabled':''}>Delete ${label.toLowerCase()}</button></div>`).join('')}</div></section>
- ${inAccountMode()?'<section class="privacy-card privacy-danger"><h3>Delete all account travel records</h3><p>Manage complete cloud workspace deletion in My account. Guest records will not be affected.</p><button class="btn danger" data-action="go" data-arg="account">Manage account deletion</button></section>':` <section class="privacy-card privacy-danger"><h3>Delete all app data</h3><p>Remove local travel records, saved preferences, and older Travel Companion storage on this browser. This cannot be undone. Download a backup first if you need it.</p><label for="eraseConfirm">Type DELETE to confirm</label><input class="field" id="eraseConfirm" autocomplete="off" placeholder="DELETE" ${isolated?'disabled':''}><button class="btn danger" data-action="eraseAllLocalData" ${isolated?'disabled':''}>Delete all local app data</button><p class="muted">Other websites, other devices and files already downloaded are not affected.</p></section>`}</section>`;
+ ${inAccountMode()?'<section class="privacy-card privacy-danger"><h3>Delete all account travel records</h3><p>Manage complete cloud workspace deletion in My account. Guest records will not be affected.</p><button class="btn danger" data-action="go" data-arg="account">Manage account deletion</button></section>':` <section class="privacy-card privacy-danger"><h3>Delete all app data</h3><p>Remove local travel records, priorities, saved preferences, and older Travel Companion storage on this browser. This cannot be undone. Download a backup first if you need it.</p><label for="eraseConfirm">Type DELETE to confirm</label><input class="field" id="eraseConfirm" autocomplete="off" placeholder="DELETE" ${isolated?'disabled':''}><button class="btn danger" data-action="eraseAllLocalData" ${isolated?'disabled':''}>Delete all local app data</button><p class="muted">Other websites, other devices and files already downloaded are not affected.</p></section>`}</section>`;
 }
 function canExportReal(){
  if(demoMode){alert('Practice data is temporary. Exit the sample trip to export your real travel data.');return false;}
@@ -2538,9 +2539,115 @@ function applyItinerary(serial){
 
 /* PR-010B: pilot reports. Explicit, editable, memory-only handoff; no owner inbox,
    telemetry, automatic uploads, live data or private travel-record export. */
-const APP_RELEASE='PR-014E';
+/* PR-P01: optional user-entered priorities. Local guest data only; no
+   recurrence expansion, notification delivery, travel conflict logic or execution. */
+const PRIORITY_CATEGORIES=Object.freeze({family:'Family care',financial:'Bills & financial reminders',personal:'Personal commitments',other:'Other'});
+const PRIORITY_RECURRENCE=Object.freeze({once:'One time',daily:'Daily',weekly:'Weekly',monthly:'Monthly',quarterly:'Quarterly',yearly:'Yearly'});
+const PRIORITY_IMPORTANCE=Object.freeze({high:'High',normal:'Normal',low:'Low'});
+const PRIORITY_LIMIT=200;
+let priorityEditor=null,priorityNotice='';
+function priorityId(v){return typeof v==='string'&&/^priority-[A-Za-z0-9-]{1,100}$/.test(v);}
+function priorityText(v,max,required=false){return typeof v==='string'&&v.length<=max&&v===v.trim()&&(!required||!!v)&&!/[\x00-\x1f\x7f]/.test(v);}
+function validPriority(p){
+ const keys=['id','title','category','dueDate','dueTime','recurrence','importance','travelRelevant','notes','archived'];
+ return plainRecord(p)&&Object.keys(p).length===keys.length&&keys.every(k=>Object.hasOwn(p,k))&&
+ priorityId(p.id)&&priorityText(p.title,100,true)&&typeof p.category==='string'&&Object.hasOwn(PRIORITY_CATEGORIES,p.category)&&
+ typeof p.dueDate==='string'&&p.dueDate>='1900-01-01'&&p.dueDate<='9999-12-31'&&validDateValue(p.dueDate)&&
+ typeof p.dueTime==='string'&&validClock(p.dueTime)&&typeof p.recurrence==='string'&&Object.hasOwn(PRIORITY_RECURRENCE,p.recurrence)&&
+ typeof p.importance==='string'&&Object.hasOwn(PRIORITY_IMPORTANCE,p.importance)&&
+ typeof p.travelRelevant==='boolean'&&priorityText(p.notes,300)&&typeof p.archived==='boolean';
+}
+function validPriorities(rows){return Array.isArray(rows)&&rows.length<=PRIORITY_LIMIT&&rows.every(validPriority)&&new Set(rows.map(p=>p.id)).size===rows.length;}
+function priorityRows(){return state.priorities||[];}
+function priorityLocalMode(){return !inAccountMode()||demoMode||temporaryMode;}
+function priorityCanEdit(){return current==='priorities'&&!entryPending&&!navMoving&&!accountBusy()&&priorityLocalMode()&&(!storageReadFailed||demoMode||temporaryMode);}
+function resetPrioritiesEditor(){priorityEditor=null;priorityNotice='';}
+function priorityDraftPrompt(){return current==='priorities'&&priorityEditor?'Discard the open priority form? Unsaved changes will not be kept.':'';}
+function priorityCanLeave(){const prompt=priorityDraftPrompt();return !prompt||confirm(prompt);}
+function priorityHomeCard(){return priorityLocalMode()?'<section class="card"><div class="row" style="flex-wrap:wrap"><div><h3>My Priorities</h3><p class="muted">Keep track of family, bills and personal commitments.</p></div><button class="btn" data-action="go" data-arg="priorities">My Priorities →</button></div></section>':'';}
+function prioritySelect(key,label,choices,selected){
+ return '<label for="'+key+'">'+label+'</label><select id="'+key+'" class="field">'+Object.entries(choices).map(([k,v])=>'<option value="'+esc(k)+'" '+(selected===k?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select>';
+}
+function priorityForm(){
+ if(!priorityEditor)return '';
+ const p=priorityEditor.original||{title:'',category:'family',dueDate:'',dueTime:'',recurrence:'once',importance:'normal',travelRelevant:false,notes:''};
+ return '<section class="card record-form"><div class="row"><h3>'+ (priorityEditor.original?'Edit priority':'New priority')+'</h3><button type="button" class="btn" data-action="priorityCancel">Cancel</button></div>'+
+ '<form id="priorityForm" data-submit="savePriority" novalidate>'+
+ '<label for="priorityTitle">Priority title *</label><input class="field" id="priorityTitle" type="text" maxlength="100" autocomplete="off" required value="'+esc(p.title)+'" placeholder="e.g. Review electricity bill">'+
+ prioritySelect('priorityCategory','Category',PRIORITY_CATEGORIES,p.category)+
+ '<div><label for="priorityDate">Due date *</label><input class="field" id="priorityDate" type="date" min="1900-01-01" max="9999-12-31" required value="'+esc(p.dueDate)+'"></div><div><label for="priorityTime">Due time (optional)</label><input class="field" id="priorityTime" type="time" value="'+esc(p.dueTime)+'"></div>'+
+ prioritySelect('priorityRecurrence','Repeat preference',PRIORITY_RECURRENCE,p.recurrence)+
+ '<p class="muted">Repeat preference is saved for later use. Recurring occurrences, snooze and notifications are not active yet.</p>'+
+ prioritySelect('priorityImportance','Importance',PRIORITY_IMPORTANCE,p.importance)+
+ '<label class="ui-check"><input type="checkbox" id="priorityTravel" '+(p.travelRelevant?'checked':'')+'> Relevant to my travel plans (opt in)</label>'+
+ '<label for="priorityNotes">Notes (optional)</label><input class="field" type="text" id="priorityNotes" maxlength="300" autocomplete="off" value="'+esc(p.notes)+'"><p class="muted">Use generic titles and notes. Do not include medical details, bank or account numbers, credentials, addresses or private family information.</p>'+
+ '<p class="muted" id="priorityError" role="alert"></p><button type="submit" class="btn primary">Save priority</button></form></section>';
+}
+function priorityList(rows){
+ const order={high:0,normal:1,low:2};
+ return rows.slice().sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||(a.dueTime||'23:59').localeCompare(b.dueTime||'23:59')||order[a.importance]-order[b.importance]||a.id.localeCompare(b.id)).map(p=>{
+  const due=p.dueDate+(p.dueTime?' · '+p.dueTime:' · Time not set');
+  const action=(name,label,cls='')=>'<button class="btn '+cls+'" type="button" data-action="'+name+'" data-arg="'+esc(p.id)+'" '+(!priorityCanEdit()||priorityEditor?'disabled':'')+'>'+label+'</button>';
+  return '<article class="card" style="overflow-wrap:anywhere"><div class="row" style="flex-wrap:wrap"><div style="min-width:0"><h3>'+esc(p.title)+'</h3><p class="muted">'+esc(PRIORITY_CATEGORIES[p.category])+' · '+esc(PRIORITY_IMPORTANCE[p.importance])+' importance</p></div><span class="tag">'+esc(due)+'</span></div>'+
+  '<p>'+esc(PRIORITY_RECURRENCE[p.recurrence])+' · '+(p.travelRelevant?'Travel relevance on':'Travel relevance off')+'</p>'+(p.notes?'<p>'+esc(p.notes)+'</p>':'')+
+  '<div class="row" style="flex-wrap:wrap">'+action('priorityEdit','Edit')+action(p.archived?'priorityRestore':'priorityArchive',p.archived?'Restore':'Archive')+action('priorityDelete','Delete','danger')+'</div></article>';
+ }).join('');
+}
+function pagePriorities(){
+ const top='<section class="panel"><div class="row" style="flex-wrap:wrap"><div><h2>My Priorities</h2><p class="muted">Organise your own commitments.</p></div>';
+ if(!priorityLocalMode())return top+'</div><div class="callout">My Priorities is device-local in this pilot. Sign out and choose your guest workspace to manage priorities. Guest priorities are never copied to your account.</div><button class="btn" data-action="go" data-arg="account">My account</button></section>';
+ const active=priorityRows().filter(p=>!p.archived),archived=priorityRows().filter(p=>p.archived);
+ const disabled=storageReadFailed&&!demoMode&&!temporaryMode;
+ return top+'<button type="button" class="btn primary" data-action="priorityNew" '+(disabled||priorityRows().length>=PRIORITY_LIMIT||priorityEditor?'disabled':'')+'>+ Add priority</button></div>'+
+ '<p class="muted">'+(demoMode||temporaryMode?'Practice or temporary priorities disappear on exit or reload.':'Guest priorities are saved in this browser, not an encrypted vault. They are included in local backups and can be deleted in Privacy &amp; Security.')+'</p>'+
+ '<p class="muted">This is a personal list only. No automatic reminders, payments, bookings, medical monitoring or travel alerts yet. Dates and times are what you enter (device-local); set essential reminders separately.</p>'+
+ (disabled?'<div class="callout" role="alert">Saved data requires recovery. Priority changes are blocked.</div>':'')+
+ (priorityNotice?'<div class="record-message" role="status">'+esc(priorityNotice)+'</div>':'')+
+ (priorityRows().length>=PRIORITY_LIMIT?'<p class="muted">Limit of '+PRIORITY_LIMIT+' priorities reached, including archived entries. Delete an entry to add another.</p>':'')+
+ priorityForm()+'<h3>Active priorities ('+active.length+')</h3>'+(active.length?priorityList(active):'<div class="empty-state"><p>No active priorities yet. Add a commitment when you want to keep track of it.</p></div>')+
+ (archived.length?'<details class="card"><summary>Archived priorities ('+archived.length+')</summary>'+priorityList(archived)+'</details>':'')+'</section>';
+}
+function priorityOpen(key=''){
+ if(!priorityCanEdit()||!priorityCanLeave())return false;
+ const row=key?priorityRows().find(p=>p.id===key):null;
+ if(key&&!row||!key&&priorityRows().length>=PRIORITY_LIMIT)return false;
+ priorityEditor={id:key,scope:state,original:row?clone(row):null};priorityNotice='';
+ go('priorities',false,true,true);document.getElementById('priorityTitle')?.focus?.();return true;
+}
+function priorityCancel(){
+ if(!priorityCanEdit()||!priorityEditor||!priorityCanLeave())return false;
+ resetPrioritiesEditor();go('priorities',false,true,true);return true;
+}
+function priorityError(message){const el=document.getElementById('priorityError');if(el)el.textContent=message;return false;}
+function savePriority(){
+ if(!priorityCanEdit()||!priorityEditor||priorityEditor.scope!==state)return false;
+ const e=priorityEditor,existing=e.id?priorityRows().find(p=>p.id===e.id):null;
+ if(e.id&&(!existing||JSON.stringify(existing)!==JSON.stringify(e.original)))return priorityError('This entry changed. Cancel and reopen it.');
+ if(!e.id&&priorityRows().length>=PRIORITY_LIMIT)return priorityError('Priority limit reached.');
+ const field=k=>String(document.getElementById(k)?.value||'');
+ const p={id:e.id||id('priority'),title:field('priorityTitle').trim(),category:field('priorityCategory'),dueDate:field('priorityDate'),dueTime:field('priorityTime'),recurrence:field('priorityRecurrence'),importance:field('priorityImportance'),travelRelevant:document.getElementById('priorityTravel')?.checked===true,notes:field('priorityNotes').trim(),archived:existing?.archived??false};
+ if(!validPriority(p))return priorityError('Enter a title (1–100 characters), valid date and optional time, and select valid options. Notes must be 300 characters or fewer.');
+ if(!e.id&&priorityRows().some(x=>x.id===p.id))return priorityError('Could not create a unique priority. Try again.');
+ if(!commitRecordChange(()=>{state.priorities=e.id?priorityRows().map(x=>x.id===e.id?p:x):[...priorityRows(),p];})){
+  // commitRecordChange restores the original state clone on failure.
+  e.scope=state;return priorityError('Unable to save. Existing records are unchanged. Reload or try again after checking storage.');
+ }
+ priorityEditor=null;priorityNotice=e.id?'Priority updated.':'Priority added.';go('priorities',false,true,true);return true;
+}
+function priorityManage(key,action){
+ if(!priorityCanEdit()||!priorityId(key)||priorityEditor||!['archive','restore','delete'].includes(action))return false;
+ const row=priorityRows().find(p=>p.id===key);
+ if(!row||action==='archive'&&row.archived||action==='restore'&&!row.archived)return false;
+ const scope=state,before=JSON.stringify(row);
+ if(action==='delete'&&!confirm('Permanently delete this priority? Your trips and other priorities will not change.'))return false;
+ if(!priorityCanEdit()||state!==scope||JSON.stringify(priorityRows().find(p=>p.id===key))!==before)return false;
+ if(!commitRecordChange(()=>{state.priorities=action==='delete'?priorityRows().filter(p=>p.id!==key):priorityRows().map(p=>p.id===key?{...p,archived:action==='archive'}:p);}))return false;
+ priorityNotice=action==='delete'?'Priority deleted.':action==='archive'?'Priority archived.':'Priority restored.';go('priorities',false,true,true);return true;
+}
+
+const APP_RELEASE='PR-P01';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
-const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
+const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
 const PILOT_SEVERITY=Object.freeze({'':'Not sure',blocked:'Cannot complete a task',major:'Task difficult or incorrect',minor:'Small improvement'});
 const PILOT_FIELDS=Object.freeze({kind:'pilotKind',screen:'pilotScreen',device:'pilotDevice',severity:'pilotSeverity',summary:'pilotSummary',details:'pilotDetails',expected:'pilotExpected',place:'pilotPlace',evidence:'pilotEvidence'});
@@ -2688,7 +2795,7 @@ function downloadPilotReport(){
  catch{pilotMessage('Download unavailable. Copy the preview text instead.');}
 }
 
-const pages = { today:pageToday, planb:pagePlanB, dna:pageDna, entry: pageEntry, journeys: pageJourneys, home: pageHome, trip: pageTrip, explore: pageExplore, help: pageHelp, review: pageReview, memory: pageMemory, feedback: pageFeedback, pilot: pagePilot, privacy: pagePrivacy, account:()=>typeof tcAccount==='undefined'?'<section class="panel"><h2>My account</h2><p>Account connection is unavailable.</p></section>':tcAccount.page() };
+const pages = { priorities:pagePriorities, today:pageToday, planb:pagePlanB, dna:pageDna, entry: pageEntry, journeys: pageJourneys, home: pageHome, trip: pageTrip, explore: pageExplore, help: pageHelp, review: pageReview, memory: pageMemory, feedback: pageFeedback, pilot: pagePilot, privacy: pagePrivacy, account:()=>typeof tcAccount==='undefined'?'<section class="panel"><h2>My account</h2><p>Account connection is unavailable.</p></section>':tcAccount.page() };
 /* PR-010B.1: same-document navigation. Only an opaque document marker and
    integer cursor are put in browser history. Route metadata is memory-only;
    no workspace, record, credential, draft or URL/query is stored there. */
@@ -2756,6 +2863,7 @@ function navDismissOverlay(name){
  return true;
 }
 function navExtraDraft(){
+ const priorityPrompt=priorityDraftPrompt();if(priorityPrompt)return priorityPrompt;
  if(current==='explore'&&selectedGuideKey){
   const g=document.getElementById('guidePlanner');if(g&&g.hidden===false&&g.tagName==='SECTION')return 'Discard the open add-to-itinerary form?';
  }
@@ -2794,6 +2902,7 @@ function navApply(s){
   const active=activeRecordForm();if(active){forms[active]={edit:null,notice:''};recordErrorField[active]=null;if(active==='review')reviewStep=0;else feedbackStep=0;}
   if(current==='pilot'){clearPilotSession();}
   if(current==='dna')resetDnaDraft();
+  if(current==='priorities')resetPrioritiesEditor();
   if(current==='planb')resetPlanB();
   tripDirty=false;
   if(entryPending){
@@ -2884,7 +2993,7 @@ function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   if(current==='account'&&p!=='account'&&accountBusy()){alert('Wait for the account operation to finish first.');return false;}
   if(current==='dna'&&p!=='dna'&&!forceRecordRender&&!dnaCanLeave())return false;
   if(current==='trip'&&tripDirty&&!forceRecordRender&&!tripCanLeave())return false;
-  if(current!==p&&!forceRecordRender){const extra=navExtraDraft();if(extra&&!confirm(extra))return false;}
+  if((current!==p||current==='priorities')&&!forceRecordRender){const extra=navExtraDraft();if(extra&&!confirm(extra))return false;}
   if(current==='pilot'&&p!=='pilot'){if(!forceRecordRender&&!pilotCanLeave())return false;clearPilotSession();}
   tripDirty=false;
   const active=activeRecordForm();
@@ -2896,6 +3005,7 @@ function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
   if(['review','feedback'].includes(p)&&current!==p){recordTabs[p]='form';if(p==='review')reviewStep=0;else feedbackStep=0;}
   if(!entryPending&&p!=='home'&&p!=='privacy'&&!ui.welcomeDone)saveWelcome();
   if(current==='dna'&&p!=='dna')resetDnaDraft();
+  if(current==='priorities'&&(p!=='priorities'||!forceRecordRender))resetPrioritiesEditor();
   if(current==='planb'&&p!=='planb')resetPlanB();
   if(p!=='trip')resetItineraryEditor();
   if(current!==p||(renderedRoute!==routeKey(p)&&current==='explore'))learningNotice='';
@@ -2905,9 +3015,9 @@ function go(p,preserveGuide=false,forceRecordRender=false,forceTop=false) {
     if(b.setAttribute)b.setAttribute('aria-current',active?'page':'false');
   });
   const localNote=document.getElementById('localNote');if(localNote)localNote.textContent=demoMode||temporaryMode?'Temporary session · not saved':inAccountMode()?'Account workspace · save explicitly':'Saved on this device';
-  const desktopMore=document.getElementById('desktopMore');if(desktopMore&&['review','memory','feedback','privacy','account','journeys','pilot','dna'].includes(p))desktopMore.open=true;
+  const desktopMore=document.getElementById('desktopMore');if(desktopMore&&['review','memory','feedback','privacy','account','journeys','pilot','dna','priorities'].includes(p))desktopMore.open=true;
   const more=document.getElementById('moreButton');
-  if(more && more.classList)more.classList.toggle('active',['review','memory','feedback','privacy','account','journeys','pilot','dna'].includes(p));
+  if(more && more.classList)more.classList.toggle('active',['review','memory','feedback','privacy','account','journeys','pilot','dna','priorities'].includes(p));
   toggleMore(false);
   applyUi();refreshHeaderOffset();restoreRouteScroll(renderedRoute,forceTop);highlightTour();if(forceTop||priorRoute!==renderedRoute){const heading=document.querySelector?.('#content h2');heading?.setAttribute?.('tabindex','-1');heading?.focus?.({preventScroll:true});}navRecord();return true;
 }
@@ -2932,7 +3042,7 @@ function savePlannerProfile() {
 }
 function dateRangeCount(start,end){return Math.floor((new Date(end+'T12:00:00')-new Date(start+'T12:00:00'))/86400000)+1;}
 function startNewTrip(){
- if(!dnaCanLeave())return;
+ if(!dnaCanLeave()||!priorityCanLeave())return;
  if(!confirm('Start a new trip? Your current trip and activities will be archived in your current workspace.'))return;
  if(!commitRecordChange(()=>{if(tripHasContent(state.trip,state.activities)){state.onboardingComplete=true;state.tripArchive.push({trip:clone(state.trip),activities:clone(state.activities),archivedAt:new Date().toISOString()});}state.trip=blankState().trip;state.activities=[];}))return;
  resetDiscovery();tripDirty=false;assistantMessages=[];selectedGuideKey='';exploreFilter='all';exploreRegion='auto';exploreDestination='';tripView='settings';tripSettingsTab='details';tripNotice='';go('trip',false,false,true);
@@ -3026,6 +3136,10 @@ function dispatchAction(name,arg='',arg2=''){
  if(Object.hasOwn(NO_ARG_ACTIONS,name)&&arg===''&&arg2===''){NO_ARG_ACTIONS[name]();return true;}
  if(Object.hasOwn(INDEX_ACTIONS,name)&&indexArg(arg)&&arg2===''){INDEX_ACTIONS[name](Number(arg));return true;}
  switch(name){
+  case 'priorityNew':if(!arg&&!arg2)return priorityOpen();break;
+  case 'priorityEdit':if(!arg2&&priorityId(arg))return priorityOpen(arg);break;
+  case 'priorityCancel':if(!arg&&!arg2)return priorityCancel();break;
+  case 'priorityArchive':case 'priorityRestore':case 'priorityDelete':if(!arg2&&priorityId(arg))return priorityManage(arg,name.slice(8).toLowerCase());break;
   case 'openItineraryOptimizer':if(!arg&&!arg2)return openItineraryOptimizer();break;
   case 'closeItineraryOptimizer':if(!arg&&!arg2)return closeItineraryOptimizer();break;
   case 'previewItinerary':if(!arg&&!arg2)return previewItinerary();break;
@@ -3107,6 +3221,7 @@ if(document.addEventListener){
   if(e.target?.tagName!=='FORM')return;
   if(entryPending&&(current!=='account'||!['accountSend','accountVerify'].includes(e.target.dataset.submit)))return;
   switch(e.target.dataset.submit){
+   case 'savePriority':if(e.target.id==='priorityForm')savePriority();break;
    case 'saveJourneyContext':saveJourneyContext();break;
    case 'searchExploreDestination':searchExploreDestination();break;
    case 'sendAssistantMessage':sendAssistantMessage(e);break;
