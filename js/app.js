@@ -2539,23 +2539,83 @@ function applyItinerary(serial){
 
 /* PR-010B: pilot reports. Explicit, editable, memory-only handoff; no owner inbox,
    telemetry, automatic uploads, live data or private travel-record export. */
-/* PR-P01: optional user-entered priorities. Local guest data only; no
-   recurrence expansion, notification delivery, travel conflict logic or execution. */
+/* PR-P02: local-only priority recurrence, completion and snooze. Calendar dates
+   stay anchored to the entered date; no notification delivery or execution. */
 const PRIORITY_CATEGORIES=Object.freeze({family:'Family care',financial:'Bills & financial reminders',personal:'Personal commitments',other:'Other'});
 const PRIORITY_RECURRENCE=Object.freeze({once:'One time',daily:'Daily',weekly:'Weekly',monthly:'Monthly',quarterly:'Quarterly',yearly:'Yearly'});
 const PRIORITY_IMPORTANCE=Object.freeze({high:'High',normal:'Normal',low:'Low'});
-const PRIORITY_LIMIT=200;
+const PRIORITY_LIMIT=200,PRIORITY_HISTORY_LIMIT=1000;
 let priorityEditor=null,priorityNotice='';
 function priorityId(v){return typeof v==='string'&&/^priority-[A-Za-z0-9-]{1,100}$/.test(v);}
 function priorityText(v,max,required=false){return typeof v==='string'&&v.length<=max&&v===v.trim()&&(!required||!!v)&&!/[\x00-\x1f\x7f]/.test(v);}
+function priorityDate(v){return typeof v==='string'&&v>='1900-01-01'&&v<='9999-12-31'&&validDateValue(v);}
+function priorityTime(v){return typeof v==='string'&&validClock(v);}
+function priorityExact(obj,keys){return plainRecord(obj)&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.hasOwn(obj,k));}
+function priorityTimestamp(v){
+ if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v))return false;
+ const d=new Date(v);return Number.isFinite(d.getTime())&&d.toISOString()===v&&priorityDate(v.slice(0,10));
+}
+// UTC is used only for civil calendar arithmetic, never for local reminder times.
+function priorityScheduledDate(p,index){
+ if(!Number.isSafeInteger(index)||index<0||!priorityDate(p.dueDate)||!Object.hasOwn(PRIORITY_RECURRENCE,p.recurrence))return '';
+ if(p.recurrence==='once')return index===0?p.dueDate:'';
+ const [year,month,day]=p.dueDate.split('-').map(Number);
+ const months={monthly:1,quarterly:3,yearly:12}[p.recurrence];
+ if(months){
+  const offset=year*12+month-1+months*index;
+  const y=Math.floor(offset/12),m=offset%12;
+  if(y<1900||y>9999)return '';
+  const last=new Date(Date.UTC(y,m+1,0)).getUTCDate();
+  return String(y).padStart(4,'0')+'-'+String(m+1).padStart(2,'0')+'-'+String(Math.min(day,last)).padStart(2,'0');
+ }
+ const d=new Date(Date.parse(p.dueDate+'T00:00:00Z')+index*(p.recurrence==='weekly'?7:1)*86400000);
+ if(!Number.isFinite(d.getTime())||d.getUTCFullYear()>9999)return '';
+ return d.toISOString().slice(0,10);
+}
+function priorityCompletionRows(p){return p.occurrences?.completed||[];}
+function priorityOccurrence(p){
+ const done=new Set(priorityCompletionRows(p).map(c=>c.dueDate));
+ // At most completed.length + 1 calendar calculations; no elapsed-time scan.
+ for(let i=0;i<=done.size;i++){
+  const dueDate=priorityScheduledDate(p,i);
+  if(!dueDate)return null;
+  if(!done.has(dueDate)){
+   const snooze=p.occurrences?.snooze;
+   return {dueDate,dueTime:p.dueTime,snooze:snooze?.dueDate===dueDate?snooze:null};
+  }
+ }
+ return null;
+}
+function priorityLocalMinute(now=new Date()){return dateKey(now)+'T'+String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');}
+function priorityEffective(o){return o.snooze?o.snooze.date+'T'+o.snooze.time:o.dueDate+'T'+(o.dueTime||'23:59');}
+function priorityStatus(p,now=new Date(),o=priorityOccurrence(p)){
+ if(!o)return p.recurrence==='once'?'Completed':'Schedule finished';
+ const current=priorityLocalMinute(now),effective=priorityEffective(o);
+ if(o.snooze&&effective>current)return 'Snoozed';
+ if(effective<current)return 'Overdue';
+ return effective.slice(0,10)===current.slice(0,10)?'Due today':'Upcoming';
+}
+function validPriorityOccurrences(p){
+ if(!Object.hasOwn(p,'occurrences'))return true;
+ const o=p.occurrences;
+ if(!priorityExact(o,['completed','snooze'])||!Array.isArray(o.completed)||o.completed.length>PRIORITY_HISTORY_LIMIT)return false;
+ const seen=new Set();
+ for(const c of o.completed){
+  if(!priorityExact(c,['dueDate','dueTime','completedAt'])||!priorityDate(c.dueDate)||!priorityTime(c.dueTime)||!priorityTimestamp(c.completedAt)||seen.has(c.dueDate))return false;
+  seen.add(c.dueDate);
+ }
+ if(o.snooze===null)return true;
+ const z=o.snooze;
+ return priorityExact(z,['dueDate','date','time'])&&priorityDate(z.dueDate)&&priorityDate(z.date)&&priorityTime(z.time)&&!!z.time&&
+  priorityOccurrence(p)?.dueDate===z.dueDate&&z.date+'T'+z.time>z.dueDate+'T'+(p.dueTime||'00:00');
+}
 function validPriority(p){
  const keys=['id','title','category','dueDate','dueTime','recurrence','importance','travelRelevant','notes','archived'];
- return plainRecord(p)&&Object.keys(p).length===keys.length&&keys.every(k=>Object.hasOwn(p,k))&&
+ return plainRecord(p)&&priorityExact(p,Object.hasOwn(p,'occurrences')?[...keys,'occurrences']:keys)&&
  priorityId(p.id)&&priorityText(p.title,100,true)&&typeof p.category==='string'&&Object.hasOwn(PRIORITY_CATEGORIES,p.category)&&
- typeof p.dueDate==='string'&&p.dueDate>='1900-01-01'&&p.dueDate<='9999-12-31'&&validDateValue(p.dueDate)&&
- typeof p.dueTime==='string'&&validClock(p.dueTime)&&typeof p.recurrence==='string'&&Object.hasOwn(PRIORITY_RECURRENCE,p.recurrence)&&
+ priorityDate(p.dueDate)&&priorityTime(p.dueTime)&&typeof p.recurrence==='string'&&Object.hasOwn(PRIORITY_RECURRENCE,p.recurrence)&&
  typeof p.importance==='string'&&Object.hasOwn(PRIORITY_IMPORTANCE,p.importance)&&
- typeof p.travelRelevant==='boolean'&&priorityText(p.notes,300)&&typeof p.archived==='boolean';
+ typeof p.travelRelevant==='boolean'&&priorityText(p.notes,300)&&typeof p.archived==='boolean'&&validPriorityOccurrences(p);
 }
 function validPriorities(rows){return Array.isArray(rows)&&rows.length<=PRIORITY_LIMIT&&rows.every(validPriority)&&new Set(rows.map(p=>p.id)).size===rows.length;}
 function priorityRows(){return state.priorities||[];}
@@ -2576,21 +2636,36 @@ function priorityForm(){
  '<label for="priorityTitle">Priority title *</label><input class="field" id="priorityTitle" type="text" maxlength="100" autocomplete="off" required value="'+esc(p.title)+'" placeholder="e.g. Review electricity bill">'+
  prioritySelect('priorityCategory','Category',PRIORITY_CATEGORIES,p.category)+
  '<div><label for="priorityDate">Due date *</label><input class="field" id="priorityDate" type="date" min="1900-01-01" max="9999-12-31" required value="'+esc(p.dueDate)+'"></div><div><label for="priorityTime">Due time (optional)</label><input class="field" id="priorityTime" type="time" value="'+esc(p.dueTime)+'"></div>'+
- prioritySelect('priorityRecurrence','Repeat preference',PRIORITY_RECURRENCE,p.recurrence)+
- '<p class="muted">Repeat preference is saved for later use. Recurring occurrences, snooze and notifications are not active yet.</p>'+
+ prioritySelect('priorityRecurrence','Repeat',PRIORITY_RECURRENCE,p.recurrence)+
+ '<p class="muted">Repeat is anchored to the due date. Editing the date, time or repeat clears the pending snooze; completed dates stay in history and will not be counted twice.</p>'+
  prioritySelect('priorityImportance','Importance',PRIORITY_IMPORTANCE,p.importance)+
  '<label class="ui-check"><input type="checkbox" id="priorityTravel" '+(p.travelRelevant?'checked':'')+'> Relevant to my travel plans (opt in)</label>'+
  '<label for="priorityNotes">Notes (optional)</label><input class="field" type="text" id="priorityNotes" maxlength="300" autocomplete="off" value="'+esc(p.notes)+'"><p class="muted">Use generic titles and notes. Do not include medical details, bank or account numbers, credentials, addresses or private family information.</p>'+
  '<p class="muted" id="priorityError" role="alert"></p><button type="submit" class="btn primary">Save priority</button></form></section>';
 }
 function priorityList(rows){
- const order={high:0,normal:1,low:2};
- return rows.slice().sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||(a.dueTime||'23:59').localeCompare(b.dueTime||'23:59')||order[a.importance]-order[b.importance]||a.id.localeCompare(b.id)).map(p=>{
-  const due=p.dueDate+(p.dueTime?' · '+p.dueTime:' · Time not set');
-  const action=(name,label,cls='')=>'<button class="btn '+cls+'" type="button" data-action="'+name+'" data-arg="'+esc(p.id)+'" '+(!priorityCanEdit()||priorityEditor?'disabled':'')+'>'+label+'</button>';
-  return '<article class="card" style="overflow-wrap:anywhere"><div class="row" style="flex-wrap:wrap"><div style="min-width:0"><h3>'+esc(p.title)+'</h3><p class="muted">'+esc(PRIORITY_CATEGORIES[p.category])+' · '+esc(PRIORITY_IMPORTANCE[p.importance])+' importance</p></div><span class="tag">'+esc(due)+'</span></div>'+
-  '<p>'+esc(PRIORITY_RECURRENCE[p.recurrence])+' · '+(p.travelRelevant?'Travel relevance on':'Travel relevance off')+'</p>'+(p.notes?'<p>'+esc(p.notes)+'</p>':'')+
-  '<div class="row" style="flex-wrap:wrap">'+action('priorityEdit','Edit')+action(p.archived?'priorityRestore':'priorityArchive',p.archived?'Restore':'Archive')+action('priorityDelete','Delete','danger')+'</div></article>';
+ const order={high:0,normal:1,low:2},now=new Date();
+ return rows.map(p=>({p,o:priorityOccurrence(p)})).sort((a,b)=>
+  Number(!a.o)-Number(!b.o)||(a.o&&b.o?priorityEffective(a.o).localeCompare(priorityEffective(b.o)):0)||order[a.p.importance]-order[b.p.importance]||a.p.id.localeCompare(b.p.id)).map(({p,o})=>{
+  const due=o?o.dueDate+(o.dueTime?' · '+o.dueTime:' · Time not set'):p.dueDate+(p.dueTime?' · '+p.dueTime:' · Time not set');
+  const disabled=!priorityCanEdit()||!!priorityEditor, canAct=!!o&&!p.archived&&!disabled;
+  const action=(name,label,cls='',occurrence=false)=>'<button class="btn '+cls+'" type="button" data-action="'+name+'" data-arg="'+esc(p.id)+'" '+(occurrence?'data-arg2="'+esc(o.dueDate)+'" ':'')+((occurrence?!canAct:disabled)?'disabled':'')+'>'+label+'</button>';
+  const history=priorityCompletionRows(p);
+  const status=p.archived?'Archived':priorityStatus(p,now,o);
+  const snoozeDateId='prioritySnoozeDate-'+p.id,snoozeTimeId='prioritySnoozeTime-'+p.id;
+  const historyMarkup=history.length?'<details class="card"><summary>Completion history ('+history.length+')</summary>'+history.slice().reverse().map(c=>
+   '<p><b>'+esc(c.dueDate+(c.dueTime?' · '+c.dueTime:''))+'</b><br><small class="muted">Marked complete: '+esc(new Date(c.completedAt).toLocaleString())+'</small></p>').join('')+'</details>':'';
+  return '<article class="card" style="overflow-wrap:anywhere"><div class="row" style="flex-wrap:wrap"><div style="min-width:0"><h3>'+esc(p.title)+'</h3><p class="muted">'+esc(PRIORITY_CATEGORIES[p.category])+' · '+esc(PRIORITY_IMPORTANCE[p.importance])+' importance</p></div><span class="tag">'+esc(status)+'</span></div>'+
+  '<p><b>'+(o?'Scheduled occurrence: ':'Original due date: ')+'</b>'+esc(due)+'</p>'+
+  (o?.snooze?'<p><b>Snoozed until:</b> '+esc(o.snooze.date+' · '+o.snooze.time)+'</p>':'')+
+  '<p>'+esc(PRIORITY_RECURRENCE[p.recurrence])+' · '+(p.travelRelevant?'Travel relevance on':'Travel relevance off')+'</p>'+
+  (p.recurrence!=='once'?'<p class="muted">Repeat from '+esc(p.dueDate)+(p.dueTime?' · '+esc(p.dueTime):'')+'</p>':'')+(p.notes?'<p>'+esc(p.notes)+'</p>':'')+
+  (o&&!p.archived?(history.length>=PRIORITY_HISTORY_LIMIT?'<p class="callout">Completion history limit reached. History is retained. Back up your data and create a new priority for further occurrences.</p>':action('priorityComplete','Mark complete','primary',true))+
+  '<details class="card"><summary>Snooze occurrence</summary><p class="muted">Choose a later local date and time for this occurrence only. Future repeat dates do not move.</p>'+
+  '<label for="'+esc(snoozeDateId)+'">Snooze until date</label><input class="field" type="date" id="'+esc(snoozeDateId)+'" min="1900-01-01" max="9999-12-31" value="'+esc(o.snooze?.date||'')+'" '+(!canAct?'disabled':'')+'>'+
+  '<label for="'+esc(snoozeTimeId)+'">Snooze until time</label><input class="field" type="time" id="'+esc(snoozeTimeId)+'" value="'+esc(o.snooze?.time||'')+'" '+(!canAct?'disabled':'')+'>'+
+  '<div class="row" style="flex-wrap:wrap">'+action('prioritySnooze','Save snooze','',true)+(o.snooze?action('priorityUnsnooze','Clear snooze','',true):'')+'</div></details>':'')+
+  historyMarkup+'<div class="row" style="flex-wrap:wrap">'+action('priorityEdit','Edit')+action(p.archived?'priorityRestore':'priorityArchive',p.archived?'Restore':'Archive')+action('priorityDelete','Delete','danger')+'</div></article>';
  }).join('');
 }
 function pagePriorities(){
@@ -2600,7 +2675,7 @@ function pagePriorities(){
  const disabled=storageReadFailed&&!demoMode&&!temporaryMode;
  return top+'<button type="button" class="btn primary" data-action="priorityNew" '+(disabled||priorityRows().length>=PRIORITY_LIMIT||priorityEditor?'disabled':'')+'>+ Add priority</button></div>'+
  '<p class="muted">'+(demoMode||temporaryMode?'Practice or temporary priorities disappear on exit or reload.':'Guest priorities are saved in this browser, not an encrypted vault. They are included in local backups and can be deleted in Privacy &amp; Security.')+'</p>'+
- '<p class="muted">This is a personal list only. No automatic reminders, payments, bookings, medical monitoring or travel alerts yet. Dates and times are what you enter (device-local); set essential reminders separately.</p>'+
+ '<p class="muted">The earliest unfinished occurrence is shown first; completing it advances the repeat without changing its anchor. Snooze delays only that occurrence. Status updates when this view is reopened or refreshed. No automatic notifications, payments, bookings, medical monitoring or travel alerts. Set essential reminders separately.</p>'+
  (disabled?'<div class="callout" role="alert">Saved data requires recovery. Priority changes are blocked.</div>':'')+
  (priorityNotice?'<div class="record-message" role="status">'+esc(priorityNotice)+'</div>':'')+
  (priorityRows().length>=PRIORITY_LIMIT?'<p class="muted">Limit of '+PRIORITY_LIMIT+' priorities reached, including archived entries. Delete an entry to add another.</p>':'')+
@@ -2626,6 +2701,10 @@ function savePriority(){
  if(!e.id&&priorityRows().length>=PRIORITY_LIMIT)return priorityError('Priority limit reached.');
  const field=k=>String(document.getElementById(k)?.value||'');
  const p={id:e.id||id('priority'),title:field('priorityTitle').trim(),category:field('priorityCategory'),dueDate:field('priorityDate'),dueTime:field('priorityTime'),recurrence:field('priorityRecurrence'),importance:field('priorityImportance'),travelRelevant:document.getElementById('priorityTravel')?.checked===true,notes:field('priorityNotes').trim(),archived:existing?.archived??false};
+ if(existing?.occurrences){
+  p.occurrences=clone(existing.occurrences);
+  if(['dueDate','dueTime','recurrence'].some(k=>p[k]!==existing[k]))p.occurrences.snooze=null;
+ }
  if(!validPriority(p))return priorityError('Enter a title (1–100 characters), valid date and optional time, and select valid options. Notes must be 300 characters or fewer.');
  if(!e.id&&priorityRows().some(x=>x.id===p.id))return priorityError('Could not create a unique priority. Try again.');
  if(!commitRecordChange(()=>{state.priorities=e.id?priorityRows().map(x=>x.id===e.id?p:x):[...priorityRows(),p];})){
@@ -2639,13 +2718,43 @@ function priorityManage(key,action){
  const row=priorityRows().find(p=>p.id===key);
  if(!row||action==='archive'&&row.archived||action==='restore'&&!row.archived)return false;
  const scope=state,before=JSON.stringify(row);
- if(action==='delete'&&!confirm('Permanently delete this priority? Your trips and other priorities will not change.'))return false;
+ if(action==='delete'&&!confirm('Permanently delete this priority and its completion history? Your trips and other priorities will not change.'))return false;
  if(!priorityCanEdit()||state!==scope||JSON.stringify(priorityRows().find(p=>p.id===key))!==before)return false;
  if(!commitRecordChange(()=>{state.priorities=action==='delete'?priorityRows().filter(p=>p.id!==key):priorityRows().map(p=>p.id===key?{...p,archived:action==='archive'}:p);}))return false;
  priorityNotice=action==='delete'?'Priority deleted.':action==='archive'?'Priority archived.':'Priority restored.';go('priorities',false,true,true);return true;
 }
 
-const APP_RELEASE='PR-P01';
+function priorityOccurrenceAction(key,dueDate,action){
+ if(!priorityCanEdit()||priorityEditor||!priorityId(key)||!priorityDate(dueDate)||!['complete','snooze','unsnooze'].includes(action))return false;
+ const p=priorityRows().find(x=>x.id===key);
+ if(!p||p.archived)return false;
+ const o=priorityOccurrence(p);
+ if(!o||o.dueDate!==dueDate)return false; // stale or repeated button click
+ const next=clone(p.occurrences||{completed:[],snooze:null});
+ const now=new Date();
+ let message='';
+ if(action==='complete'){
+  if(next.completed.length>=PRIORITY_HISTORY_LIMIT)return false;
+  next.completed.push({dueDate,dueTime:o.dueTime,completedAt:now.toISOString()});next.snooze=null;
+  message='Occurrence completed. ';
+ }else if(action==='snooze'){
+  const date=document.getElementById('prioritySnoozeDate-'+key)?.value,time=document.getElementById('prioritySnoozeTime-'+key)?.value;
+  if(!priorityDate(date)||!priorityTime(time)||!time||date+'T'+time<=priorityLocalMinute(now)||date+'T'+time<=dueDate+'T'+(o.dueTime||'00:00')){
+   alert('Choose a valid local date and time later than both now and the scheduled occurrence. Nothing changed.');return false;
+  }
+  next.snooze={dueDate,date,time};message='Occurrence snoozed. Repeat dates are unchanged.';
+ }else{
+  if(!o.snooze)return false;
+  next.snooze=null;message='Snooze cleared.';
+ }
+ const updated={...p,occurrences:next};
+ if(!validPriority(updated))return false;
+ if(!commitRecordChange(()=>{state.priorities=priorityRows().map(x=>x.id===key?updated:x);})){alert('Unable to save. Your existing priorities and history are unchanged.');return false;}
+ if(action==='complete'){const following=priorityOccurrence(updated);message+=following?'Next scheduled occurrence: '+following.dueDate+'.':'No further occurrences on this schedule.';}
+ priorityNotice=message;go('priorities',false,true,true);return true;
+}
+
+const APP_RELEASE='PR-P02';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -3136,6 +3245,7 @@ function dispatchAction(name,arg='',arg2=''){
  if(Object.hasOwn(NO_ARG_ACTIONS,name)&&arg===''&&arg2===''){NO_ARG_ACTIONS[name]();return true;}
  if(Object.hasOwn(INDEX_ACTIONS,name)&&indexArg(arg)&&arg2===''){INDEX_ACTIONS[name](Number(arg));return true;}
  switch(name){
+  case 'priorityComplete':case 'prioritySnooze':case 'priorityUnsnooze':if(priorityId(arg)&&priorityDate(arg2))return priorityOccurrenceAction(arg,arg2,name.slice(8).toLowerCase());break;
   case 'priorityNew':if(!arg&&!arg2)return priorityOpen();break;
   case 'priorityEdit':if(!arg2&&priorityId(arg))return priorityOpen(arg);break;
   case 'priorityCancel':if(!arg&&!arg2)return priorityCancel();break;
