@@ -56,8 +56,8 @@ const signIn=async(t,email)=>{
  const invalid=boot({}, {...config,publishableKey:'sb_secret_DO_NOT_USE'});invalid.run("go('account')");assert.match(invalid.html,/not connected yet/);assert.equal(requests.length,0);
  const t=boot(),run=t.run,storage=t.storage;
  run("state.trip.name='Guest Goa';state.trip.destination='Goa';state.activities=[{id:'guest-a',title:'Candolim Beach',status:'Completed',category:'leisure',guideKey:'candolim'}];state.memories=[{id:'m',text:'I enjoyed beaches',approved:true}];persist();setPersonalisation(true)");
- // PR-P01: priorities are local-only, even when user explicitly copies travel records.
- run("commitRecordChange(()=>{state.priorities=[{id:'priority-guest',title:'Private synthetic guest priority',category:'financial',dueDate:'2027-01-05',dueTime:'',recurrence:'monthly',importance:'normal',travelRelevant:false,notes:'Synthetic',archived:false}]})");
+ // PR-P02: priorities and occurrence history are local-only, even on explicit travel copy.
+ run("commitRecordChange(()=>{state.priorities=[{id:'priority-guest',title:'Private synthetic guest priority',category:'financial',dueDate:'2027-01-05',dueTime:'',recurrence:'monthly',importance:'normal',travelRelevant:false,notes:'Synthetic',archived:false,occurrences:{completed:[{dueDate:'2027-01-05',dueTime:'',completedAt:'2027-01-05T10:00:00.000Z'}],snooze:{dueDate:'2027-02-05',date:'2027-02-06',time:'09:00'}}}]})");
  const guestRecord=storage[K];
  run("go('account')");assert.match(t.html,/Sign in with your email/);
  t.field('accountEmail').value='not-an-email';await run('tcAccount.send()');assert.equal(requests.length,0);
@@ -134,9 +134,9 @@ const signIn=async(t,email)=>{
  t.field('accountEraseConfirm').value='DELETE ACCOUNT DATA';t.allow(false);await action(t,'accountDelete');assert.equal(rows[first].data.trip.name,'Later edit');
  t.allow(true);t.field('accountEraseConfirm').value='DELETE ACCOUNT DATA';const prev=rows[first].revision;await action(t,'accountDelete');assert.equal(rows[first].data,null);assert.equal(rows[first].revision,prev+1);assert.equal(rows[first].history_consent,false);assert.equal(run('state.activities.length'),0);assert.equal(storage[K],guestRecord);assert.equal(rows[second].data.trip.name,'Second user trip');
  await action(t,'accountLogout');assert.equal(run('inAccountMode()'),false);assert.equal(run('current'),'entry');run("recoverGuest()");assert.equal(run('state.trip.name'),'Guest Goa');assert.equal(storage[K],guestRecord);
- assert.equal(run('personalisationEnabled()'),true);assert.equal(run('state.priorities[0].title'),'Private synthetic guest priority');
+ assert.equal(run('personalisationEnabled()'),true);assert.equal(run('state.priorities[0].title'),'Private synthetic guest priority');assert.equal(run('state.priorities[0].occurrences.completed.length'),1);assert.equal(run('state.priorities[0].occurrences.snooze.date'),'2027-02-06');
  // Unconfigured HTML has strict CSP; integration scripts are same-origin, no external SDK.
- const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/account-config.js\?v=p01/);assert.match(html,/js\/account-client.js\?v=p01/);assert.match(html,/js\/account.js\?v=p01/);
+ const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/account-config.js\?v=p02/);assert.match(html,/js\/account-client.js\?v=p02/);assert.match(html,/js\/account.js\?v=p02/);
  assert.doesNotMatch(html+scripts.join('\n'),/<[a-z][^>]*\son[a-z]+\s*=/i);
  if(process.env.MARKUP_DUMP)fs.writeFileSync(process.env.MARKUP_DUMP,JSON.stringify(snapshots));
  console.log('PR-010 smoke passed: guest fallback, optional OTP flow (simulated), no automatic upload, session-only credentials, manual private save, separate users, revision conflicts, lost response, concurrent staged edits, sample/temporary isolation, consent, migration, typed cloud deletion and logout.');
