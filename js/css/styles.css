@@ -458,3 +458,15 @@ html[data-text="large"] .ux-metrics span{font-size:1em}
 @media(max-width:480px){.ux-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.ux-actions>.btn{flex:1 1 125px}.ux-tabs>.filter-btn{flex:1 1 90px}.ux-agenda-travel{grid-template-columns:minmax(64px,auto) minmax(0,1fr);gap:8px}.ux-agenda .card,.ux-priority-row .card{padding:10px}.ux-nav-label{padding:4px 8px}}
 @media(max-width:340px){.ux-metrics>div{padding:8px}.ux-agenda .row,.ux-priority-row .row{align-items:flex-start;flex-wrap:wrap}.ux-tabs>.filter-btn{flex:1 1 75px}}
 @media(prefers-reduced-motion:reduce){.ux-overview *,.ux-agenda *,.ux-priority-row *,.ux-tabs *{scroll-behavior:auto!important;transition:none!important}}
+
+/* PR-015: contextual guidance, using existing palette, card and button styles. */
+.companion-hint {margin:10px 0;padding:10px 12px;border-inline-start:3px solid var(--accent-ink,#195d53);overflow-wrap:anywhere}
+.companion-hint p,.companion-checkin p,.companion-plan-check p {margin:6px 0 10px;overflow-wrap:anywhere}
+.companion-checkin,.companion-disruptions,.companion-plan-check {margin:12px 0;overflow-wrap:anywhere}
+.companion-actions {flex-wrap:wrap;gap:8px;justify-content:flex-start}
+.companion-actions>.btn,.companion-hint>.btn,.companion-disruptions>summary {min-height:44px;white-space:normal}
+.companion-disruptions>summary {display:list-item;padding-block:10px;box-sizing:border-box}
+.companion-overlap {overflow-wrap:anywhere}
+.companion-actions>.btn:focus-visible,.companion-disruptions>summary:focus-visible {outline:2px solid currentColor;outline-offset:3px}
+@media(max-width:480px){.companion-actions>.btn{flex:1 1 135px}.companion-checkin .row{align-items:flex-start;flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){.companion-actions>.btn,.companion-disruptions>summary{transition:none!important}}
