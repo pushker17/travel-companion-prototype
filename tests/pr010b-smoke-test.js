@@ -103,7 +103,7 @@ const event=(t,key,value)=>{const id=t.run('PILOT_FIELDS.'+key),target={id,value
  a.run("go('account')");assert.equal(a.run('pilotDraft'),null);await action(a,'accountLogout');assert.equal(a.run('current'),'entry');assert.equal(a.run('pilotPreview'),'');assert.equal(rows[users['first@example.test'].id],undefined);
  // Reports consume no extra network requests; only the test account sign-in/out did.
  assert.equal(requests.filter(x=>x.path.includes('tc_write_workspace')).length,0);assert.equal(a.downloads.length,0);
- const html=fs.readFileSync(root+'/index.html','utf8');assert.equal((html.match(/\?v=014c"/g)||[]).length,5);assert.match(html,/connect-src 'none'/);
+ const html=fs.readFileSync(root+'/index.html','utf8');assert.equal((html.match(/\?v=014d"/g)||[]).length,5);assert.match(html,/connect-src 'none'/);
  if(process.env.MARKUP_DUMP)fs.writeFileSync(process.env.MARKUP_DUMP,JSON.stringify(snapshots));
  console.log('PR-010B pilot smoke passed: scoped forms, validation, escaped text, explicit preview/copy/share/download, no automatic transfer, source correction, selected-feedback only, draft lifecycle and guest/account isolation.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
