@@ -5,7 +5,7 @@ const csp=html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/i)?
 assert.ok(csp);
 const expected="default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'self'";
 assert.equal(csp.replace(/connect-src https:\/\/[a-z0-9]+\.supabase\.co;/,"connect-src 'none';"),expected);
-assert.deepEqual([...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m=>m[1]),['js/account-config.js?v=014e','js/account-client.js?v=014e','js/account.js?v=014e','js/app.js?v=014e']);
+assert.deepEqual([...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m=>m[1]),['js/account-config.js?v=p01','js/account-client.js?v=p01','js/account.js?v=p01','js/app.js?v=p01']);
 assert.equal((html.match(/<script\b/gi)||[]).length,4);
 assert.doesNotMatch(html, /\son[a-z]+\s*=/i);
 const block=app.slice(app.indexOf('/* PR-010B: pilot reports'),app.indexOf('const pages =',app.indexOf('/* PR-010B: pilot reports')));

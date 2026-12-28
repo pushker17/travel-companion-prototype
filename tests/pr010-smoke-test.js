@@ -56,6 +56,8 @@ const signIn=async(t,email)=>{
  const invalid=boot({}, {...config,publishableKey:'sb_secret_DO_NOT_USE'});invalid.run("go('account')");assert.match(invalid.html,/not connected yet/);assert.equal(requests.length,0);
  const t=boot(),run=t.run,storage=t.storage;
  run("state.trip.name='Guest Goa';state.trip.destination='Goa';state.activities=[{id:'guest-a',title:'Candolim Beach',status:'Completed',category:'leisure',guideKey:'candolim'}];state.memories=[{id:'m',text:'I enjoyed beaches',approved:true}];persist();setPersonalisation(true)");
+ // PR-P01: priorities are local-only, even when user explicitly copies travel records.
+ run("commitRecordChange(()=>{state.priorities=[{id:'priority-guest',title:'Private synthetic guest priority',category:'financial',dueDate:'2027-01-05',dueTime:'',recurrence:'monthly',importance:'normal',travelRelevant:false,notes:'Synthetic',archived:false}]})");
  const guestRecord=storage[K];
  run("go('account')");assert.match(t.html,/Sign in with your email/);
  t.field('accountEmail').value='not-an-email';await run('tcAccount.send()');assert.equal(requests.length,0);
@@ -67,6 +69,17 @@ const signIn=async(t,email)=>{
  t.allow(false);await action(t,'accountCopy');assert.equal(run('state.activities.length'),0);t.allow(true);
  await action(t,'accountCopy');assert.equal(run('state.trip.name'),'Guest Goa');assert.equal(run('tcAccount.dirty()'),true);assert.equal(run('personalisationEnabled()'),false);
  assert.equal(rows[first],undefined,'copy is not an upload');
+ assert.equal(run("Object.hasOwn(state,'priorities')"),false);
+ run("go('priorities')");assert.match(t.html,/device-local in this pilot/);assert.doesNotMatch(t.html,/Private synthetic guest priority/);
+ assert.equal(run("dispatchAction('priorityNew')"),false);
+ assert.equal(storage[K],guestRecord);
+ // No account save or staging can send an unexpectedly injected priority record.
+ const beforePriorityRequests=requests.length;
+ run("state.priorities=JSON.parse(localStorage.getItem(STORAGE_KEY)).priorities");
+ assert.equal(run("tcAccount.stage()"),false);
+ await action(t,'accountSave');assert.equal(requests.length,beforePriorityRequests);
+ run("delete state.priorities");
+ 
  // PR-013A: a structured preference stages in the active account workspace only.
  run("go('explore')");const preLearningRequests=requests.length;assert.equal(run("learningChoice('category:food','future:less')"),true);assert.equal(run("learningFit({interest:'food'})"),null);assert.equal(requests.length,preLearningRequests);assert.equal(rows[first],undefined);assert.equal(storage[K],guestRecord);
  // PR-014C: journey location data stages, never automatically syncs or modifies the guest record.
@@ -85,7 +98,7 @@ const signIn=async(t,email)=>{
  assert.equal(run("dispatchAction('previewItinerary')"),true);assert.equal(run("state.activities.find(a=>a.id==='opt-account').startTime"),'07:00');
  assert.equal(run("dispatchAction('applyItinerary',itineraryPreview.serial)"),true);assert.equal(run("state.activities.find(a=>a.id==='opt-account').startTime"),'09:00');
  assert.equal(requests.length,beforeOptimiseRequests);assert.equal(rows[first],undefined);assert.equal(storage[K],guestRecord);
- await action(t,'accountSave');assert.equal(rows[first].data.activities[0].experience.placeName,'Synthetic beach');assert.equal(rows[first].data.activities[0].experienceReview.rating,4);assert.equal(rows[first].data.activities.find(a=>a.id==='opt-account').startTime,'09:00');assert.equal(rows[first].data.travelDNA.diet,'vegan');assert.equal(rows[first].data.memories.find(m=>m.learning).learning.direction,'less');assert.equal(rows[first].data.trip.name,'Guest Goa');assert.equal(rows[first].revision,1);assert.equal(rows[first].data.trip.journeyContext.stayName,'Synthetic account hotel');assert.equal(rows[first].data.trip.journeyContext.transfer.minutes,30);assert.equal(run('tcAccount.dirty()'),false);
+ await action(t,'accountSave');assert.equal(Object.hasOwn(rows[first].data,'priorities'),false);assert.equal(rows[first].data.activities[0].experience.placeName,'Synthetic beach');assert.equal(rows[first].data.activities[0].experienceReview.rating,4);assert.equal(rows[first].data.activities.find(a=>a.id==='opt-account').startTime,'09:00');assert.equal(rows[first].data.travelDNA.diet,'vegan');assert.equal(rows[first].data.memories.find(m=>m.learning).learning.direction,'less');assert.equal(rows[first].data.trip.name,'Guest Goa');assert.equal(rows[first].revision,1);assert.equal(rows[first].data.trip.journeyContext.stayName,'Synthetic account hotel');assert.equal(rows[first].data.trip.journeyContext.transfer.minutes,30);assert.equal(run('tcAccount.dirty()'),false);
  assert.equal(storage[K],guestRecord);
  run("go('trip');commitRecordChange(()=>{state.trip.name='Account-only Goa'})");assert.equal(run('tcAccount.dirty()'),true);assert.equal(storage[K],guestRecord);assert.equal(rows[first].data.trip.name,'Guest Goa');
  run("go('privacy');setPersonalisation(true)");assert.equal(run('personalisationEnabled()'),true);assert.equal(run("learningFit({interest:'food'}).direction"),'less');assert.equal(JSON.parse(storage[U]).personalisationConsent,true);
@@ -121,9 +134,9 @@ const signIn=async(t,email)=>{
  t.field('accountEraseConfirm').value='DELETE ACCOUNT DATA';t.allow(false);await action(t,'accountDelete');assert.equal(rows[first].data.trip.name,'Later edit');
  t.allow(true);t.field('accountEraseConfirm').value='DELETE ACCOUNT DATA';const prev=rows[first].revision;await action(t,'accountDelete');assert.equal(rows[first].data,null);assert.equal(rows[first].revision,prev+1);assert.equal(rows[first].history_consent,false);assert.equal(run('state.activities.length'),0);assert.equal(storage[K],guestRecord);assert.equal(rows[second].data.trip.name,'Second user trip');
  await action(t,'accountLogout');assert.equal(run('inAccountMode()'),false);assert.equal(run('current'),'entry');run("recoverGuest()");assert.equal(run('state.trip.name'),'Guest Goa');assert.equal(storage[K],guestRecord);
- assert.equal(run('personalisationEnabled()'),true);
+ assert.equal(run('personalisationEnabled()'),true);assert.equal(run('state.priorities[0].title'),'Private synthetic guest priority');
  // Unconfigured HTML has strict CSP; integration scripts are same-origin, no external SDK.
- const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/account-config.js\?v=014e/);assert.match(html,/js\/account-client.js\?v=014e/);assert.match(html,/js\/account.js\?v=014e/);
+ const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/account-config.js\?v=p01/);assert.match(html,/js\/account-client.js\?v=p01/);assert.match(html,/js\/account.js\?v=p01/);
  assert.doesNotMatch(html+scripts.join('\n'),/<[a-z][^>]*\son[a-z]+\s*=/i);
  if(process.env.MARKUP_DUMP)fs.writeFileSync(process.env.MARKUP_DUMP,JSON.stringify(snapshots));
  console.log('PR-010 smoke passed: guest fallback, optional OTP flow (simulated), no automatic upload, session-only credentials, manual private save, separate users, revision conflicts, lost response, concurrent staged edits, sample/temporary isolation, consent, migration, typed cloud deletion and logout.');
