@@ -4264,7 +4264,7 @@ function pdfImportError(e){const key=String(e?.message||'');return ({
  'page-limit':'This PDF exceeds the 32-page limit. Use a shorter itinerary.','text-limit':'This PDF contains too much text to import safely. Use a shorter itinerary.',
  'time-limit':'The PDF took too long to read. Try a smaller itinerary or enter it manually.','no-text':'No usable text was found. Scanned or image-only PDFs are not supported.',
  'password':'Password-protected PDFs are not supported. Use an unencrypted itinerary you are allowed to open.',
- 'parser-unavailable':'The local PDF reader could not start. Check browser support and try again, or enter the trip manually.',
+ 'parser-unavailable':'The local PDF reader could not start. Check browser support and connection. Reconnect and retry, or enter the trip manually.',
  'cancelled':'Import cancelled.'}[key]|| (e?.name==='PasswordException'?'Password-protected PDFs are not supported.':'This PDF could not be read safely. It may be corrupt or unsupported; enter your trip manually.'));}
 function pdfImportRender(){
  const d=pdfImportDraft,region=document.getElementById('pdfImportRegion'),manual=document.getElementById('pdfManualTripFields');if(!d||!region||!manual)return false;
@@ -4303,10 +4303,11 @@ async function pdfImportFile(file){
  const d=pdfImportDraft;if(!pdfImportAvailable()||!d||d.loading||d.result||!file)return false;
  if(!Number.isInteger(file.size)||file.size<8||file.size>PDF_IMPORT_LIMIT||!(/\.pdf$/i.test(file.name||''))){d.error=pdfImportError(Error('file-limit'));pdfImportRender();return false;}
  d.loading=true;d.error='';d.controller=new AbortController();pdfImportRender();
- try{const module=await import('./pdf-import.mjs?v=pr018c');const r=await module.extractPdf(file,d.controller.signal);
+ let loaderReady=false;
+ try{const module=await import('./pdf-import.mjs?v=pr018c');loaderReady=true;const r=await module.extractPdf(file,d.controller.signal);
   if(pdfImportDraft!==d||!pdfImportAvailable())return false;
   d.result=r;d.loading=false;d.controller=null;pdfImportRender();document.getElementById('pdfTripName')?.focus?.();return true;
- }catch(e){if(pdfImportDraft!==d||!pdfImportAvailable())return false;d.error=typeof navigator!=='undefined'&&navigator.onLine===false?'New PDF import needs an internet connection to load the local parser. Reconnect and retry. Existing trips remain unchanged.':pdfImportError(e);d.loading=false;d.controller=null;pdfImportRender();return false;}
+ }catch(e){if(pdfImportDraft!==d||!pdfImportAvailable())return false;d.error=!loaderReady||e?.message==='parser-load-unavailable'?'The local PDF reader files could not load. Reconnect and retry; reopen the app online if needed. Existing trips remain unchanged.':pdfImportError(e);d.loading=false;d.controller=null;pdfImportRender();return false;}
 }
 function pdfImportUpdateItem(target){
  const m=/^pdf(?:Title|Day|Time|Duration)-(\d{1,2})$/.exec(target?.id||'');if(!m||!pdfImportDraft?.result)return;

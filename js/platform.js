@@ -17,6 +17,9 @@
  const isOwned=r=>r?.scope===scope&&[r.installing,r.waiting,r.active].filter(Boolean).every(w=>w.scriptURL===workerURL)&&!!(r.installing||r.waiting||r.active);
  const paused=()=>typeof TC_ACCOUNT_CONFIG!=='undefined'&&TC_ACCOUNT_CONFIG.url===''&&TC_ACCOUNT_CONFIG.publishableKey===''&&TC_ACCOUNT_CONFIG.allowNewAccounts===false&&document.documentElement.dataset.discoveryOrigin===''&&/\bconnect-src 'none'(?:;|$)/.test(document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content||'');
  const standalone=()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+ // The fixed marker is present only in a verified navigation fallback. Keep
+ // its factual loaded-from-cache status until a fresh online page is opened.
+ const fromOfflineShell=document.documentElement.dataset.offlineShell==='true';
  function installStatus(){
   const el=$('platformInstallStatus');if(!el)return;
   const installed=standalone();
@@ -24,7 +27,11 @@
   el.textContent=installed?'Opened in standalone app mode. Offline access is a separate choice.':prompt?'Your browser offers installation. Choose Install app if you want it on your home screen.':'If your browser supports installation, open its menu and choose Install app or Add to Home Screen. On iPhone/iPad, use Safari’s Share menu and Add to Home Screen if available.';
  }
  function connectivity(){
-  const el=$('platformConnectivity');if(el)el.hidden=navigator.onLine!==false;
+  const el=$('platformConnectivity');if(el){
+   const reportsOffline=navigator.onLine===false;
+   el.hidden=!reportsOffline&&!fromOfflineShell;
+   el.textContent=reportsOffline?'Device reports offline. Local tools may still work; connected services and new PDF imports require a connection.':'Opened from offline files. Local tools remain available; reopen online to refresh and import new PDFs.';
+  }
   installStatus();
  }
  async function inspect(){
@@ -55,7 +62,7 @@
    if(!paused())message='Offline preparation is paused for connected-service configurations. It is safe to remove any existing public offline files.';
    else if(reg?.waiting)message='An offline update is waiting. Close all Travel Companion windows and reopen online. Your current screen will not be reloaded automatically.';
    else if(reg?.installing)message='Offline files are being verified. Keep this app open while connected.';
-   else if(ready)message='Offline package ready on this browser. '+(navigator.serviceWorker.controller?.scriptURL===workerURL?'Core app files are available offline.':'Close and reopen the app online once to activate offline control.')+' '+(navigator.onLine===false?'Device currently reports offline.':'Test with airplane mode before travel.');
+   else if(ready)message='Offline package ready on this browser. '+(navigator.serviceWorker.controller?.scriptURL===workerURL?'Core app files are available offline.':'Close and reopen the app online once to activate offline control.')+' '+(navigator.onLine===false?'Device currently reports offline.':fromOfflineShell?'Opened from offline files; reopen online to refresh.':'Test with airplane mode before travel.');
    else if(reg||names.length)message='Offline files are incomplete or from another version. Remove offline files, close all app windows, then reopen online and prepare again.';
    else if(navigator.serviceWorker.controller?.scriptURL===workerURL)message='Offline files removed. Close all Travel Companion windows and reopen online before preparing again.';
    else if(navigator.onLine===false)message='Device reports offline. Connect to the internet before preparing offline use.';
