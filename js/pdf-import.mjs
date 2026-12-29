@@ -145,7 +145,7 @@ export async function extractPdf(file,signal){
  if(signal?.aborted)throw Error('cancelled');
  const buffer=await file.arrayBuffer();if(signal?.aborted)throw Error('cancelled');
  const data=new Uint8Array(buffer);if(String.fromCharCode(...data.subarray(0,5))!=='%PDF-')throw Error('not-pdf');
- const pdfjs=await import('./vendor/pdfjs-5.6.205/pdf.min.mjs');if(signal?.aborted)throw Error('cancelled');
+ let pdfjs;try{pdfjs=await import('./vendor/pdfjs-5.6.205/pdf.min.mjs')}catch{throw Error(signal?.aborted?'cancelled':'parser-load-unavailable')}if(signal?.aborted)throw Error('cancelled');
  let port,worker,task,timer,abort,rejectStop;
  try{
   port=new Worker(new URL('./pdf-import-worker.mjs',import.meta.url),{type:'module',name:'travel-itinerary-text'});
