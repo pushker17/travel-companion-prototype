@@ -9,3 +9,6 @@ coverage/
 travel-companion-protected-*.json
 travel-companion-unencrypted-*.json
 travel-companion-pilot-report.txt
+
+# Generated QA reports (synthetic test logs).
+/qa-results/
