@@ -1,7 +1,7 @@
 /* PR-016: read-only, offline check of public configuration. Never run provider calls. */
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-const template="default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src CONNECT; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'self'";
+const template="default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src CONNECT; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'self'; manifest-src 'self'";
 const fail=()=>{throw Error('Public configuration or CSP is inconsistent. No files were changed. Review the configuration locally.');};
 function secureOrigin(s){try{const u=new URL(s);return u.protocol==='https:'&&u.origin===s&&!u.username&&!u.password&&!u.port&&/^[a-z0-9.-]+$/.test(u.hostname)&&u.hostname.includes('.')}catch{return false}}
 export function checkPublicConfig(html,config,{requireOffline=false}={}){
@@ -21,9 +21,9 @@ export function checkPublicConfig(html,config,{requireOffline=false}={}){
  if(policy[0][1]!==template.replace('CONNECT',allowed))fail();
  if(!/<meta name="referrer" content="no-referrer">/i.test(html)||policy[0].index>html.search(/<(?:script|link)\b/i))fail();
  const scripts=[...html.matchAll(/<script src="([^"]+)"><\/script>/gi)].map(m=>m[1]);
- if(scripts.join('|')!==['js/account-config.js','js/account-client.js','js/account.js','js/app.js'].map(s=>s+'?v=prqa01').join('|')||(html.match(/<script\b/gi)||[]).length!==4)fail();
+ if(scripts.join('|')!==['js/account-config.js','js/account-client.js','js/account.js','js/app.js'].map(s=>s+'?v=pr018c').join('|')||(html.match(/<script\b/gi)||[]).length!==4)fail();
  const style=[...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/gi)];
- if(style.length!==1||style[0][1]!=='js/css/styles.css?v=prqa01'||/\son[a-z]+\s*=/i.test(html))fail();
+ if(style.length!==1||style[0][1]!=='js/css/styles.css?v=pr018c'||/\son[a-z]+\s*=/i.test(html))fail();
  if(requireOffline&&(url||broker))fail();
  return Object.freeze({account:!!url,discovery:!!broker,signup,offline:!url&&!broker});
 }
