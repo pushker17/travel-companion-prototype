@@ -2236,7 +2236,7 @@ function eraseAllLocalData(){
   try{localStorage.removeItem(k);if(localStorage.getItem(k)!=null)throw new Error('Remove failed');}catch(e){failures.push(k);}
  }
  ui={...UI_DEFAULTS,sections:Object.create(null),focusedDays:Object.create(null),welcomeDone:false,tourStep:0,tourStatus:'new',personalisationConsent:false};uiStorageFailed=failures.length>0;consentUnsaved=false;
- privacyNotice=failures.length?'Travel records deleted, but some old app preferences or legacy data could not be removed. Check browser storage permissions; downloads and other devices are unchanged.':'All Travel Companion records and preferences were removed from this browser. Downloaded backups and other devices are unchanged.';
+ privacyNotice=failures.length?'Travel records deleted, but some old app preferences or legacy data could not be removed. Check browser storage permissions; downloads and other devices are unchanged.':'All Travel Companion records and preferences were removed from this browser. Public offline app files, downloaded backups and other devices are unchanged.';
  go('privacy',false,true,true); // go() must not automatically rewrite cleared preferences
 }
 /* PR-016: honest, read-only capability summary. No probes or new network calls. */
@@ -3700,7 +3700,7 @@ function pageReadiness(){
  '<p class="footer">Readiness stays with this trip. Guest records stay on-device; account records are saved only by the existing explicit private-account workflow when configured. No group data sharing. Do not enter sensitive personal details.</p></section>';
 }
 
-const APP_RELEASE='PR-019';
+const APP_RELEASE='PR-020A/B';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -3778,7 +3778,7 @@ function pagePilot(){
  <details><summary>Is feedback sent automatically?</summary><p>No. Your feedback form saves locally or in your current account/session. To send feedback to the pilot owner, prepare a report, review the text, then use Copy, Share or Download and send it through your agreed contact channel. There is no connected feedback inbox.</p></details>
  <details><summary>Are facilities and travel times live?</summary><p>No. Curated guides cover selected places in North Goa, Jaipur and the Lonavala region. Documented amenities are not a guarantee of current availability. Route durations and current conditions are not verified; confirm with official sources or a suitable provider.</p></details>
  <details><summary>Can I access my records on other devices?</summary><p>Guest records belong to this browser profile only. Temporary or sample records disappear on exit. Account sign-in and cloud storage are optional and may not be connected in this pilot. A protected data backup is available in Privacy &amp; Security for saved workspaces, but automatic restore is not yet available.</p></details>
- <details><summary>What if I lose internet access?</summary><p>An open page may continue to operate with its local data, but reopening offline is not guaranteed. Live maps and external sources require connectivity. Full offline support is planned, not yet implemented.</p></details>
+ <details><summary>What if I lose internet access?</summary><p>Prepare the public app files in Help → Install &amp; offline use while connected. Core local tools can then reopen offline on supported browsers, subject to device storage. Recover saved guest trips as usual. New PDF imports, external maps and connected services require connectivity. Test before travel.</p></details>
  </details>
  <section class="card pilot-form"><div class="row"><div><h3>Prepare a report</h3><p class="muted">Share only information you choose. Do not include passwords, booking references, identity documents, contact details, private trip data or payment details.</p></div><button class="btn" type="button" data-action="clearPilotDraft">New / clear</button></div>
  <form id="pilotForm" novalidate data-submit="previewPilot">
@@ -4274,7 +4274,7 @@ function pdfImportRender(){
  let body='<section class="card pdf-import-panel"><div class="row ux-wrap"><h3>Import itinerary (PDF)</h3><button class="btn" type="button" data-action="pdfImportCancel">Cancel</button></div><p class="muted">Choose a text-based travel itinerary, up to 10 MB and 32 pages. Your file is read on this device to suggest trip fields. Nothing is saved until you confirm; the PDF itself is never uploaded. Avoid PDFs containing sensitive details.</p>';
  if(d.loading)body+='<p role="status" class="callout">Reading your PDF locally…</p>';
  else if(!r){
-  body+='<label for="pdfImportFile"><b>Select PDF</b></label><input class="field" id="pdfImportFile" type="file" accept=".pdf,application/pdf" data-change="pdfImportFile"><p class="muted">Scans, protected files and unusual layouts may need manual entry.</p>';
+  body+='<label for="pdfImportFile"><b>Select PDF</b></label><input class="field" id="pdfImportFile" type="file" accept=".pdf,application/pdf" data-change="pdfImportFile"><p class="muted">Scans, protected files and unusual layouts may need manual entry. The offline app package does not include new PDF imports; reconnect before importing.</p>';
   if(d.error)body+='<p class="callout" role="alert">'+esc(d.error)+'</p>';
  }else{
   const items=r.items.slice(0,PDF_IMPORT_ROW_LIMIT);
@@ -4306,7 +4306,7 @@ async function pdfImportFile(file){
  try{const module=await import('./pdf-import.mjs?v=pr018c');const r=await module.extractPdf(file,d.controller.signal);
   if(pdfImportDraft!==d||!pdfImportAvailable())return false;
   d.result=r;d.loading=false;d.controller=null;pdfImportRender();document.getElementById('pdfTripName')?.focus?.();return true;
- }catch(e){if(pdfImportDraft!==d||!pdfImportAvailable())return false;d.error=pdfImportError(e);d.loading=false;d.controller=null;pdfImportRender();return false;}
+ }catch(e){if(pdfImportDraft!==d||!pdfImportAvailable())return false;d.error=typeof navigator!=='undefined'&&navigator.onLine===false?'New PDF import needs an internet connection to load the local parser. Reconnect and retry. Existing trips remain unchanged.':pdfImportError(e);d.loading=false;d.controller=null;pdfImportRender();return false;}
 }
 function pdfImportUpdateItem(target){
  const m=/^pdf(?:Title|Day|Time|Duration)-(\d{1,2})$/.exec(target?.id||'');if(!m||!pdfImportDraft?.result)return;
