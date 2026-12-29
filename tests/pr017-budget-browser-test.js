@@ -18,7 +18,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await main.getByText(/Compare 1 saved price option/).click();assert.match(await main.innerText(),/Cheaper by INR\s*4,000\.00/);
   for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Budget width '+width);}
   page.once('dialog',d=>d.accept());await click('exitSample');assert.equal(await page.evaluate(k=>localStorage.getItem(k),K),null);
-  assert.match(await main.innerText(),/Pilot release PR-019/);assert.deepEqual(errors,[]);assert.deepEqual(network,[]);assert.deepEqual(policy,[]);
+  assert.match(await main.innerText(),/Pilot release PR-020A\/B/);assert.deepEqual(errors,[]);assert.deepEqual(network,[]);assert.deepEqual(policy,[]);
   console.log('PR-017A–D local browser acceptance passed.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
