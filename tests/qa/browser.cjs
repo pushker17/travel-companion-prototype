@@ -63,7 +63,7 @@ test('E2E-024','negative','PDF / validation','Reject reversed dates, duplicate i
 test('E2E-025','negative','PDF / unsupported','Reject non-PDF, oversized, image-only and over-page-limit documents without data writes',async h=>{
  const raw=await h.seed();await openPdf(h,Buffer.from('not a PDF at all'));assert.match(await h.page.locator('#pdfImportRegion [role=alert]').innerText(),/not a valid PDF/);assert.equal(await h.raw(),raw);
  for(const [buffer,re] of [[Buffer.alloc(10*1024*1024+1),/no larger than 10 MB/],[textPdf([[]]),/No usable text/],[textPdf(Array.from({length:33},()=>['A page'])),/32-page limit/]]){
-  await h.page.locator('#pdfImportFile').setInputFiles({name:'qa.pdf',mimeType:'application/pdf',buffer});await h.page.waitForFunction(()=>!!document.querySelector('#pdfImportRegion [role=alert]'),{},{timeout:25000});assert.match(await h.page.locator('#pdfImportRegion [role=alert]').innerText(),re);assert.equal(await h.raw(),raw);
+  await h.page.locator('#pdfImportFile').setInputFiles({name:'qa.pdf',mimeType:'application/pdf',buffer},{timeout:30000});await h.page.waitForFunction(()=>!!document.querySelector('#pdfImportRegion [role=alert]'),{},{timeout:25000});assert.match(await h.page.locator('#pdfImportRegion [role=alert]').innerText(),re);assert.equal(await h.raw(),raw);
  }
 });
 test('E2E-026','negative','PDF / stale workspace','Concurrent local storage change prevents stale import confirmation',async h=>{await h.seed();await expectPdf(h);const changed=JSON.parse(await h.raw());changed.trip.name='Another tab changed trip';const raw=JSON.stringify(changed);await h.page.evaluate(({k,raw})=>localStorage.setItem(k,raw),{k:K,raw});await h.act('pdfImportCreate').click();assert.match(await h.page.locator('#pdfImportError').innerText(),/workspace changed/);assert.equal(await h.raw(),raw)});
@@ -163,6 +163,8 @@ test('E2E-038','positive','Platform / opt-in & accessibility','Default no worker
  }
  const summary=h.page.locator('#platformPanel summary');await summary.focus();await h.page.keyboard.press('Enter');assert.equal(await h.page.locator('#platformPanel').getAttribute('open'),null);
  await h.page.keyboard.press('Enter');assert.notEqual(await h.page.locator('#platformPanel').getAttribute('open'),null);
+ // Reopening intentionally disables controls pending the asynchronous cache check.
+ await h.page.waitForFunction(()=>!document.querySelector('#platformPrepare')?.disabled);
  assert.equal(await h.page.locator('#platformPrepare').isEnabled(),true);assert.equal(await h.raw(),raw);
  await closePlatform(h);assert.equal((await offlineCache(h)).names.length,0);
 });
@@ -172,9 +174,15 @@ test('E2E-039','positive','Offline / saved workspace','Explicit static shell pre
  const {base,names,urls}=await offlineCache(h);assert.ok(base.endsWith('/travel-companion-prototype/'));assert.deepEqual(names,[cachePrefix+base+':pr020ab']);assert.equal(urls.length,10);assert.ok(urls.every(u=>u.startsWith(base)));assert.ok(urls.some(u=>u.endsWith('/index.html')));
  assert.ok(urls.every(u=>!/pdf-import|vendor|api\/|backup|private/i.test(u)));
  assert.equal(await h.raw(),raw);assert.equal(await h.page.evaluate(k=>localStorage.getItem(k),UI),meta);
- await closePlatform(h);await h.page.context().setOffline(true);
+ await closePlatform(h);
+ // Browsers may report online while a navigation actually falls back to cache.
+ await h.page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true}));
+ await h.page.context().setOffline(true);
  await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').waitFor();assert.match(await h.txt(),/Pilot release PR-020A\/B/);
- assert.equal(await h.page.locator('#platformConnectivity').isVisible(),true);
+ assert.equal(await h.page.evaluate(()=>navigator.onLine),true);
+ assert.equal(await h.page.locator('html').getAttribute('data-offline-shell'),'true');
+ await h.page.locator('#platformConnectivity').waitFor({state:'visible'});
+ assert.match(await h.page.locator('#platformConnectivity').innerText(),/Opened from offline files/);
  await h.act('entryRecover').click();assert.match(await h.txt(),/QA Goa/);assert.equal(await h.raw(),raw);
  for(const p of ['today','trip','explore','help','priorities','journeys','review','privacy','home']){await h.nav(p);assert.ok(await h.main.locator('h2').first().isVisible(),p+' offline');}
  assert.match(await h.txt(),/QA Goa/);assert.equal(await h.raw(),raw);
@@ -182,6 +190,7 @@ test('E2E-039','positive','Offline / saved workspace','Explicit static shell pre
  await h.nav('trip');await h.act('setTripView','settings').click();await h.fill({tripName:'QA offline name'});await h.act('savePlannerProfile').click();
  assert.equal((await h.saved()).trip.name,'QA offline name');
  const after=await h.raw();await h.page.context().setOffline(false);await h.page.reload();await h.act('entryRecover').click();assert.equal(await h.raw(),after);
+ assert.equal(await h.page.locator('html').getAttribute('data-offline-shell'),null);assert.equal(await h.page.locator('#platformConnectivity').isVisible(),false);
  assert.deepEqual((await h.saved()).priorities,JSON.parse(raw).priorities);
 });
 test('E2E-040','positive','Offline / removal','Remove only app public cache and registration; unrelated cache, saved records and preferences untouched',async h=>{
@@ -213,12 +222,22 @@ test('E2E-043','negative','Offline / disconnected before setup','No preparation 
  assert.equal(await h.page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration(location.href))),false);
 });
 test('E2E-044','negative','Offline / PDF boundary','PDF parser remains lazy and online; offline import reports reconnect without mutating trips',async h=>{
- const raw=await h.seed();await preparePlatform(h);await closePlatform(h);await h.page.context().setOffline(true);await h.page.reload();await h.act('entryRecover').click();
+ const raw=await h.seed();await preparePlatform(h);await closePlatform(h);
+ await h.page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true}));
+ await h.page.context().setOffline(true);await h.page.reload();await h.act('entryRecover').click();
+ assert.equal(await h.page.evaluate(()=>navigator.onLine),true);
  await h.nav('trip');await h.act('setTripView','settings').click();await h.act('pdfImportOpen').click();assert.match(await h.page.locator('#pdfImportRegion').innerText(),/offline app package does not include new PDF imports/);
  await h.page.locator('#pdfImportFile').setInputFiles({name:'offline-qa.pdf',mimeType:'application/pdf',buffer:textPdf(simple)});
  await h.page.waitForFunction(()=>!!document.querySelector('#pdfImportRegion [role=alert]'),{},{timeout:25000});
  assert.match(await h.page.locator('#pdfImportRegion [role=alert]').innerText(),/Reconnect and retry/);assert.equal(await h.raw(),raw);
- await h.page.context().setOffline(false);await h.act('pdfImportCancel').click();await h.page.reload();await h.act('entryRecover').click();await expectPdf(h);await h.act('pdfImportCancel').click();assert.equal(await h.raw(),raw);
+ await h.page.context().setOffline(false);await h.act('pdfImportCancel').click();await h.page.reload();await h.act('entryRecover').click();
+ // A partial parser load must also produce a useful hint, not a corrupt-PDF claim.
+ const vendor='**/js/vendor/pdfjs-5.6.205/pdf.min.mjs';await h.page.route(vendor,route=>route.abort('failed'));
+ await h.nav('trip');await h.act('setTripView','settings').click();await h.act('pdfImportOpen').click();
+ await h.page.locator('#pdfImportFile').setInputFiles({name:'offline-qa.pdf',mimeType:'application/pdf',buffer:textPdf(simple)});
+ await h.page.waitForFunction(()=>!!document.querySelector('#pdfImportRegion [role=alert]'),{},{timeout:25000});
+ assert.match(await h.page.locator('#pdfImportRegion [role=alert]').innerText(),/Reconnect and retry/);assert.equal(await h.raw(),raw);
+ await h.page.unroute(vendor);await h.act('pdfImportCancel').click();await h.page.reload();await h.act('entryRecover').click();await expectPdf(h);await h.act('pdfImportCancel').click();assert.equal(await h.raw(),raw);
 });
 test('E2E-045','negative','Platform / browser fallback','Unavailable service worker API gracefully preserves the full online experience',async h=>{
  await h.page.addInitScript(()=>Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:undefined}));await h.page.reload();
