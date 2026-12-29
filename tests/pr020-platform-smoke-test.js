@@ -38,7 +38,7 @@ function mock(){
   return output(req.url,relative===badAsset?'tampered':read(item),relative===badMime?'text/plain':mime);
  };
  const self={registration:{scope},addEventListener:(n,f)=>listeners[n]=f,clients:{claim:async()=>{claims++},matchAll:async()=>[{postMessage:m=>messages.push(m)}]}};
- vm.runInNewContext(worker,{self,caches,fetch,Request,URL,Response,Uint8Array,crypto:webcrypto,Map,Set,Promise,Error});
+ vm.runInNewContext(worker,{self,caches,fetch,Request,URL,Response,Headers,TextDecoder,Uint8Array,crypto:webcrypto,Map,Set,Promise,Error});
  const lifecycle=name=>{let wait;listeners[name]({waitUntil:p=>wait=p});assert.ok(wait);return wait};
  const request=(url,mode='navigate',method='GET',headers=new Headers())=>{let response;listeners.fetch({request:{url,mode,method,headers},respondWith:p=>response=p});return response};
  return {lifecycle,request,memory,requests,messages,get claims(){return claims},offline:v=>offline=v,badAsset:v=>badAsset=v,badMime:v=>badMime=v,putFail:v=>putFail=v};
@@ -48,8 +48,13 @@ function mock(){
  assert.equal(m.requests.length,expected.length);for(const [r] of m.requests){assert.equal(r.method,'GET');assert.equal(r.credentials,'omit');assert.equal(r.redirect,'error');assert.equal(r.mode,'same-origin');assert.ok(r.url.startsWith(scope));}
  await m.lifecycle('activate');assert.equal(m.claims,1);assert.ok(!m.memory.has(previous));assert.ok(m.memory.has(unrelated));assert.deepEqual(m.messages,['public-offline-shell-ready']);
  assert.equal(await (await m.request(scope)).text(),'new-online-document');
- m.offline(true);assert.match(await(await m.request(scope)).text(),/Travel Companion/);
- assert.match(await(await m.request(scope+'index.html')).text(),/Travel Companion/);
+ m.offline(true);const offline=await m.request(scope),offlineHtml=await offline.text();
+ assert.match(offlineHtml,/data-offline-shell="true"/);assert.equal(offline.headers.get('cache-control'),'no-store');
+ assert.equal(offlineHtml.replace(' data-offline-shell="true"',''),html);
+ assert.equal(await m.memory.get(cacheName).get(scope+'index.html').clone().text(),html);
+ assert.match(await(await m.request(scope+'index.html')).text(),/data-offline-shell="true"/);
+ const originalIndex=m.memory.get(cacheName).get(scope+'index.html');m.memory.get(cacheName).set(scope+'index.html',new Response('tampered'));
+ await assert.rejects(m.request(scope),/offline/);m.memory.get(cacheName).set(scope+'index.html',originalIndex);
  assert.match(await(await m.request(scope+'js/app.js?v=pr020ab','same-origin')).text(),/APP_RELEASE/);
  for(const url of [scope+'something',scope+'?record=private',scope+'api/me',scope+'js/app.js?v=unknown','https://example.test/other-project/','https://remote.test/api',scope+'js/vendor/pdfjs-5.6.205/pdf.min.mjs'])assert.equal(m.request(url),undefined,url);
  assert.equal(m.request(scope,'navigate','POST'),undefined);assert.equal(m.request(scope,'navigate','GET',new Headers({Authorization:'synthetic'})),undefined);assert.equal(m.request(scope+'js/app.js?v=pr020ab','same-origin','GET',new Headers({Range:'bytes=0-3'})),undefined);
