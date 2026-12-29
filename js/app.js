@@ -3694,7 +3694,7 @@ function pageReadiness(){
  '<p class="footer">Readiness stays with this trip. Guest records stay on-device; account records are saved only by the existing explicit private-account workflow when configured. No group data sharing. Do not enter sensitive personal details.</p></section>';
 }
 
-const APP_RELEASE='PR-018A/B';
+const APP_RELEASE='PR-QA01';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -4097,7 +4097,8 @@ function savePlannerProfile() {
   if(startDate && endDate) state.activities.forEach(a=>{if(!a.dayDate)a.dayDate=startDate;});
   }))return false;tripDirty=false;tripView='settings';tripSettingsTab='build';tripNotice='Trip details saved. Build a suggested plan or add your own activities.';go('trip',false,false,true);return true;
 }
-function dateRangeCount(start,end){return Math.floor((new Date(end+'T12:00:00')-new Date(start+'T12:00:00'))/86400000)+1;}
+// Count inclusive calendar dates, not local elapsed hours (DST days can be 23/25 hours).
+function dateRangeCount(start,end){return (Date.parse(end+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))/86400000+1;}
 function startNewTrip(){
  if(!dnaCanLeave()||!priorityCanLeave())return;
  if(!confirm('Start a new trip? Your current trip and activities will be archived in your current workspace.'))return;
