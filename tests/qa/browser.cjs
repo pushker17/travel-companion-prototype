@@ -90,5 +90,43 @@ test('E2E-031','negative','PDF / sample isolation','Import in sample practice do
  const raw=JSON.stringify(fixture());await h.page.evaluate(({k,raw})=>localStorage.setItem(k,raw),{k:K,raw});await h.page.reload();await h.sample();await expectPdf(h);await h.dialog('confirm',/Create this new trip/i,true,()=>h.act('pdfImportCreate').click());assert.match(await h.txt(),/Sample trip · practice mode/);assert.equal(await h.raw(),raw);await h.dialog('confirm',/sample/i,true,()=>h.act('exitSample').click());assert.equal(await h.raw(),raw);
 });
 
+const UI='travelCompanion.ui.v1';
+async function cueSettings(h){await h.nav('today');await h.act('proactiveManage').click();assert.ok(await h.page.locator('#proactiveSettings').isVisible());}
+async function cueEnable(h){await cueSettings(h);await h.page.locator('#proactive-enabled').check();assert.ok(await h.page.locator('#proactive-enabled').isChecked());}
+const cueRegion=h=>h.page.locator('#proactiveRegion');
+test('E2E-032','positive','Proactive / explicit consent','Default off, enable, persist across reload, cross-tab opt-out preserves existing records',async h=>{
+ const raw=await h.seed();assert.equal(await cueRegion(h).isVisible(),false);await cueEnable(h);await h.nav('home');assert.match(await cueRegion(h).innerText(),/Review overdue commitments/);assert.doesNotMatch(await cueRegion(h).innerText(),/QA family call|QA private note/);assert.equal(await h.raw(),raw);
+ await h.page.reload();await h.act('entryRecover').click();assert.ok(await cueRegion(h).isVisible());
+ const other=await h.page.context().newPage();try{await other.goto(h.page.url());await other.evaluate(k=>{const v=JSON.parse(localStorage.getItem(k));v.proactive.enabled=false;localStorage.setItem(k,JSON.stringify(v))},UI);await cueRegion(h).waitFor({state:'hidden'});}finally{await other.close()}
+ assert.equal(await h.raw(),raw);
+ await cueSettings(h);assert.equal(await h.page.locator('#proactive-enabled').isChecked(),false);
+});
+test('E2E-033','positive','Proactive / compact cues','Four bounded categories, filters, no overflow and navigation through existing screens',async h=>{
+ await h.seed();await h.budget();await h.ready();const raw=await h.raw();await cueEnable(h);await h.nav('home');assert.equal(await cueRegion(h).locator('[data-action="proactiveOpen"]').count(),4);
+ for(const width of [320,390,768,1280]){await h.page.setViewportSize({width,height:840});assert.ok(await h.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'overflow at '+width)}
+ await h.nav('today');await h.act('uxAgendaFilter','personal').click();assert.equal(await cueRegion(h).locator('[data-action="proactiveOpen"]').count(),1);assert.equal(await cueRegion(h).locator('[data-action="proactiveOpen"]').getAttribute('data-arg'),'priorities');
+ await h.act('uxAgendaFilter','travel').click();assert.equal(await cueRegion(h).locator('[data-action="proactiveOpen"]').count(),3);await cueRegion(h).locator('[data-action="proactiveOpen"][data-arg="budget"]').click();assert.match(await h.txt(),/Total budget/);assert.equal(await h.raw(),raw);
+});
+test('E2E-034','positive','Proactive / hide and restore','Category controls and session pause/restore do not complete or reschedule commitments',async h=>{
+ const raw=await h.seed();await cueEnable(h);await h.page.locator('#proactive-trip').uncheck();await h.nav('today');assert.equal(await cueRegion(h).locator('[data-action="proactiveOpen"]').count(),1);
+ const meta=await h.page.evaluate(k=>localStorage.getItem(k),UI);await h.act('proactivePause').click();assert.match(await cueRegion(h).innerText(),/hidden today/);assert.equal(await h.raw(),raw);assert.equal(await h.page.evaluate(k=>localStorage.getItem(k),UI),meta);
+ await h.act('proactiveResume').click();assert.match(await cueRegion(h).innerText(),/Review overdue commitments/);await h.act('proactiveOpen','priorities').click();assert.match(await h.txt(),/My Priorities/);assert.equal(await h.raw(),raw);
+});
+test('E2E-035','negative','Proactive / sample isolation','Existing guest consent and records never transfer into sample; sample consent never overwrites real metadata',async h=>{
+ const raw=JSON.stringify(fixture()),meta=JSON.stringify({proactive:{enabled:true,priorities:true,trip:true,readiness:true,budget:true},theme:'dark'});
+ await h.page.evaluate(({k,raw,ui,meta})=>{localStorage.setItem(k,raw);localStorage.setItem(ui,meta)},{k:K,raw,ui:UI,meta});await h.page.reload();await h.sample();await cueSettings(h);assert.equal(await h.page.locator('#proactive-enabled').isChecked(),false);await h.page.locator('#proactive-enabled').check();assert.equal(await h.page.evaluate(k=>localStorage.getItem(k),UI),meta);assert.equal(await h.raw(),raw);
+ await h.dialog('confirm',/sample/i,true,()=>h.act('exitSample').click());assert.equal(await h.raw(),raw);assert.equal(await h.page.evaluate(k=>localStorage.getItem(k),UI),meta);
+});
+test('E2E-036','negative','Proactive / failed preference save','Failed UI metadata write leaves trip unchanged and cues off; recover on explicit retry',async h=>{
+ const raw=await h.seed();await cueSettings(h);await h.page.evaluate(k=>{const original=Storage.prototype.setItem;window.qaRestoreSetItem=()=>{Storage.prototype.setItem=original};Storage.prototype.setItem=function(key,value){if(key===k)throw Error('synthetic quota');return original.call(this,key,value)}},UI);
+ await h.page.locator('#proactive-enabled').click();assert.match(await h.page.locator('#proactivePrivacyControls').innerText(),/could not be saved/);assert.equal(await h.page.locator('#proactive-enabled').isChecked(),false);assert.equal(await h.raw(),raw);
+ await h.page.evaluate(()=>window.qaRestoreSetItem());await h.page.locator('#proactive-enabled').check();await h.nav('home');assert.ok(await cueRegion(h).isVisible());assert.equal(await h.raw(),raw);
+});
+test('E2E-037','negative','Proactive / stale storage','External record change removes stale cues without overwriting newer saved records',async h=>{
+ await h.seed();await cueEnable(h);await h.nav('home');assert.ok(await cueRegion(h).isVisible());const changed=JSON.stringify({...fixture(),trip:{...fixture().trip,name:'Another tab updated QA trip'}});
+ const other=await h.page.context().newPage();try{await other.goto(h.page.url());await other.evaluate(({k,changed})=>localStorage.setItem(k,changed),{k:K,changed});await cueRegion(h).waitFor({state:'hidden'});}finally{await other.close()}
+ assert.equal(await h.raw(),changed);
+});
+
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}
 (async()=>{const {chromium}=require('playwright');const base=new URL(process.env.BASE_URL||'http://127.0.0.1:8765/');if(base.protocol!=='http:'||!['localhost','127.0.0.1'].includes(base.hostname)||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('QA uses only an isolated local server.');const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});let failures=0;try{for(const {fn,...meta} of cases){const start=Date.now();let context,status='passed',detail='';try{context=await browser.newContext({viewport:{width:1280,height:900},timezoneId:['E2E-020','E2E-021'].includes(meta.id)?'America/New_York':'Asia/Kolkata',serviceWorkers:'block',acceptDownloads:false});const page=await context.newPage();page.setDefaultTimeout(6500);const errors=[],external=[],policy=[];await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin===base.origin||url.protocol==='data:')return route.continue();external.push(url.origin);return route.abort()});page.on('pageerror',e=>errors.push(e.message));await page.exposeFunction('qaPolicy',m=>policy.push(m));await page.addInitScript(()=>document.addEventListener('securitypolicyviolation',e=>window.qaPolicy(e.violatedDirective)));await page.clock.setFixedTime(new Date('2027-01-11T04:45:00Z'));const h=helpers(page);await page.goto(base.href);await fn(h);h.verify();assert.deepEqual(errors,[],'uncaught browser application errors');assert.deepEqual(external,[],'unexpected outbound requests');assert.deepEqual(policy,[],'unexpected CSP violations')}catch(e){status='failed';detail=String(e?.stack||e).slice(0,2500);failures++}finally{await context?.close()}console.log('QA_CASE '+JSON.stringify({...meta,status,durationMs:Date.now()-start,detail}));}console.log('Browser scenarios: '+(cases.length-failures)+'/'+cases.length+' passed');process.exitCode=failures?1:0}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

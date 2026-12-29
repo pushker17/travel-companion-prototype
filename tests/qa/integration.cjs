@@ -77,5 +77,77 @@ test('INT-062','negative','Journey','Reject 15-day automatic itinerary generatio
 test('INT-063','positive','Journey','14-day generation across spring DST keeps all 14 dates and existing activity',()=>inZone('America/New_York',()=>{const b=good();setup(b,{tripStartDate:'2027-03-08',tripEndDate:'2027-03-21'});assert.equal(b.r("dateRangeCount('2027-03-08','2027-03-21')"),14);b.r('generateItinerary()');assert.ok(!b.alerts.some(x=>/up to 14 days/.test(x)));assert.equal(b.saved().trip.startDate,'2027-03-08');assert.equal(b.saved().trip.endDate,'2027-03-21');assert.equal(b.r('dateRange().length'),14);assert.ok(b.saved().activities.some(a=>a.id==='qa-hotel'));assert.ok(b.saved().activities.length>1);}));
 test('INT-064','positive','Journey','Inclusive calendar counts invariant across timezones, leap day, spring/fall DST and year boundary',()=>{for(const z of ['Asia/Kolkata','America/New_York','Europe/London','Australia/Sydney','Pacific/Auckland','UTC'])inZone(z,()=>{const b=good();for(const [a,e,n] of [['2027-03-01','2027-04-01',32],['2027-10-25','2027-11-08',15],['2028-02-28','2028-03-01',3],['2027-12-31','2028-01-01',2],['2027-01-11','2027-01-11',1],['2027-10-01','2027-10-31',31]])assert.equal(b.r('dateRangeCount('+JSON.stringify(a)+','+JSON.stringify(e)+')'),n,z+' '+a+' '+e);});});
 test('INT-065','negative','Storage','Old 32-day trip bytes remain exactly unchanged at recovery and viewing',()=>inZone('America/New_York',()=>{const f=fixture();f.trip.startDate='2027-03-01';f.trip.endDate='2027-04-01';const raw=JSON.stringify(f),b=boot(raw);b.recover();assert.equal(b.raw(),raw);assert.equal(b.r('state.trip.endDate'),'2027-04-01');b.r("go('trip')");assert.equal(b.raw(),raw);setup(b,{tripStartDate:'2027-03-01',tripEndDate:'2027-04-01'});noWrite(b,()=>assert.equal(b.r('savePlannerProfile()'),false));}));
+/* PR-019: foreground cues are a projection, not changes to the travel record. */
+const UI='travelCompanion.ui.v1';
+function enableCues(b){b.r("go('privacy')");assert.equal(b.r("proactiveSet('enabled',true)"),true);}
+function cueTypes(b,expr="proactiveRows()"){return b.j(expr).map(x=>x.category)}
+test('INT-066','negative','Proactive / default and trust','Legacy and malformed consent default off; no cue before recovery',()=>{
+ const b=boot();assert.deepEqual(cueTypes(b),[]);b.recover();assert.deepEqual(cueTypes(b),[]);
+ for(const bad of [null,{}, {enabled:true},{enabled:'true',priorities:true,trip:true,readiness:true,budget:true},{enabled:true,priorities:true,trip:true,readiness:true,budget:true,extra:true}]){
+  b.storage[UI]=JSON.stringify({proactive:bad});assert.deepEqual(cueTypes(b),[]);
+ }
+ assert.equal(b.r("proactiveSet('enabled',true)"),false);assert.equal(b.raw(),JSON.stringify(fixture()));
+});
+test('INT-067','positive','Proactive / preferences','Explicit opt-in and category changes persist only UI settings; ordinary stale UI saves preserve revocation',()=>{
+ const b=good(),raw=b.raw();b.storage[UI]=JSON.stringify({theme:'dark',personalisationConsent:true,untouched:'legacy'});
+ enableCues(b);assert.equal(JSON.parse(b.storage[UI]).untouched,'legacy');assert.equal(JSON.parse(b.storage[UI]).personalisationConsent,true);
+ assert.ok(cueTypes(b).includes('priorities'));assert.equal(b.r("proactiveSet('priorities',false)"),true);assert.ok(!cueTypes(b).includes('priorities'));assert.equal(b.raw(),raw);
+ const changed=JSON.parse(b.storage[UI]);changed.proactive.enabled=false;b.storage[UI]=JSON.stringify(changed);b.r('ui.proactive={...proactiveDefaults(),enabled:true};saveUi()');assert.equal(JSON.parse(b.storage[UI]).proactive.enabled,false);assert.equal(b.raw(),raw);
+});
+test('INT-068','positive','Proactive / commitments','Due and overdue counts respect dismissal, snooze, completion and archive; no private content',()=>{
+ const b=good();enableCues(b);const raw=b.raw(),row=b.j("proactiveRows().find(r=>r.category==='priorities')");assert.match(row.detail,/1 visible reminder\(s\) · 1 overdue/);assert.doesNotMatch(JSON.stringify(row),/QA family call|QA private note/);
+ b.r("priorityTodayContext().dismissed.set(state.priorities[0].id,priorityTodayKey(state.priorities[0],priorityOccurrence(state.priorities[0])))");assert.ok(!cueTypes(b).includes('priorities'));b.r('priorityTodayContext().dismissed.clear()');
+ b.r("state.priorities[0].occurrences={completed:[],snooze:{dueDate:'2027-01-11',date:'2027-01-12',time:'09:00'}}");assert.ok(!cueTypes(b).includes('priorities'));
+ b.r("state.priorities[0].recurrence='once';state.priorities[0].occurrences={completed:[{dueDate:'2027-01-11',dueTime:'09:00',completedAt:'2027-01-11T10:00:00.000Z'}],snooze:null}");assert.ok(!cueTypes(b).includes('priorities'));b.r("delete state.priorities[0].occurrences;state.priorities[0].archived=true");assert.ok(!cueTypes(b).includes('priorities'));assert.equal(b.raw(),raw);
+});
+test('INT-069','mixed','Proactive / trip dates','Seven-day boundaries, invalid ranges and explicit lifecycle prevent misleading trip cues',()=>{
+ const b=good();enableCues(b);const raw=b.raw();
+ assert.equal(b.r("proactivePhase(state.trip,'2027-01-03')"),'before');assert.equal(b.r("proactivePhase(state.trip,'2027-01-02')"),'');assert.equal(b.r("proactivePhase(state.trip,'2027-01-12')"),'during');assert.equal(b.r("proactivePhase(state.trip,'2027-01-19')"),'after');assert.equal(b.r("proactivePhase(state.trip,'2027-01-20')"),'');
+ assert.equal(b.r("proactivePhase({...state.trip,endDate:'2027-02-30'},'2027-01-11')"),'');assert.equal(b.r("proactivePhase({...state.trip,lifecycle:'cancelled'},'2027-01-11')"),'');
+ b.clock('2027-01-13T10:15:00');assert.match(b.j("proactiveRows().find(r=>r.category==='trip')").title,/Review your trip/);
+ b.r("state.retrospectives.push({tripId:state.trip.id})");assert.ok(!cueTypes(b).includes('trip'));assert.equal(b.raw(),raw);
+});
+test('INT-070','positive','Proactive / budget','Recorded overspend, estimate overrun, reserve and unknown costs remain distinct',()=>{
+ const b=good();budget(b);cost(b,{budgetEstimate:'45000',budgetPaid:'1000',budgetRefund:'0'});enableCues(b);const raw=b.raw(),title=()=>b.j("proactiveRows().find(r=>r.category==='budget')").title;
+ assert.equal(title(),'Review projected budget overrun');
+ b.r('state.trip.budgetPlan.entries[0].paid=4500000');assert.equal(title(),'Recorded spend exceeds budget');
+ b.r('state.trip.budgetPlan.entries[0].paid=100000;state.trip.budgetPlan.entries[0].estimate=3900000');assert.equal(title(),'Review your reserve');
+ b.r('state.trip.budgetPlan.entries[0].estimate=null');assert.equal(title(),'Review incomplete budget');assert.equal(b.raw(),raw);
+});
+test('INT-071','positive','Proactive / readiness','Only applicable phases and stale destination checks are counted; no preparation task marked done',()=>{
+ const b=good();ready(b);readyTask(b,'QA before','before');readyTask(b,'QA during','during');readyTask(b,'QA after','after');enableCues(b);const raw=b.raw(),detail=()=>b.j("proactiveRows().find(r=>r.category==='readiness')").detail;
+ assert.match(detail(),/^2 applicable/);b.clock('2027-01-08T10:15:00');assert.match(detail(),/^1 applicable/);b.clock('2027-01-13T10:15:00');assert.match(detail(),/^1 applicable/);
+ b.clock('2027-01-20T10:15:00');assert.ok(!cueTypes(b).includes('readiness'));assert.equal(b.raw(),raw);
+});
+test('INT-072','positive','Proactive / governance','Hide cues for today, restore, refresh at date rollover; Today filters respected',()=>{
+ const b=good();enableCues(b);b.r("go('today')");const raw=b.raw(),meta=b.storage[UI];assert.ok(cueTypes(b,"proactiveRows(new Date(),'today')").includes('priorities'));
+ b.r("uxAgendaFilter='travel'");assert.ok(!cueTypes(b,"proactiveRows(new Date(),'today')").includes('priorities'));
+ b.r("uxAgendaFilter='personal'");assert.deepEqual(cueTypes(b,"proactiveRows(new Date(),'today')"),['priorities']);assert.equal(b.act('proactivePause'),true);assert.deepEqual(cueTypes(b),[]);assert.equal(b.act('proactiveResume'),true);
+ assert.equal(b.act('proactivePause'),true);b.clock('2027-01-12T10:15:00');assert.ok(cueTypes(b).includes('priorities'));assert.equal(b.raw(),raw);assert.equal(b.storage[UI],meta);
+});
+test('INT-073','negative','Proactive / isolation','Sample and temporary opt-ins never modify real data or real cue preferences',()=>{
+ const b=good();enableCues(b);const raw=b.raw(),meta=b.storage[UI];b.r("go('home');enterSample()");assert.equal(b.r('proactiveOptions().enabled'),false);b.r("go('privacy')");assert.equal(b.r("proactiveSet('enabled',true)"),true);b.r('exitSample()');assert.equal(b.r('proactiveOptions().enabled'),true);assert.equal(b.raw(),raw);assert.equal(JSON.parse(b.storage[UI]).proactive.enabled,true);
+ b.r("go('privacy');enterTemporary()");assert.equal(b.r('proactiveOptions().enabled'),false);b.r("go('privacy')");assert.equal(b.r("proactiveSet('enabled',true)"),true);b.r('exitTemporary()');assert.equal(b.raw(),raw);assert.deepEqual(JSON.parse(b.storage[UI]).proactive,JSON.parse(meta).proactive);
+});
+test('INT-074','negative','Proactive / failure protection','Quota, malformed preference metadata, stale records and forged edits fail closed',()=>{
+ const b=good();b.r("go('privacy')");const raw=b.raw();b.storage[UI]='{invalid';assert.equal(b.r("proactiveSet('enabled',true)"),false);assert.equal(b.storage[UI],'{invalid');assert.deepEqual(cueTypes(b),[]);
+ delete b.storage[UI];b.fail(true);assert.equal(b.r("proactiveSet('enabled',true)"),false);assert.deepEqual(cueTypes(b),[]);b.fail(false);assert.equal(b.r("proactiveSet('enabled',true)"),true);assert.equal(b.r("proactiveSet('__proto__',true)"),false);assert.equal(b.r("proactiveSet('enabled','true')"),false);
+ b.storage[K]=JSON.stringify({...fixture(),trip:{...fixture().trip,name:'Other tab'}});const changed=b.raw();assert.notEqual(changed,raw);assert.deepEqual(cueTypes(b),[]);assert.equal(b.r("proactiveSet('enabled',false)"),false);assert.equal(b.raw(),changed);
+});
+test('INT-075','negative','Proactive / workspace boundaries','Account, corrupt data, and unavailable workspace do not produce cues',()=>{
+ const b=good();enableCues(b);b.r('globalThis.tcAccount={active:()=>true,busy:()=>false}');assert.deepEqual(cueTypes(b),[]);assert.equal(b.r("proactiveSet('enabled',false)"),false);
+ const c=boot('{corrupt-record');c.recover();assert.deepEqual(cueTypes(c),[]);assert.equal(c.raw(),'{corrupt-record');
+});
+
+test('INT-076','positive','Proactive / overlap','Future opted-in entered-time overlap is surfaced; non-opted-in, snoozed and dismissed occurrences are not',()=>{
+ const b=good();enableCues(b);const raw=b.raw();b.r("state.priorities[0].dueDate='2027-01-12';state.priorities[0].recurrence='once';state.priorities[0].dueTime='10:30';state.activities[0].dayDate='2027-01-12'");
+ assert.match(b.j("proactiveRows().find(r=>r.category==='priorities')").title,/possible priority overlap/);
+ b.r("state.priorities[0].travelRelevant=false");assert.ok(!cueTypes(b).includes('priorities'));b.r("state.priorities[0].travelRelevant=true;state.priorities[0].occurrences={completed:[],snooze:{dueDate:'2027-01-12',date:'2027-01-13',time:'09:00'}}");assert.ok(!cueTypes(b).includes('priorities'));
+ b.r("delete state.priorities[0].occurrences");b.clock('2027-01-12T10:45:00');assert.ok(cueTypes(b).includes('priorities'));b.r("priorityTodayContext().dismissed.set(state.priorities[0].id,priorityTodayKey(state.priorities[0],priorityOccurrence(state.priorities[0])))");assert.ok(!cueTypes(b).includes('priorities'));assert.equal(b.raw(),raw);
+});
+test('INT-077','negative','Proactive / dispatch','Forged or unavailable cue actions cannot navigate to an unselected category or modify records',()=>{
+ const b=good(),raw=b.raw();assert.equal(b.act('proactiveOpen','budget'),false);assert.equal(b.act('proactivePause'),false);enableCues(b);assert.equal(b.act('proactiveOpen','priorities'),false);b.r("go('home')");assert.equal(b.act('proactiveOpen','__proto__'),false);assert.equal(b.act('proactiveOpen','budget'),false);assert.equal(b.act('proactiveOpen','priorities','extra'),false);assert.equal(b.act('proactiveOpen','priorities'),true);assert.equal(b.r('current'),'priorities');assert.equal(b.raw(),raw);
+});
+
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}
 (async()=>{let failures=0;for(const {fn,...meta} of cases){const start=Date.now();let status='passed',detail='';try{await fn()}catch(e){status='failed';detail=String(e?.stack||e).slice(0,2500);failures++}console.log('QA_CASE '+JSON.stringify({...meta,status,durationMs:Date.now()-start,detail}));}console.log('Integration scenarios: '+(cases.length-failures)+'/'+cases.length+' passed');process.exitCode=failures?1:0})().catch(e=>{console.error(e);process.exitCode=1});
