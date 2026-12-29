@@ -1,0 +1,28 @@
+name: Travel Companion E2E quality gate
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: travel-companion-e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  end-to-end:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Existing repository's pinned checkout; no persisted repository credentials.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Playwright for isolated browser tests
+        run: npm install --prefix tests/qa --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Install Chromium and system dependencies
+        run: node tests/qa/node_modules/playwright/cli.js install --with-deps chromium --only-shell
+      - name: Run complete QA and publish summary
+        if: ${{ always() }}
+        run: node tools/run-qa.mjs --browser=required --report-dir="$RUNNER_TEMP/travel-companion-qa"

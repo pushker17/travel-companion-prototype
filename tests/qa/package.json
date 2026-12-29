@@ -1,0 +1,9 @@
+{
+  "name": "travel-companion-qa",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Isolated Playwright browser acceptance tests",
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}
