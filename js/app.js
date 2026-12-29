@@ -274,7 +274,7 @@ function activateGuest({recover,isolated}){
  demoMode=false;realSession=null;temporaryMode=isolated;entryScratch=isolated;
  if(recover){state=loadState();ui=readUi();}
  else {state=blankState();ui=isolated?entryAppearance():readUi(false);}
- resetJourneySession();tourActive=false;tourIndex=ui.tourStep;
+ resetJourneySession();resetProactiveSession();tourActive=false;tourIndex=ui.tourStep;
  uiStorageFailed=false;consentUnsaved=false;privacyNotice='';
  entryPending=false;entryStage='choose';entryNotice='';go('home',false,true,true);
 }
@@ -292,12 +292,12 @@ function recoverGuest(){
 }
 function enterSignedInHome(){
  if(!inAccountMode())return false;
- entryPending=false;entryStage='choose';entryNotice='';entryScratch=false;
+ entryPending=false;entryStage='choose';entryNotice='';entryScratch=false;resetProactiveSession();
  go('home',false,true,true);return true;
 }
 function returnToLanding(message=''){
  // Caller has already confirmed any mode switch/unsaved work and signed out if required.
- closeBackup();closeHelpCenter();closeUiSettings();resetJourneySession();tourActive=false;tourIndex=0;
+ closeBackup();closeHelpCenter();closeUiSettings();resetJourneySession();resetProactiveSession();tourActive=false;tourIndex=0;
  demoMode=false;realSession=null;temporaryMode=false;temporarySession=null;entryScratch=false;
  storageReadFailed=false;hadSavedData=false;lastKnownRaw=null;state=blankState();ui=entryAppearance();uiStorageFailed=false;consentUnsaved=false;privacyNotice='';
  entryPending=true;entryStage='choose';entryNotice=String(message||'');go('entry',false,true,true);
@@ -779,7 +779,7 @@ const UI_DEFAULTS={mode:'classic',theme:'light',text:'standard',density:'standar
 const UI_CHOICES={mode:['classic','auto','family','solo','comfort','adventure'],theme:['light','dark','system'],text:['standard','large'],density:['standard','comfortable','compact']};
 const MODE_NAMES={classic:'Classic teal',family:'Family experience',solo:'Solo experience',comfort:'Comfort experience',adventure:'Adventure experience'};
 function readUi(savedData=hadSavedData){
- const result={...UI_DEFAULTS,sections:Object.create(null),focusedDays:Object.create(null),welcomeDone:savedData,tourStep:0,tourStatus:'new',personalisationConsent:false};
+ const result={...UI_DEFAULTS,sections:Object.create(null),focusedDays:Object.create(null),welcomeDone:savedData,tourStep:0,tourStatus:'new',personalisationConsent:false,proactive:proactiveDefaults()};
  try{
   const raw=localStorage.getItem(UI_KEY)||'null';if(raw.length>250000)return result;const data=JSON.parse(raw);
   if(data&&typeof data==='object'){
@@ -787,6 +787,7 @@ function readUi(savedData=hadSavedData){
    if(typeof data.motion==='boolean')result.motion=data.motion;
    if(typeof data.welcomeDone==='boolean')result.welcomeDone=data.welcomeDone;
    if(typeof data.personalisationConsent==='boolean')result.personalisationConsent=data.personalisationConsent;
+   result.proactive=cleanProactive(data.proactive);
    if(['new','paused','completed','skipped'].includes(data.tourStatus))result.tourStatus=data.tourStatus;
    if(Number.isInteger(data.tourStep)&&data.tourStep>=0&&data.tourStep<6)result.tourStep=data.tourStep;
    if(data.focusedDays&&typeof data.focusedDays==='object')for(const [key,value] of Object.entries(data.focusedDays).slice(-100))if(!BLOCKED_KEYS.has(key)&&key.length<=240&&typeof value==='string'&&/^(?:\d{4}-\d{2}-\d{2}|__unassigned__|)$/.test(value))result.focusedDays[key]=value;
@@ -801,8 +802,8 @@ function saveUi(explicitConsent=false){
  if(inAccountMode()){if(explicitConsent)tcAccount.consentChanged();uiStorageFailed=false;return;} // account preferences stay in memory, consent travels only with explicit cloud save
  try{
   // Ordinary appearance/navigation writes must not restore another tab's revoked consent.
-  const consent=explicitConsent?ui.personalisationConsent:readUi().personalisationConsent;
-  localStorage.setItem(UI_KEY,JSON.stringify({...ui,personalisationConsent:consent}));uiStorageFailed=false;
+  const latest=readUi(),consent=explicitConsent?ui.personalisationConsent:latest.personalisationConsent;
+  localStorage.setItem(UI_KEY,JSON.stringify({...ui,personalisationConsent:consent,proactive:latest.proactive}));uiStorageFailed=false;
   if(explicitConsent)consentUnsaved=false;
   else if(!consentUnsaved&&ui.personalisationConsent!==consent){ui.personalisationConsent=consent;assistantMessages=[];}
  }catch(e){uiStorageFailed=true;if(explicitConsent)consentUnsaved=true;}
@@ -998,11 +999,11 @@ function enterSample(region='goa'){
  if(demoMode){closeHelpCenter();go('home');return;}
  if(activeRecordForm()&&!canDiscard(activeRecordForm()))return;
  if(current==='trip'&&!tripCanLeave())return;
- closeHelpCenter();saveWelcome();realSession={state,assistantMessages,issue};demoMode=true;state=sampleState(region);resetJourneySession();go('home',false,true,true);
+ closeHelpCenter();saveWelcome();realSession={state,assistantMessages,issue};demoMode=true;state=sampleState(region);resetJourneySession();resetProactiveSession();go('home',false,true,true);
 }
 function exitSample(){
  if(!demoMode||!confirm('Exit the sample trip? All practice changes will be discarded. Your actual travel data is unchanged.'))return;
- const previous=realSession;demoMode=false;realSession=null;state=previous.state;resetJourneySession();assistantMessages=previous.assistantMessages;issue=previous.issue;go('home',false,true,true);
+ const previous=realSession;demoMode=false;realSession=null;state=previous.state;resetJourneySession();resetProactiveSession();assistantMessages=previous.assistantMessages;issue=previous.issue;go('home',false,true,true);
 }
 function tripStage(){
  const t=state.trip,now=dateKey(new Date());
@@ -1209,7 +1210,7 @@ function todayGuide(){
 function refreshToday(){if(current==='today'&&!entryPending&&!accountBusy()){priorityTodayContext().notice='';return go('today',false,true,false);}return false;}
 function pageToday(){
  const m=todayModel(),showTravel=uxAgendaFilter!=='personal'||!priorityTodayAvailable();
- if(m.stage!=='during')return `<section class="panel today-panel"><h2>Today</h2><p>No current trip day matches your device date. Set your dates or open your trip to plan ahead.</p><div class="row ux-wrap"><button class="btn primary" data-action="setupTrip">Trip settings</button><button class="btn" data-action="go" data-arg="home">Home</button><button class="btn" data-action="refreshToday">Refresh time</button></div>${uxAgendaTabs(m)}${uxAgendaGlance(m)}${priorityTodayPanel(m)}</section>`;
+ if(m.stage!=='during')return `<section class="panel today-panel"><h2>Today</h2><p>No current trip day matches your device date. Set your dates or open your trip to plan ahead.</p><div class="row ux-wrap"><button class="btn primary" data-action="setupTrip">Trip settings</button><button class="btn" data-action="go" data-arg="home">Home</button><button class="btn" data-action="refreshToday">Refresh time</button></div>${uxAgendaTabs(m)}${uxAgendaGlance(m)}${proactiveRegion('today')}${priorityTodayPanel(m)}</section>`;
  const next=m.next,context=next||m.earlier[0]||m.unknown[0],guide=context&&activityGuide(context.a),d=effectiveDna(),action=todayNextAction(m);
  const status=(x)=>x.start===null?'Time not set':planValidDuration(x.a.durationMinutes)&&x.start<=m.mins&&x.start+Number(x.a.durationMinutes)>m.mins?'Scheduled window':x.start<m.mins?'Start passed · check status':'Upcoming';
  const transport=d.transport?DNA_FIELDS.transport.choices[d.transport]:null;
@@ -1219,6 +1220,7 @@ function pageToday(){
  <p class="muted today-clock">Device time: ${todayClock(m.mins)} · Check your clock and destination time zone.</p>
  ${uxAgendaTabs(m)}
  ${uxAgendaGlance(m)}
+ ${proactiveRegion('today')}
  ${showTravel?`<div class="today-progress"><b>${m.completed} of ${m.rows.length} ${m.rows.length===1?'activity':'activities'} done today</b><div class="progress" role="progressbar" aria-label="Today’s activity completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.rows.length?Math.round(100*m.completed/m.rows.length):0}"><span style="width:${m.rows.length?Math.round(100*m.completed/m.rows.length):0}%"></span></div><small>${esc(counts)}</small></div>
  <article class="card today-next"><h3>${esc(action.title)}</h3>${next?`<h3 class="today-name">${esc(next.a.title)}</h3><p>${esc(next.a.startTime)} · ${planValidDuration(next.a.durationMinutes)?esc(next.a.durationMinutes)+' min':'Duration not set'} · ${esc(status(next))}</p><p><b>${esc(m.reminder)}</b></p><small class="muted">${m.lead} min planning buffer (${d.buffer?'Travel DNA':'default'}); not a departure time or travel estimate.</small>`:`<p>${esc(action.text)}</p>`}
  <div class="row today-actions"><button class="btn primary" data-action="${action.action}" data-arg="${esc(action.arg||'')}">${esc(action.label)}</button>${action.action!=='todayPlanB'?'<button class="btn" data-action="todayPlanB">Plan B</button>':''}</div></article>
@@ -1397,7 +1399,7 @@ function pageHome(){
  if(!tripHasContent(state.trip,state.activities)&&!demoMode){
   const choices=[['plan','▣','Create a new trip','Plan a new trip with dates and a day-by-day plan'],['travel','⌖','I’m already travelling','Set your current trip and find practical help'],['explore','✦','Explore destinations','Get ideas and learn about places'],...(showSampleChoices()?[['sample','▷','Try a sample trip','North Goa · practise without touching your own data']]:[['help','?','Ask Companion','Get practical help with travel plans']])];
   return `<section class="panel welcome-panel" data-tour="home-start"><div class="welcome-hero"><span class="welcome-compass" aria-hidden="true">✦</span><h2>${establishedUser()?'Welcome back, traveller!':'Welcome, traveller!'}</h2><p>Your journey, made easier. Plan, discover and get help at every stage of your trip.</p></div><h3>${establishedUser()?'Plan your next adventure':'Let’s plan your first adventure'}</h3>
- ${priorityHomeCard()}${journeyEntries().length?journeyPanel():'<p class="muted">No trips planned yet. Start planning a new trip.</p>'}
+ ${proactiveRegion('home')}${priorityHomeCard()}${journeyEntries().length?journeyPanel():'<p class="muted">No trips planned yet. Start planning a new trip.</p>'}
  ${inAccountMode()&&!temporaryMode&&tcAccount.canCopyLocal()?'<section class="card"><h3>Already planned a trip on this device?</h3><p>Optionally copy your guest travel records into this empty account. My Priorities stays on this device. Nothing is uploaded automatically.</p><button class="btn" data-action="go" data-arg="account">Manage guest record copy</button></section>':''}<div class="intent-grid">${choices.map(([key,icon,name,description])=>`<button class="intent-card" data-action="chooseIntent" data-arg="${key}"><span class="quick-icon" aria-hidden="true">${icon}</span><span><b>${name}</b><small>${description}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div>${showSampleChoices()?sampleOptions(true):''}<div class="row welcome-actions">${tourButton()}<button class="text-control" data-action="go" data-arg="privacy">Privacy &amp; Security</button></div><p class="footer">${inAccountMode()?'Account changes are kept in this session until you choose Save to account.':temporaryMode?'Temporary changes are discarded on exit or reload.':'Guest records stay on this browser; no account needed.'} Do not enter sensitive personal information.</p>${!inAccountMode()&&!temporaryMode?'<button class="text-control" data-action="entryWelcome">Return to welcome</button>':''}</section>`;
  }
  const count=completedCount(),total=state.activities.length,percent=total?Math.round(count/total*100):0,stage=tripStage(),suggestion=nextAction(),today=todayModel();
@@ -1405,6 +1407,7 @@ function pageHome(){
  return `<div class="home-heading row" data-tour="home-start"><div><h2>${establishedUser()&&!demoMode&&!temporaryMode?'Welcome back, traveller!':stage==='during'?'Enjoy your journey':stage==='after'?'Welcome back':'Where to next?'}</h2><p class="muted">${demoMode?'You are exploring a practice trip.':temporaryMode?'You are in a temporary session.':stage==='setup'?'Start with one simple step.':'Your Companion adapts to your trip stage.'}</p></div><button class="btn" data-action="openUiSettings">⚙ Appearance</button></div>
  <section class="panel trip-hero guided-hero"><div><span class="tag">${stage==='setup'?'Getting started':stage==='before'?'Before your trip':stage==='during'?'Travelling now':'After your trip'}</span><h2>${esc(state.trip.name||'Your next trip')}</h2><p class="muted">${esc(state.trip.destination||'No destination yet')} · ${esc(state.trip.dates||'Dates not set')}</p>${uxHomeTripHint()}<div class="hero-progress"><div class="row"><b>Trip progress</b><span id="progressLabel">${count} of ${total} ${total===1?'activity':'activities'}</span></div><div class="progress"><span id="progressBar" style="width:${percent}%"></span></div></div><button class="btn primary" data-action="setTripView" data-arg="day">${stage==='after'?'View my trip':stage==='during'?'Resume my trip':'My trip'} →</button></div><div class="trip-art" aria-hidden="true"><div class="orb"><span>🧭</span></div></div></section>
  ${today.stage==='during'?todayHomeCard(today):`<section class="card next-best"><h3>${esc(suggestion.title)}</h3><p>${esc(suggestion.text)}</p><button class="btn primary" data-action="${suggestion.action}" data-arg="${esc(suggestion.arg??'')}">${esc(suggestion.label)} →</button>${companionHomeHint(today)}</section>`}
+ ${proactiveRegion('home')}
  ${budgetSummary(state.trip,state.activities)}
  ${readySummary(state.trip,true,true)}
  ${priorityHomeCard()}
@@ -2194,12 +2197,12 @@ function enterTemporary(){
  if(activeRecordForm()&&!canDiscard(activeRecordForm()))return;
  if(current==='trip'&&!tripCanLeave())return;
  if(!confirm('Start a temporary session? Saved trips will remain unchanged. You will start with a blank trip, and all new records will disappear on exit or reload.'))return;
- closeHelpCenter();saveWelcome();temporarySession={state,assistantMessages,issue};temporaryMode=true;state=blankState();resetJourneySession();go('home',false,true,true);
+ closeHelpCenter();saveWelcome();temporarySession={state,assistantMessages,issue};temporaryMode=true;state=blankState();resetJourneySession();resetProactiveSession();go('home',false,true,true);
 }
 function exitTemporary(){
  if(demoMode||!temporaryMode||!confirm(entryScratch?'Exit this fresh temporary session? Its changes will be discarded and you will return to the welcome page.':'Exit temporary session and discard its unsaved records? Your previously saved trips will return.'))return;
  if(entryScratch){returnToLanding('Temporary session ended. Your saved guest records were not changed.');return;}
- const stored=temporarySession;temporarySession=null;temporaryMode=false;state=stored.state;resetJourneySession();assistantMessages=stored.assistantMessages;issue=stored.issue;go('home',false,true,true);
+ const stored=temporarySession;temporarySession=null;temporaryMode=false;state=stored.state;resetJourneySession();resetProactiveSession();assistantMessages=stored.assistantMessages;issue=stored.issue;go('home',false,true,true);
 }
 function setPersonalisation(enabled){
  if(!privacyUsable()||typeof enabled!=='boolean')return false;
@@ -2227,7 +2230,7 @@ function eraseAllLocalData(){
  if(!storeMatches()){privacyNotice='The stored records changed or could not be read. Reload before deleting; no data was removed.';go('privacy');return;}
  try{localStorage.removeItem(STORAGE_KEY);if(localStorage.getItem(STORAGE_KEY)!=null)throw new Error('Remove failed');}
  catch(e){privacyNotice='Could not remove the primary travel records. Check browser storage permissions.';go('privacy');return;}
- lastKnownRaw=null;storageReadFailed=false;hadSavedData=false;state=blankState();resetJourneySession();tourActive=false;tourIndex=0;
+ lastKnownRaw=null;storageReadFailed=false;hadSavedData=false;state=blankState();resetJourneySession();resetProactiveSession();tourActive=false;tourIndex=0;
  let failures=[];
  for(const k of [LEGACY_STORAGE_KEY,UI_KEY]){
   try{localStorage.removeItem(k);if(localStorage.getItem(k)!=null)throw new Error('Remove failed');}catch(e){failures.push(k);}
@@ -2256,6 +2259,7 @@ function pagePrivacy(){
  <section class="privacy-card"><h3>Where your data lives</h3><p>${esc(status)}</p><p class="muted">People with access to this browser profile, an active session, or scripts on the same website origin may be able to read records. Do not enter passwords, payment details, passport numbers, precise home addresses or sensitive family information.</p>
  ${isolated?'<div class="callout">Exit the '+(demoMode?'sample trip':'temporary session')+' to manage saved records.</div>':'<button class="btn primary" data-action="enterTemporary">Start a temporary session</button><p class="muted">Starts an empty session with no saved travel data. Changes disappear on exit or refresh; existing records remain unchanged.</p>'}</section>
  <section class="privacy-card"><h3>Personalisation &amp; consent</h3><p>Current trip details are always used to help plan your trip. Optional history personalisation uses past completed activities, saved places and only individually approved lessons.</p><label class="privacy-toggle"><input type="checkbox" id="historyConsent" data-change="historyConsent" ${personalisationEnabled()?'checked':''} ${isolated?'disabled':''}><span><b>Use my travel history and approved lessons</b><small>${personalisationEnabled()?'On · you can turn this off without deleting records.':'Off · your stored history is not used for recommendations.'}</small></span></label><button class="btn" data-action="go" data-arg="memory">Manage individual lessons</button> <button class="btn" data-action="go" data-arg="dna">Manage Travel DNA</button> <button class="btn danger" data-action="eraseAllDna" ${isolated||storageReadFailed||!dnaRecordCount()?'disabled':''}>Delete all Travel DNA</button><p class="muted">The sample demonstrates personalised suggestions with example data. No information is sent to an AI service.</p></section>
+ ${proactiveSettingsPanel()}
  <section class="privacy-card"><h3>Location &amp; account protection</h3><p><b>Precise location:</b> Not requested. External map and source links open only when you choose them; those sites have their own privacy policies.</p><p><b>Accounts:</b> Optional email-code sign-in and owner-scoped cloud storage when configured. Family sharing remains a later release.</p><button class="btn" data-action="go" data-arg="account">My account</button>${connectedServicesSummary()}</section>
  <section class="privacy-card"><h3>Download your data</h3><p>A password-protected backup is recommended. The backup may contain confidential trip information, manually entered budgets, trip readiness and local priorities. It is downloaded on your device only.</p><button class="btn primary" data-action="exportLocalData" ${isolated||storageReadFailed?'disabled':''}>Download backup</button><p class="muted">No automatic upload or restore. Keep the password safely; we cannot recover it.</p></section>
  <section class="privacy-card"><h3>Delete selected records</h3><p class="muted">Only the chosen category is removed. Trip reviews and approved lessons are separate. ${inAccountMode()?'Save to account to apply changes to cloud storage.':''}</p><div class="privacy-categories">${labels.map(([k,label])=>`<div class="row"><span><b>${label}</b> · ${privacyCount(k)}</span><button class="btn danger" data-action="eraseCategory" data-arg="${k}" ${isolated||storageReadFailed||!privacyCount(k)?'disabled':''}>Delete ${label.toLowerCase()}</button></div>`).join('')}</div></section>
@@ -3696,7 +3700,7 @@ function pageReadiness(){
  '<p class="footer">Readiness stays with this trip. Guest records stay on-device; account records are saved only by the existing explicit private-account workflow when configured. No group data sharing. Do not enter sensitive personal details.</p></section>';
 }
 
-const APP_RELEASE='PR-018C';
+const APP_RELEASE='PR-019';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -4102,6 +4106,146 @@ function savePlannerProfile() {
   if(startDate && endDate) state.activities.forEach(a=>{if(!a.dayDate)a.dayDate=startDate;});
   }))return false;tripDirty=false;tripView='settings';tripSettingsTab='build';tripNotice='Trip details saved. Build a suggested plan or add your own activities.';go('trip',false,false,true);return true;
 }
+/* PR-019: user-controlled foreground cues. Derived counts only, no notifications,
+   timers, monitoring, predictions, state edits, history inference or service calls.
+   Guest control is UI metadata; sample/temporary controls are memory-only. */
+const PROACTIVE_CATEGORIES=Object.freeze({priorities:'Personal priorities',trip:'Itinerary & review',readiness:'Trip readiness',budget:'Trip budget'});
+function proactiveDefaults(){return {enabled:false,priorities:true,trip:true,readiness:true,budget:true};}
+function cleanProactive(v){
+ const d=proactiveDefaults();
+ return plainRecord(v)&&Object.keys(v).length===Object.keys(d).length&&Object.keys(d).every(k=>Object.hasOwn(v,k)&&typeof v[k]==='boolean')?Object.fromEntries(Object.keys(d).map(k=>[k,v[k]])):d;
+}
+let proactiveIsolated=proactiveDefaults(),proactivePauseDay='',proactiveWriteFailed=false,proactiveNotice='';
+function resetProactiveSession(){proactiveIsolated=proactiveDefaults();proactivePauseDay='';proactiveWriteFailed=false;proactiveNotice='';}
+function proactiveAvailable(){
+ return !entryPending&&!accountBusy()&&(!inAccountMode()||demoMode||temporaryMode)&&((demoMode||temporaryMode)||(!storageReadFailed&&storeMatches()));
+}
+function proactiveOptions(){
+ const cfg=demoMode||temporaryMode?proactiveIsolated:readUi().proactive;
+ return proactiveWriteFailed?{...cfg,enabled:false}:cfg;
+}
+function proactiveSet(key,value){
+ if(current!=='privacy'||navMoving||!proactiveAvailable()||!Object.hasOwn(proactiveDefaults(),key)||typeof value!=='boolean')return false;
+ const isolated=demoMode||temporaryMode;
+ try{
+  if(isolated){proactiveIsolated={...proactiveIsolated,[key]:value};}
+  else{
+   // Update exactly one preference against the latest UI metadata, not travel
+   // state. Do not normalize, clear or overwrite malformed existing metadata.
+   const raw=localStorage.getItem(UI_KEY),data=raw===null?{}:raw.length<=250000?JSON.parse(raw):null;
+   if(!plainRecord(data))throw Error('Invalid UI preferences');
+   const cfg={...cleanProactive(data.proactive),[key]:value};
+   const next=JSON.stringify({...data,proactive:cfg});if(next.length>250000)throw Error('Preference limit');
+   if(localStorage.getItem(UI_KEY)!==raw||!storeMatches())throw Error('Concurrent change');
+   localStorage.setItem(UI_KEY,next);
+  }
+  proactiveWriteFailed=false;proactiveNotice=isolated?'Applies to this practice or temporary session only.':'Preferences saved on this device.';
+  if(key==='enabled')proactivePauseDay='';
+ }catch(e){proactiveWriteFailed=true;proactiveNotice='The preference could not be saved. Cues are hidden in this session; the stored preference may be unchanged. Retry when browser storage is available.';}
+ refreshProactiveRegions();document.getElementById('proactive-'+key)?.focus?.({preventScroll:true});return !proactiveWriteFailed;
+}
+function proactivePhase(t,day){
+ if(!journeyDestination(t)||Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle)||!priorityDate(t.startDate)||!priorityDate(t.endDate)||t.endDate<t.startDate||dateRangeCount(t.startDate,t.endDate)>31)return '';
+ const until=priorityDayNumber(t.startDate)-priorityDayNumber(day),since=priorityDayNumber(day)-priorityDayNumber(t.endDate);
+ return until>0?(until<=7?'before':''):since>0?(since<=7?'after':''):'during';
+}
+function proactiveRows(now=new Date(),surface='home'){
+ if(!proactiveAvailable())return [];
+ const cfg=proactiveOptions(),day=dateKey(now);
+ if(!cfg.enabled||proactivePauseDay===day)return [];
+ const t=state.trip,phase=proactivePhase(t,day),rows=[];
+ const allow=k=>cfg[k]&&(surface!=='today'||uxAgendaFilter==='all'||(uxAgendaFilter==='personal'?k==='priorities':k!=='priorities'));
+ const add=(category,title,detail,rank)=>rows.push({category,title,detail,rank});
+ if(allow('priorities')&&priorityTodayAvailable()){
+  const p=priorityTodayModel(now),overdue=p.visible.filter(r=>r.status==='Overdue').length;
+  if(p.visible.length)add('priorities',overdue?'Review overdue commitments':'Review today’s commitments',p.visible.length+' visible reminder(s) · '+overdue+' overdue. Check the entered schedule.',overdue?0:2);
+  else if((phase==='before'||phase==='during')&&priorityRows().some(p=>p.travelRelevant===true&&!p.archived)){
+   const v=priorityTravelModel(t,priorityRows(),state.activities,now);
+   const dismissed=priorityTodayContext(now).dismissed,minute=priorityLocalMinute(now);
+   const overlap=v.kind==='ready'?v.groups.during.reduce((n,g)=>n+g.items.filter(i=>i.overlap&&i.date>=day&&!(i.next&&dismissed.has(g.id))&&!(i.snooze&&i.snooze.date+'T'+i.snooze.time>minute)).length,0):0;
+   if(overlap)add('priorities','Review possible priority overlap',overlap+' upcoming entered-time overlap(s). No activity or commitment has been moved.',2);
+  }
+ }
+ if(allow('trip')&&phase){
+  if(phase==='before'){
+   const n=state.activities.filter(a=>a.status==='Planned'&&(!priorityDate(a.dayDate)||a.dayDate<t.startDate||a.dayDate>t.endDate||planMins(a.startTime)===null||!planValidDuration(a.durationMinutes))).length;
+   if(n)add('trip','Review itinerary before travel',n+' planned item(s) have incomplete or unmatched dates, times or durations.',3);
+  }else if(phase==='during'){
+   const m=todayModel(now);
+   if(m.stage==='during'){
+    if(m.earlier.length||m.priorPending)add('trip','Confirm activity progress',(m.earlier.length+m.priorPending)+' planned start(s) or earlier-day item(s) need a status check. No outcome is inferred.',1);
+    else if(m.unknown.length||m.unassigned||m.warnings.length)add('trip','Review today’s plan','Check incomplete timings, unassigned activities or planning warnings.',3);
+    else if(m.next&&m.mins>=m.checkTime)add('trip','Review next activity readiness','A planned readiness window is due by your device clock. Confirm actual conditions.',3);
+   }
+  }else if(!state.retrospectives.some(r=>r.tripId===t.id))add('trip','Review your trip when ready','The entered trip dates have ended. Actual completion is not assumed.',5);
+ }
+ if(allow('readiness')&&phase&&readyHasContent(t.readinessPlan)){
+  const m=readyModel(t),phases=phase==='before'?['before']:phase==='during'?['before','during']:['after'];
+  const open=m.p.tasks.filter(x=>phases.includes(x.phase)&&(!x.done||readyTaskStale(x,t))).length;
+  const stale=phase==='after'?0:m.stalePlaces.length+(m.meetingStale?1:0);
+  if(open||stale)add('readiness','Review trip readiness',open+' applicable unchecked task(s)'+(stale?' · '+stale+' saved place/meeting detail(s) need rechecking':'')+'. Verify arrangements yourself.',stale?2:4);
+ }
+ if(allow('budget')&&phase&&t.budgetPlan){
+  const p=t.budgetPlan,m=budgetModel(t,state.activities);
+  if(m.spent>p.total)add('budget','Recorded spend exceeds budget','Recorded spending is above the chosen allocation by '+budgetMoney(m.spent-p.total,p.currency)+'. Check the ledger.',1);
+  else if(m.projected>p.total)add('budget','Review projected budget overrun','Known costs and estimates exceed the allocation by '+budgetMoney(m.projected-p.total,p.currency)+'. Forecast may be incomplete.',2);
+  else if(m.available<0)add('budget','Review your reserve','Known costs and estimates exceed the allocation after reserve. Check missing amounts.',3);
+  else if(m.unknown||m.orphan.length||m.actualUnknown||(phase==='after'&&m.unsettled))add('budget','Review incomplete budget','Some costs, actual payments, links or settlements need attention. No savings are assumed.',4);
+ }
+ return rows.sort((a,b)=>a.rank-b.rank||Object.keys(PROACTIVE_CATEGORIES).indexOf(a.category)-Object.keys(PROACTIVE_CATEGORIES).indexOf(b.category)).slice(0,4);
+}
+function proactiveCard(surface){
+ if(!proactiveAvailable())return '';
+ const now=new Date(),cfg=proactiveOptions(),paused=proactivePauseDay===dateKey(now),rows=proactiveRows(now,surface);
+ const settings='<button class="text-control" type="button" data-action="proactiveManage">Proactive assistance settings</button>';
+ if(!rows.length){
+  if(surface==='home')return '';
+  return '<div class="row ux-wrap">'+(cfg.enabled&&paused?'<span class="muted">Proactive cues hidden today in this session.</span><button class="btn" type="button" data-action="proactiveResume">Restore cues</button>':cfg.enabled?'<span class="muted">No additional proactive cues for this view.</span>':'')+settings+'</div>';
+ }
+ return '<section class="card" aria-label="Proactive assistance"><div class="row ux-wrap"><h3>Worth your attention</h3><span class="tag">'+rows.length+'</span></div><p class="muted">Based on entered records and this device’s date and time.</p>'+
+ rows.map(r=>'<div class="next-item" style="overflow-wrap:anywhere"><div style="flex:1;min-width:0"><b>'+esc(r.title)+'</b><div class="muted">'+esc(r.detail)+'</div></div><button class="btn" type="button" data-action="proactiveOpen" data-arg="'+r.category+'" aria-label="Review '+PROACTIVE_CATEGORIES[r.category]+'">Review</button></div>').join('')+
+ '<div class="row ux-wrap"><button class="text-control" type="button" data-action="proactivePause">Hide for today (this session)</button>'+settings+'</div></section>';
+}
+function proactiveRegion(surface){const body=proactiveCard(surface);return '<div id="proactiveRegion" '+(body?'':'hidden')+'>'+body+'</div>';}
+function proactiveSettingsMarkup(){
+ if(!proactiveAvailable())return '<p class="muted">Proactive cues are unavailable in this workspace. Recover or reload saved guest records, or use a sample or temporary session. Account-mode cues are not enabled.</p>';
+ const cfg=proactiveOptions(),paused=proactivePauseDay===dateKey(new Date()),isolated=demoMode||temporaryMode;
+ const toggle=(key,label)=>'<label class="privacy-toggle"><input type="checkbox" id="proactive-'+key+'" data-change="proactiveSetting" data-arg="'+key+'" '+(cfg[key]?'checked':'')+'><span><b>'+label+'</b></span></label>';
+ return '<p>Optional, in-app only. Cues update when you visit Home or Today, focus the app, or refresh time. No background monitoring, notifications, messages, booking, payment or automatic record changes.</p>'+
+ toggle('enabled','Enable proactive cues')+'<p class="muted">Choose which categories can appear. '+(isolated?'Practice/temporary setting ends with this session.':'Preferences stay on this browser and are separate from your saved trip records.')+'</p>'+
+ Object.entries(PROACTIVE_CATEGORIES).map(([k,l])=>toggle(k,l)).join('')+
+ (paused?'<button class="btn" type="button" data-action="proactiveResume">Restore cues</button>':'')+
+ (proactiveNotice?'<p class="callout" role="status">'+esc(proactiveNotice)+'</p>':'')+
+ '<p class="muted">Turning this off hides only the additional cues. Existing Today reminders, planning warnings and features continue to work.</p>';
+}
+function proactiveSettingsPanel(){return '<section class="privacy-card" id="proactiveSettings" style="scroll-margin-top:calc(var(--header-offset) + 10px)"><h3 tabindex="-1">Proactive assistance</h3><div id="proactivePrivacyControls">'+proactiveSettingsMarkup()+'</div></section>';}
+function refreshProactiveRegions(){
+ if(entryPending||!['home','today','privacy'].includes(current))return;
+ if(current==='privacy'){const el=document.getElementById('proactivePrivacyControls');if(el)renderMarkup(el,proactiveSettingsMarkup());return;}
+ const el=document.getElementById('proactiveRegion');if(el){const body=proactiveCard(current);renderMarkup(el,body);el.hidden=!body;}
+}
+function proactiveManage(){
+ if(!['home','today'].includes(current)||!proactiveAvailable())return false;
+ if(!go('privacy',false,false,true))return false;
+ const panel=document.getElementById('proactiveSettings');panel?.scrollIntoView?.({block:'start'});panel?.querySelector?.('h3')?.focus?.({preventScroll:true});return true;
+}
+function proactivePause(){
+ if(!['home','today'].includes(current)||!proactiveRows(new Date(),current).length)return false;
+ proactivePauseDay=dateKey(new Date());refreshProactiveRegions();return true;
+}
+function proactiveResume(){
+ if(!['home','today','privacy'].includes(current)||!proactiveAvailable()||!proactiveOptions().enabled||proactivePauseDay!==dateKey(new Date()))return false;
+ proactivePauseDay='';refreshProactiveRegions();return true;
+}
+function proactiveOpen(category){
+ if(!['home','today'].includes(current)||!Object.hasOwn(PROACTIVE_CATEGORIES,category)||!proactiveRows(new Date(),current).some(r=>r.category===category))return false;
+ if(category==='priorities')return go('priorities',false,false,true);
+ if(category==='budget')return budgetOpen();
+ if(category==='readiness')return readyOpen('essentials');
+ if(category==='trip'){if(proactivePhase(state.trip,dateKey(new Date()))==='after')return go('review',false,false,true);setTripView('overview');return current==='trip';}
+ return false;
+}
+
 /* PR-018C: one optional local PDF import inside Trip details. Draft and parser
    are ephemeral. Only an explicit, validated create operation archives the old
    active trip and writes the new trip, through the existing atomic commit. */
@@ -4320,6 +4464,10 @@ function dispatchAction(name,arg='',arg2=''){
  if(Object.hasOwn(NO_ARG_ACTIONS,name)&&arg===''&&arg2===''){NO_ARG_ACTIONS[name]();return true;}
  if(Object.hasOwn(INDEX_ACTIONS,name)&&indexArg(arg)&&arg2===''){INDEX_ACTIONS[name](Number(arg));return true;}
  switch(name){
+  case 'proactiveManage':if(!arg&&!arg2)return proactiveManage();break;
+  case 'proactivePause':if(!arg&&!arg2)return proactivePause();break;
+  case 'proactiveResume':if(!arg&&!arg2)return proactiveResume();break;
+  case 'proactiveOpen':if(!arg2)return proactiveOpen(arg);break;
   case 'readyOpen':if(!arg2&&['essentials','group'].includes(arg))return readyOpen(arg);break;
   case 'readyTab':if(!arg2&&['essentials','group'].includes(arg))return readySwitch(arg);break;
   case 'readyAddPlace':case 'readyAddTask':case 'readyAddRole':case 'readyCoordination':if(!arg&&!arg2)return readyEdit({readyAddPlace:'place',readyAddTask:'task',readyAddRole:'role',readyCoordination:'coordination'}[name]);break;
@@ -4421,6 +4569,7 @@ if(document.addEventListener){
    case 'jumpToDay':if(indexArg(target.value))jumpToDay(Number(target.value));break;
    case 'experienceTripChanged':experienceTripChanged(target.value);break;
    case 'reviewTripChanged':reviewTripChanged();break;
+   case 'proactiveSetting':if(target.type==='checkbox'&&target.id==='proactive-'+target.dataset.arg)proactiveSet(target.dataset.arg,target.checked);break;
    case 'historyConsent':if(target.type==='checkbox')setPersonalisation(target.checked);break;
   }
  });
@@ -4460,8 +4609,10 @@ if(window.addEventListener){
  // leaving the site starts at neutral entry, never a stale private session.
  window.addEventListener('pageshow',event=>{if(event.persisted)window.location?.reload?.();});
  window.addEventListener('resize',refreshHeaderOffset);
+ window.addEventListener('focus',()=>{if(current==='home'||current==='today')refreshProactiveRegions();});
  window.addEventListener('storage',event=>{
   if(entryPending||inAccountMode()||entryScratch||demoMode||temporaryMode)return;
+  if(event.key===UI_KEY||event.key===STORAGE_KEY||event.key===null){proactiveNotice='';refreshProactiveRegions();}
   if(event.key!==UI_KEY&&event.key!==null)return;
   if(consentUnsaved)return;
   const consent=readUi().personalisationConsent;
