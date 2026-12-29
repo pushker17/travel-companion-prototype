@@ -502,3 +502,14 @@ html[data-theme="dark"] .budget-negative,html[data-theme="dark"] .budget-alert{c
 .readiness-check input{flex:none;margin:4px 0 0;min-width:18px;min-height:18px}
 .budget-editor label:has(input[type="checkbox"]){padding:9px 0;line-height:1.5;min-height:42px}
 .budget-editor input[type="checkbox"]{width:18px;height:18px;vertical-align:middle;margin-right:6px}
+
+/* PR-020A/B — optional platform controls, preserving the original layout. */
+.platform-panel{margin:12px 0;overflow-wrap:anywhere}
+.platform-panel summary{cursor:pointer;min-height:44px;display:list-item;padding:10px 0;font-weight:750}
+.platform-panel summary:focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:6px}
+.platform-panel h3{margin-top:14px}
+.platform-actions{justify-content:flex-start;flex-wrap:wrap;gap:8px}
+.platform-actions .btn,#platformInstall{min-height:44px}
+.platform-connectivity{max-width:1288px;margin:12px auto 0;padding:10px 16px;background:var(--white);border:1px solid var(--line);border-radius:12px;color:var(--ink);font-size:13px;overflow-wrap:anywhere}
+@media(max-width:1340px){.platform-connectivity{margin-inline:14px}}
+@media(display-mode:standalone){.header-inner{padding-top:max(14px,env(safe-area-inset-top))}}
