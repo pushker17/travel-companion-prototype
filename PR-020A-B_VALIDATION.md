@@ -1,63 +1,50 @@
-# PR-020A/B — conditional candidate validation, 29 December 2026
+# PR-020A/B.1 — correction of PR #50, 29 December 2026
 
-**FULL RUN PENDING — do not merge until GitHub required QA passes.**
-Baseline: deployed PR-019 commit `964ee0b5061a27046013e2a1e3ce4d24c5cd80d5`.
-No repository writes, production validation, or device certification.
-Executed checks and scoped evidence:
+**PASS — 178/178 local automated checks, no failures, blocked checks or skipped tests.**
+The original GitHub PR #50 job 162367755077 was 175/178. This document supersedes the earlier conditional validation document. The existing PR is still unmerged; this corrective package has not been uploaded or deployed.
+
+Baseline: `pushker17/travel-companion-prototype` branch `pr-020ab-platform-offline-readiness`, exact commit `cc288a47d60639b6bb355f310f3ef921fcd8863f` (all 28 initially changed GitHub blob hashes matched the local baseline). The production PR-019 remains untouched. The same initial PR-020A/B release marker is retained because this is a pre-merge correction, not an upgrade of an already deployed PWA.
+
+## Corrective findings
+- E2E-038: asynchronous cache reinspection after keyboard reopening of Help intentionally disables the button until the safety check completes. Test waits for enabled state and still asserts data retention, default no cache and keyboard/viewport behavior.
+- E2E-039: browser online reporting can be optimistic on reload. Offline navigation reads the hash-verified cached index, re-verifies its SHA-256 before adding one fixed HTML attribute to the ephemeral response; no cached HTML is mutated, CSP/headers preserved (stale content-size/encoding/validator fields removed), and the platform banner shows actual cache fallback even if navigator.onLine reports true. Reopening online clears the fallback marker. This accurately reports how the document was loaded, not continuous reachability.
+- E2E-044: top-level reader module load and bundled PDF dependency load failures now give reconnect/reopen guidance independently of navigator.onLine; parser-start failures retain support/manual guidance. PDF validation for invalid, corrupt, password-protected, oversize, scanned, or excessive pages continues to use the existing messages. No PDF vendor change, no new network provider or caching scope.
+- Regression tests assert actual fallback marker, online reload clearance, synthetic optimistic navigator status, failed vendor load, successful import after reconnect, unchanged original trip bytes; offline cached HTML tampering is rejected by the extended smoke test. Existing E2E-025 large fixture upload timeout extended to 30 seconds without altering its rejection or storage assertions.
+
+## Executed QA
+Command: `node tools/run-qa.mjs --browser=required`. Local Node.js 24.24.0, Playwright 1.57.0 / Chromium 143.0.7499.0, isolated loopback server (GitHub Pages project subpath); synthetic records only. Completion: 2026-12-29T09:00:21.760Z (371.4s). GitHub workflow uses repository-pinned Playwright 1.62.1; its separate required run is not yet confirmed.
 
 | Stage | Passed | Failed | Blocked | Skipped |
 | --- | ---: | ---: | ---: | ---: |
 | Static | 16 | 0 | 0 | 0 |
 | Existing smoke | 40 | 0 | 0 | 0 |
 | Integration (VM) | 77 | 0 | 0 | 0 |
-| Real browser | 8 | 0 | 37 | 0 |
-| Total | 141 | 0 | 37 | 0 |
+| Real browser | 45 | 0 | 0 | 0 |
+| **Total** | **178** | **0** | **0** | **0** |
 
-The final candidate passed all 133 static, smoke and integration cases. All eight new Chromium scenarios passed across targeted runs; six passed before the final Help status correction, and the affected eviction/reconnection cases were retested after correction. The complete final browser run is not certified. The separate CSV states each result and the provenance of targeted evidence. No assertion that all 178 checks passed or that the release is ready to merge.
+All existing test IDs retained. Required corrective browser results:
+- E2E-025: PASS — Reject non-PDF, oversized, image-only and over-page-limit documents without data writes
+- E2E-038: PASS — Default no worker or offline cache; manifest, Help controls, keyboard access and responsive layouts
+- E2E-039: PASS — Explicit static shell preparation; offline full reload, recovery, navigation and existing data retention
+- E2E-044: PASS — PDF parser remains lazy and online; offline import reports reconnect without mutating trips
 
-## Preservation and scope
+## Preservation, security and size
+- No new files removed, no storage keys, schema, record logic, preferences, account configuration, discovery settings, CSP, HTML design, CSS, worker/vendor PDF library, CI definition or dependency changes.
+- Fixed 10-asset public cache (638,750 uncompressed bytes), only after explicit preparation. No caching PDFs, dynamic/private data, arbitrary URLs, or new cross-scope access. No broad network probe, new permissions or cloud activation.
+- Net change across four application files: 1,744 uncompressed bytes, 648 gzip aggregate bytes. No new runtime dependencies.
+- Existing recovery, cache isolation, record retention, PDF import, budget, readiness, priorities, security and responsive testing passed using synthetic records. Not a comprehensive security audit or verification of a user's personal records.
+- Offline display remains informational; browser/storage support varies. Physical Android/iOS installation and production testing are pending. New PDF imports need the online reader assets; feature is not an app-store release.
 
-- PR-019 app design, storage keys and schema retained. No data migration, personal record caching, connected provider activation, dependency, CI-permission, account configuration, or PDF vendor change.
-- Exact existing CSP retained; opt-in fixed SHA-256 verified shell only (10 public files, 638,055 bytes uncompressed).
-- Corrected stale offline status after browser cache eviction when Help reopens.
-- Offline cache is not a backup. Fresh PDF imports need internet. Android/iOS actual installability and physical-device pilot remain pending; PWA-first, not a native store release.
-- Upload one ZIP on a new branch and run both existing required GitHub workflows; do not merge until every check has passed. After deployment, verify Pages assets and real-device pilot per README. Do not clear site data.
+## Upload only the following seven files to the existing PR #50 branch
 
-## Cases requiring attention
-- E2E-001: blocked — Final full regression still running; result not confirmed.
-- E2E-002: blocked — Final full regression still running; result not confirmed.
-- E2E-003: blocked — Final full regression still running; result not confirmed.
-- E2E-004: blocked — Final full regression still running; result not confirmed.
-- E2E-005: blocked — Final full regression still running; result not confirmed.
-- E2E-006: blocked — Final full regression still running; result not confirmed.
-- E2E-007: blocked — Final full regression still running; result not confirmed.
-- E2E-008: blocked — Final full regression still running; result not confirmed.
-- E2E-009: blocked — Final full regression still running; result not confirmed.
-- E2E-010: blocked — Final full regression still running; result not confirmed.
-- E2E-011: blocked — Final full regression still running; result not confirmed.
-- E2E-012: blocked — Final full regression still running; result not confirmed.
-- E2E-013: blocked — Final full regression still running; result not confirmed.
-- E2E-014: blocked — Final full regression still running; result not confirmed.
-- E2E-015: blocked — Final full regression still running; result not confirmed.
-- E2E-016: blocked — Final full regression still running; result not confirmed.
-- E2E-017: blocked — Final full regression still running; result not confirmed.
-- E2E-018: blocked — Final full regression still running; result not confirmed.
-- E2E-019: blocked — Final full regression still running; result not confirmed.
-- E2E-020: blocked — Final full regression still running; result not confirmed.
-- E2E-021: blocked — Final full regression still running; result not confirmed.
-- E2E-022: blocked — Final full regression still running; result not confirmed.
-- E2E-023: blocked — Final full regression still running; result not confirmed.
-- E2E-024: blocked — Final full regression still running; result not confirmed.
-- E2E-025: blocked — Final full regression still running; result not confirmed.
-- E2E-026: blocked — Final full regression still running; result not confirmed.
-- E2E-027: blocked — Final full regression still running; result not confirmed.
-- E2E-028: blocked — Final full regression still running; result not confirmed.
-- E2E-029: blocked — Final full regression still running; result not confirmed.
-- E2E-030: blocked — Final full regression still running; result not confirmed.
-- E2E-031: blocked — Final full regression still running; result not confirmed.
-- E2E-032: blocked — Final full regression still running; result not confirmed.
-- E2E-033: blocked — Final full regression still running; result not confirmed.
-- E2E-034: blocked — Final full regression still running; result not confirmed.
-- E2E-035: blocked — Final full regression still running; result not confirmed.
-- E2E-036: blocked — Final full regression still running; result not confirmed.
-- E2E-037: blocked — Final full regression still running; result not confirmed.
+- `js/app.js`
+- `js/pdf-import.mjs`
+- `js/platform.js`
+- `sw.js`
+- `tests/pr020-platform-smoke-test.js`
+- `tests/qa/browser.cjs`
+- `PR-020A-B_VALIDATION.md`
+
+Do not create a new pull request or upload the ZIP directly. Upload each extracted file at the exact path (all directories already exist); replace the existing versions. Do not upload the separate CSV, vendor files or any data. Use the existing two GitHub testing workflows, and require all 178 checks to pass with no blocked/skipped tests. Only then merge. Check live Pages and actual devices with disposable records after deployment; do not clear browser storage. If branch or main advanced, compare before applying. See the original PR-020A/B README for pilot/rollback guidance.
+
+The separate CSV is the final measured local test report.
