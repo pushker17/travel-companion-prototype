@@ -128,5 +128,103 @@ test('E2E-037','negative','Proactive / stale storage','External record change re
  assert.equal(await h.raw(),changed);
 });
 
+/* PR-020A/B: real service-worker loading, isolated GitHub Pages-style subpath. */
+const platformStatus=h=>h.page.locator('#platformStatus');
+async function openPlatform(h){
+ await h.page.getByRole('button',{name:'Help and application tour',exact:true}).click();
+ const panel=h.page.locator('#platformPanel');
+ if(!(await panel.getAttribute('open')!==null))await panel.locator('summary').click();
+ await platformStatus(h).waitFor({state:'visible'});
+}
+async function closePlatform(h){await h.page.locator('#helpCenter').getByRole('button',{name:'Close',exact:true}).click();await h.page.locator('#helpCenter').waitFor({state:'hidden'})}
+async function waitStatus(h,re,timeout=30000){await h.page.waitForFunction(({source,flags})=>new RegExp(source,flags).test(document.querySelector('#platformStatus')?.textContent||''),{source:re.source,flags:re.flags},{timeout});}
+const cachePrefix='travel-companion-public-shell:';
+async function offlineCache(h){
+ return h.page.evaluate(async prefix=>{
+  const base=new URL('./',location.href).href;
+  const names=(await caches.keys()).filter(n=>n.startsWith(prefix+base+':'));
+  const urls=[];for(const n of names)for(const k of await (await caches.open(n)).keys())urls.push(k.url);
+  return {names,urls:urls.sort(),base};
+ },cachePrefix);
+}
+async function preparePlatform(h){
+ await openPlatform(h);await waitStatus(h,/Offline access is not prepared/);await h.page.locator('#platformPrepare').click();
+ await waitStatus(h,/Offline package ready on this browser/);await h.page.waitForFunction(()=>!!navigator.serviceWorker.controller,{}, {timeout:30000});
+}
+test('E2E-038','positive','Platform / opt-in & accessibility','Default no worker or offline cache; manifest, Help controls, keyboard access and responsive layouts',async h=>{
+ const raw=await h.seed();assert.equal((await offlineCache(h)).names.length,0);assert.equal(await h.page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration(location.href))),false);
+ await openPlatform(h);await waitStatus(h,/Offline access is not prepared/);
+ assert.match(await h.page.locator('#platformPanel').innerText(),/installation does not transfer your trips/);
+ assert.equal(await h.page.locator('link[rel=manifest]').getAttribute('href'),'manifest.webmanifest?v=pr020ab');
+ for(const width of [320,390,768,1280]){
+  await h.page.setViewportSize({width,height:820});
+  const geometry=await h.page.locator('#helpCenter').evaluate(el=>({within:el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth+1,overflow:el.scrollWidth>el.clientWidth+1}));
+  assert.equal(geometry.within,true,'dialog outside viewport '+width);assert.equal(geometry.overflow,false,'dialog overflow '+width);
+ }
+ const summary=h.page.locator('#platformPanel summary');await summary.focus();await h.page.keyboard.press('Enter');assert.equal(await h.page.locator('#platformPanel').getAttribute('open'),null);
+ await h.page.keyboard.press('Enter');assert.notEqual(await h.page.locator('#platformPanel').getAttribute('open'),null);
+ assert.equal(await h.page.locator('#platformPrepare').isEnabled(),true);assert.equal(await h.raw(),raw);
+ await closePlatform(h);assert.equal((await offlineCache(h)).names.length,0);
+});
+test('E2E-039','positive','Offline / saved workspace','Explicit static shell preparation; offline full reload, recovery, navigation and existing data retention',async h=>{
+ await h.seed();await h.budget();await h.ready();await cueEnable(h);const raw=await h.raw(),meta=await h.page.evaluate(k=>localStorage.getItem(k),UI);
+ await preparePlatform(h);
+ const {base,names,urls}=await offlineCache(h);assert.ok(base.endsWith('/travel-companion-prototype/'));assert.deepEqual(names,[cachePrefix+base+':pr020ab']);assert.equal(urls.length,10);assert.ok(urls.every(u=>u.startsWith(base)));assert.ok(urls.some(u=>u.endsWith('/index.html')));
+ assert.ok(urls.every(u=>!/pdf-import|vendor|api\/|backup|private/i.test(u)));
+ assert.equal(await h.raw(),raw);assert.equal(await h.page.evaluate(k=>localStorage.getItem(k),UI),meta);
+ await closePlatform(h);await h.page.context().setOffline(true);
+ await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').waitFor();assert.match(await h.txt(),/Pilot release PR-020A\/B/);
+ assert.equal(await h.page.locator('#platformConnectivity').isVisible(),true);
+ await h.act('entryRecover').click();assert.match(await h.txt(),/QA Goa/);assert.equal(await h.raw(),raw);
+ for(const p of ['today','trip','explore','help','priorities','journeys','review','privacy','home']){await h.nav(p);assert.ok(await h.main.locator('h2').first().isVisible(),p+' offline');}
+ assert.match(await h.txt(),/QA Goa/);assert.equal(await h.raw(),raw);
+ // Explicit offline local edits remain local and survive reopening.
+ await h.nav('trip');await h.act('setTripView','settings').click();await h.fill({tripName:'QA offline name'});await h.act('savePlannerProfile').click();
+ assert.equal((await h.saved()).trip.name,'QA offline name');
+ const after=await h.raw();await h.page.context().setOffline(false);await h.page.reload();await h.act('entryRecover').click();assert.equal(await h.raw(),after);
+ assert.deepEqual((await h.saved()).priorities,JSON.parse(raw).priorities);
+});
+test('E2E-040','positive','Offline / removal','Remove only app public cache and registration; unrelated cache, saved records and preferences untouched',async h=>{
+ const raw=await h.seed();await h.page.evaluate(async()=>{await caches.open('other-project-cache');await caches.open('travel-companion-public-shell:'+location.origin+'/other-project/:older')});
+ const meta=await h.page.evaluate(k=>localStorage.getItem(k),UI);await preparePlatform(h);
+ await h.page.locator('#platformRemove').click();await waitStatus(h,/Public offline files removed/);
+ assert.equal((await offlineCache(h)).names.length,0);assert.equal(await h.raw(),raw);assert.equal(await h.page.evaluate(k=>localStorage.getItem(k),UI),meta);
+ assert.ok((await h.page.evaluate(()=>caches.keys())).includes('other-project-cache'));assert.ok((await h.page.evaluate(()=>caches.keys())).some(n=>n.endsWith('/other-project/:older')));
+ assert.equal(await h.page.locator('#platformPrepare').isDisabled(),true);await closePlatform(h);
+ await h.page.reload();await h.act('entryRecover').click();assert.equal(await h.raw(),raw);assert.equal(await h.page.evaluate(()=>!!navigator.serviceWorker.controller),false);
+});
+test('E2E-041','negative','Offline / scope','No fallback for query variants, private-like paths or another project; fixed cache entries unchanged',async h=>{
+ const raw=await h.seed();await preparePlatform(h);const before=await offlineCache(h);await closePlatform(h);
+ await h.page.context().setOffline(true);
+ for(const target of [before.base+'?private=synthetic',before.base+'api/private-qa',new URL('/other-project/',before.base).href]){
+  const other=await h.page.context().newPage();try{await assert.rejects(other.goto(target,{timeout:7000}),/ERR_|Navigation|Timeout/);}finally{await other.close();}
+ }
+ assert.deepEqual(await offlineCache(h),before);assert.equal(await h.raw(),raw);await h.page.context().setOffline(false);
+});
+test('E2E-042','negative','Offline / eviction','Missing cached asset is not reported ready and cannot overwrite other records',async h=>{
+ const raw=await h.seed();await preparePlatform(h);await h.page.evaluate(async prefix=>{const n=(await caches.keys()).find(k=>k.startsWith(prefix+new URL('./',location.href).href+':'));const c=await caches.open(n);const key=(await c.keys()).find(k=>k.url.includes('styles.css'));await c.delete(key);},cachePrefix);
+ await closePlatform(h);await openPlatform(h);await waitStatus(h,/Offline files are incomplete/);assert.equal(await h.page.locator('#platformPrepare').isDisabled(),true);assert.equal(await h.page.locator('#platformRemove').isVisible(),true);assert.equal(await h.raw(),raw);
+ await h.page.locator('#platformRemove').click();await waitStatus(h,/Public offline files removed/);assert.equal((await offlineCache(h)).names.length,0);
+});
+test('E2E-043','negative','Offline / disconnected before setup','No preparation while already offline; reconnect enables opt-in without any automatic registration',async h=>{
+ const raw=await h.seed();await h.page.context().setOffline(true);await openPlatform(h);await waitStatus(h,/Device reports offline/);
+ assert.equal(await h.page.locator('#platformPrepare').isDisabled(),true);assert.equal(await h.page.locator('#platformConnectivity').isVisible(),true);assert.equal((await offlineCache(h)).names.length,0);
+ await h.page.context().setOffline(false);await waitStatus(h,/Offline access is not prepared/);assert.equal(await h.page.locator('#platformPrepare').isEnabled(),true);assert.equal(await h.raw(),raw);
+ assert.equal(await h.page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration(location.href))),false);
+});
+test('E2E-044','negative','Offline / PDF boundary','PDF parser remains lazy and online; offline import reports reconnect without mutating trips',async h=>{
+ const raw=await h.seed();await preparePlatform(h);await closePlatform(h);await h.page.context().setOffline(true);await h.page.reload();await h.act('entryRecover').click();
+ await h.nav('trip');await h.act('setTripView','settings').click();await h.act('pdfImportOpen').click();assert.match(await h.page.locator('#pdfImportRegion').innerText(),/offline app package does not include new PDF imports/);
+ await h.page.locator('#pdfImportFile').setInputFiles({name:'offline-qa.pdf',mimeType:'application/pdf',buffer:textPdf(simple)});
+ await h.page.waitForFunction(()=>!!document.querySelector('#pdfImportRegion [role=alert]'),{},{timeout:25000});
+ assert.match(await h.page.locator('#pdfImportRegion [role=alert]').innerText(),/Reconnect and retry/);assert.equal(await h.raw(),raw);
+ await h.page.context().setOffline(false);await h.act('pdfImportCancel').click();await h.page.reload();await h.act('entryRecover').click();await expectPdf(h);await h.act('pdfImportCancel').click();assert.equal(await h.raw(),raw);
+});
+test('E2E-045','negative','Platform / browser fallback','Unavailable service worker API gracefully preserves the full online experience',async h=>{
+ await h.page.addInitScript(()=>Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:undefined}));await h.page.reload();
+ const raw=await h.seed();await openPlatform(h);await waitStatus(h,/Offline preparation is not available/);assert.equal(await h.page.locator('#platformPrepare').isDisabled(),true);assert.equal(await h.page.locator('#platformRemove').isVisible(),false);
+ await closePlatform(h);await h.nav('priorities');assert.match(await h.txt(),/QA family call/);assert.equal(await h.raw(),raw);
+});
+
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}
-(async()=>{const {chromium}=require('playwright');const base=new URL(process.env.BASE_URL||'http://127.0.0.1:8765/');if(base.protocol!=='http:'||!['localhost','127.0.0.1'].includes(base.hostname)||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('QA uses only an isolated local server.');const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});let failures=0;try{for(const {fn,...meta} of cases){const start=Date.now();let context,status='passed',detail='';try{context=await browser.newContext({viewport:{width:1280,height:900},timezoneId:['E2E-020','E2E-021'].includes(meta.id)?'America/New_York':'Asia/Kolkata',serviceWorkers:'block',acceptDownloads:false});const page=await context.newPage();page.setDefaultTimeout(6500);const errors=[],external=[],policy=[];await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin===base.origin||url.protocol==='data:')return route.continue();external.push(url.origin);return route.abort()});page.on('pageerror',e=>errors.push(e.message));await page.exposeFunction('qaPolicy',m=>policy.push(m));await page.addInitScript(()=>document.addEventListener('securitypolicyviolation',e=>window.qaPolicy(e.violatedDirective)));await page.clock.setFixedTime(new Date('2027-01-11T04:45:00Z'));const h=helpers(page);await page.goto(base.href);await fn(h);h.verify();assert.deepEqual(errors,[],'uncaught browser application errors');assert.deepEqual(external,[],'unexpected outbound requests');assert.deepEqual(policy,[],'unexpected CSP violations')}catch(e){status='failed';detail=String(e?.stack||e).slice(0,2500);failures++}finally{await context?.close()}console.log('QA_CASE '+JSON.stringify({...meta,status,durationMs:Date.now()-start,detail}));}console.log('Browser scenarios: '+(cases.length-failures)+'/'+cases.length+' passed');process.exitCode=failures?1:0}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{const {chromium}=require('playwright');const base=new URL(process.env.BASE_URL||'http://127.0.0.1:8765/');if(base.protocol!=='http:'||!['localhost','127.0.0.1'].includes(base.hostname)||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('QA uses only an isolated local server.');const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});let failures=0;try{for(const {fn,...meta} of cases){const start=Date.now();let context,status='passed',detail='';try{context=await browser.newContext({viewport:{width:1280,height:900},timezoneId:['E2E-020','E2E-021'].includes(meta.id)?'America/New_York':'Asia/Kolkata',serviceWorkers:Number(meta.id.split('-')[1])>=38?'allow':'block',acceptDownloads:false});const page=await context.newPage();page.setDefaultTimeout(6500);if(Number(meta.id.split('-')[1])>=38)page.setDefaultNavigationTimeout(20000);const errors=[],external=[],policy=[];await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin===base.origin||url.protocol==='data:')return route.continue();external.push(url.origin);return route.abort()});page.on('pageerror',e=>errors.push(e.message));await page.exposeFunction('qaPolicy',m=>policy.push(m));await page.addInitScript(()=>document.addEventListener('securitypolicyviolation',e=>window.qaPolicy(e.violatedDirective)));await page.clock.setFixedTime(new Date('2027-01-11T04:45:00Z'));const h=helpers(page);await page.goto(Number(meta.id.split('-')[1])>=38?new URL('travel-companion-prototype/',base.href).href:base.href);await fn(h);h.verify();assert.deepEqual(errors,[],'uncaught browser application errors');assert.deepEqual(external,[],'unexpected outbound requests');assert.deepEqual(policy,[],'unexpected CSP violations')}catch(e){status='failed';detail=String(e?.stack||e).slice(0,2500);failures++}finally{await context?.close()}console.log('QA_CASE '+JSON.stringify({...meta,status,durationMs:Date.now()-start,detail}));}console.log('Browser scenarios: '+(cases.length-failures)+'/'+cases.length+' passed');process.exitCode=failures?1:0}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
