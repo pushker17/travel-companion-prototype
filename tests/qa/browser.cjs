@@ -155,7 +155,7 @@ test('E2E-038','positive','Platform / opt-in & accessibility','Default no worker
  const raw=await h.seed();assert.equal((await offlineCache(h)).names.length,0);assert.equal(await h.page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration(location.href))),false);
  await openPlatform(h);await waitStatus(h,/Offline access is not prepared/);
  assert.match(await h.page.locator('#platformPanel').innerText(),/installation does not transfer your trips/);
- assert.equal(await h.page.locator('link[rel=manifest]').getAttribute('href'),'manifest.webmanifest?v=pr023a1');
+ assert.equal(await h.page.locator('link[rel=manifest]').getAttribute('href'),'manifest.webmanifest?v=pr021d1');
  for(const width of [320,390,768,1280]){
   await h.page.setViewportSize({width,height:820});
   const geometry=await h.page.locator('#helpCenter').evaluate(el=>({within:el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth+1,overflow:el.scrollWidth>el.clientWidth+1}));
@@ -176,14 +176,14 @@ test('E2E-038','positive','Platform / opt-in & accessibility','Default no worker
 test('E2E-039','positive','Offline / saved workspace','Explicit static shell preparation; offline full reload, recovery, navigation and existing data retention',async h=>{
  await h.seed();await h.budget();await h.ready();await cueEnable(h);const raw=await h.raw(),meta=await h.page.evaluate(k=>localStorage.getItem(k),UI);
  await preparePlatform(h);
- const {base,names,urls}=await offlineCache(h);assert.ok(base.endsWith('/travel-companion-prototype/'));assert.deepEqual(names,[cachePrefix+base+':pr023a1']);assert.equal(urls.length,10);assert.ok(urls.every(u=>u.startsWith(base)));assert.ok(urls.some(u=>u.endsWith('/index.html')));
+ const {base,names,urls}=await offlineCache(h);assert.ok(base.endsWith('/travel-companion-prototype/'));assert.deepEqual(names,[cachePrefix+base+':pr021d1']);assert.equal(urls.length,10);assert.ok(urls.every(u=>u.startsWith(base)));assert.ok(urls.some(u=>u.endsWith('/index.html')));
  assert.ok(urls.every(u=>!/pdf-import|vendor|api\/|backup|private/i.test(u)));
  assert.equal(await h.raw(),raw);assert.equal(await h.page.evaluate(k=>localStorage.getItem(k),UI),meta);
  await closePlatform(h);
  // Browsers may report online while a navigation actually falls back to cache.
  await h.page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true}));
  await h.page.context().setOffline(true);
- await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').waitFor();assert.match(await h.txt(),/Pilot release PR-023A\.1/);
+ await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').waitFor();assert.match(await h.txt(),/Pilot release PR-021D\.1/);
  assert.equal(await h.page.evaluate(()=>navigator.onLine),true);
  assert.equal(await h.page.locator('html').getAttribute('data-offline-shell'),'true');
  await h.page.locator('#platformConnectivity').waitFor({state:'visible'});
@@ -350,6 +350,24 @@ test('E2E-058','positive','Mock / mobile','Narrow viewport renders synthetic res
  await h.dialog('confirm',/Start a local synthetic Mappls preview/i,true,()=>h.act('discoveryFindRegions').click());await h.act('discoverySelectRegion','mock_region_goa').click();await h.act('discoveryFindPlaces').click();await h.act('discoveryMockDetails').waitFor();
  assert.ok(await h.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  await h.nav('privacy');await h.nav('explore');await h.main.getByText('Live destination discovery',{exact:true}).click();assert.equal(await h.page.locator('#discoveryInvite').count(),1);assert.equal(await h.act('discoveryMockDetails').count(),0);assert.equal(await h.raw(),raw);
+});
+
+/* PR-021D.1 synthetic quote + review and mobile UI. */
+test('E2E-059','positive','PDF / tax','Supplier subtotal and TCS-inclusive quote separated; discrepancy acknowledged, no payment fabricated',async h=>{
+ const raw=await h.seed();const pdf=[['Travel Dates Mar 10, 2027 - Mar 12, 2027','Destination QA Island','Number of Travellers 3','Price Quote','1 Hotels INR 100.00','2 Activities INR 200.00','3 Total INR 299.00','Note:','Your total amount including TCS is INR 305.00.','Day 1: QA Tour']];
+ await expectPdf(h,textPdf(pdf));assert.equal(await h.page.locator('#pdfBudgetTotal').inputValue(),'305.00');assert.match(await h.page.locator('#pdfBudgetComparison').innerText(),/1\.00.*305\.00/);
+ await h.page.locator('#pdfBudgetAck').check();await h.dialog('confirm',/Create this new trip/i,true,()=>h.act('pdfImportCreate').click());const p=(await h.saved()).trip.budgetPlan;assert.equal(p.total,30500);assert.equal(p.baseline.known,30600);assert.ok(p.entries.every(e=>e.paid===null));assert.equal(p.entries.length,3);assert.notEqual(await h.raw(),raw);
+ await h.openBudget();assert.match(await h.txt(),/305\.00/);assert.match(await h.txt(),/Budget breakdown/);assert.equal(await h.main.locator('.budget-cost-records').getAttribute('open'),null);
+ await h.nav('explore');assert.equal(await h.main.locator('.budget-summary').count(),0);
+});
+test('E2E-060','positive','Legacy package / mobile','Old PDF budget reconciled explicitly in place, category coverage survives refresh',async h=>{
+ const f=fixture();f.trip.pdfImportFingerprint='b'.repeat(64);f.trip.budgetPlan={version:1,currency:'INR',total:30000,originalTotal:30000,reserve:0,entries:[{id:'hotel-cost',label:'Hotels',category:'stay',date:'',link:'',anchor:'',estimate:30000,paid:10000,refund:0,status:'open',basis:null}],options:[],baseline:null,reference:false};
+ await h.seed(f);await h.openBudget();await h.act('budgetPackage').click();await h.fill({packageBase:'299',packageInclusive:'305'});await h.sel({'packageCover-0':'hotel-cost'});await h.page.locator('#packageAddTcs').check();await h.page.locator('#packageSetLimit').check();
+ await h.dialog('confirm',/estimated TCS cost/i,true,()=>h.btn('Save').click());const p=(await h.saved()).trip.budgetPlan;assert.equal(p.entries.length,2);assert.deepEqual(p.entries[0],f.trip.budgetPlan.entries[0]);assert.equal(p.packageReview.coverage.length,1);assert.equal(p.baseline.known,30600);
+ await h.page.reload();await h.act('entryRecover').click();await h.openBudget();assert.match(await h.txt(),/1 itinerary item\(s\) covered/);for(const width of [320,390,768,1280]){await h.page.setViewportSize({width,height:839});assert.ok(await h.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
+});
+test('E2E-061','positive','Explore / budget UX','Explore discovery and saved places remain available without displaying budget',async h=>{
+ const raw=await h.seed();await h.budget();const before=await h.raw();await h.nav('explore');assert.equal(await h.main.locator('.budget-summary').count(),0);assert.ok(await h.main.locator('#exploreDestination').isVisible());assert.ok(await h.main.getByRole('button',{name:/Saved places/}).isVisible());await h.nav('trip');assert.ok(await h.act('budgetOpen').isVisible());assert.equal(await h.raw(),before);assert.notEqual(raw,before);
 });
 
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}
