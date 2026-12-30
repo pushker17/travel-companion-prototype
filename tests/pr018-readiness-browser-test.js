@@ -21,10 +21,10 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Readiness width '+width);}
   await main.getByRole('button',{name:'← My trip',exact:true}).click();assert.match(await main.innerText(),/Trip readiness/);await click('budgetOpen');await click('budgetSetup');
   await page.locator('#budgetCurrency').selectOption('INR');await page.locator('#budgetTotal').fill('40000');await page.locator('#budgetReserve').fill('2000');await save();
-  assert.equal(await main.getByText('Total budget',{exact:true}).count(),1,'no repeated detailed budget metrics');
+  assert.equal(await main.getByText('Budget limit',{exact:true}).count(),1,'no repeated detailed budget metrics');
   await click('budgetLink');assert.equal(await page.locator('#budgetCategory').inputValue(),'stay','hotel check-in default');await click('budgetCancel');
   page.once('dialog',d=>d.accept());await click('exitSample');assert.equal(await page.evaluate(k=>localStorage.getItem(k),K),null);
-  assert.match(await main.innerText(),/Pilot release PR-021D\.4/);assert.deepEqual(errors,[]);assert.deepEqual(network,[]);assert.deepEqual(policy,[]);
+  assert.match(await main.innerText(),/Pilot release PR-021D\.5/);assert.deepEqual(errors,[]);assert.deepEqual(network,[]);assert.deepEqual(policy,[]);
   console.log('PR-018A/B local browser acceptance passed.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
