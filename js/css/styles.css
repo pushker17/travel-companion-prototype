@@ -588,3 +588,14 @@ html[data-theme="dark"] .budget-negative,html[data-theme="dark"] .budget-alert{c
 .budget-page .budget-cost>.row>b{overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums}
 .budget-page .journey-budget-breakdown,.trip-cost-review .journey-budget-review{margin-top:12px}
 .budget-page .budget-advanced>summary{min-height:44px;cursor:pointer;font-weight:700}
+
+/* PR-021D.5: one budget management disclosure, no analysis card. */
+.budget-page .budget-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:8px}
+.budget-page .budget-actions>.btn,.budget-page .budget-actions>.budget-advanced{width:100%;min-width:0}
+.budget-page .budget-actions>.budget-advanced{margin:0;padding:0;border:0;background:transparent}
+.budget-page .budget-actions>.budget-advanced[open]{grid-column:1/-1}
+.budget-page .budget-advanced>summary.btn{display:block;text-align:center;box-sizing:border-box;width:100%;overflow-wrap:anywhere}
+.budget-page .budget-advanced>summary.btn::marker{content:''}
+.budget-management{display:grid;gap:8px;margin-top:8px;padding:10px;border:1px solid var(--line,#d3dbdf);border-radius:12px}
+.budget-management>.btn,.budget-management details .btn{margin:3px 0}
+.budget-management details>summary{min-height:44px;cursor:pointer;font-weight:700}
