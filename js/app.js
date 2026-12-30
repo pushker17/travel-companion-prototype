@@ -3563,18 +3563,20 @@ function uxSetReviewMode(mode){
 /* PR-021D.4: travel-cost overview first; all optional planning details stay available. */
 function budgetMetric(label,value,css=''){return '<div class="budget-metric '+css+'"><small>'+esc(label)+'</small><b>'+esc(value.replace(/\u00a0/g,' '))+'</b></div>';}
 function budgetButton(action,label,arg='',primary=false){return '<button type="button" class="btn '+(primary?'primary':'')+'" data-action="'+action+'" data-arg="'+esc(arg)+'">'+esc(label)+'</button>';}
+/* PR-021D.5: one travel-cost summary. An incomplete forecast cannot promise savings. */
 function budgetMetrics(p,m,full=false,t=null){
- const money=x=>budgetMoney(x,p.currency),partial=m.unknown||m.orphan.length||m.actualUnknown,q=p.packageReview;
+ const money=x=>budgetMoney(x,p.currency),partial=!!(m.unknown||m.orphan.length||m.actualUnknown),comparisonPending=partial||!p.entries.length;
  const planned=budgetMetric(m.final?'Total trip cost':'Estimated trip cost',money(m.projected));
  const spent=budgetMetric('Spent so far',money(m.spent));
  const due=budgetMetric('Estimated amount to pay',money(m.remaining));
- const primary=m.final?planned:planned+spent+due;
+ const variance=m.final?budgetMetric(m.balance<0?'Above budget':m.balance===0?'On budget':'Saved vs budget',money(Math.abs(m.balance)),m.balance<0?'budget-negative':''):
+  m.balance<0?budgetMetric(comparisonPending?'Known estimate over budget':'Expected over budget',money(-m.balance),'budget-negative'):
+  comparisonPending?budgetMetric('Budget comparison','Pending cost review'):
+  budgetMetric(m.balance===0?'Expected on budget':'Expected under budget',money(m.balance));
+ const primary=budgetMetric('Budget limit',money(p.total))+(m.final?planned:planned+spent+due)+variance;
  const overLimit=m.balance<0?(m.final?'Trip cost is ':'Estimate is ')+esc(money(-m.balance))+' above your spending limit.':'';
- const quote=q&&(q.inclusive||q.base)?'<div class="budget-quote"><small>Supplier quoted package'+(q.inclusive?' (including TCS)':'')+'</small><b>'+esc(money(q.inclusive||q.base).replace(/\u00a0/g,' '))+'</b>'+(q.base&&q.selectedBase!==null&&q.base!==q.selectedBase?'<small>Selected costs differ from quoted subtotal by '+esc(money(Math.abs(q.selectedBase-q.base)))+'. Review package pricing.</small>':'')+'</div>':'';
- const detail='<details class="journey-budget-calculation"><summary>Detailed budget analysis</summary>'+quote+'<div class="budget-metrics">'+budgetMetric('Total budget',money(p.total))+budgetMetric('Recorded spend',money(m.spent))+budgetMetric('Known remaining estimate',money(m.remaining))+budgetMetric('Reserve (within budget)',money(p.reserve))+budgetMetric('Budget left after recorded payments',money(m.unspent),m.unspent<0?'budget-negative':'')+budgetMetric(partial?'Provisional projected left after reserve':'Projected left after reserve',money(m.available),m.available<0?'budget-negative':'')+budgetMetric('Known projected cost',money(m.projected))+'</div>'+(overLimit?'<p class="budget-alert">'+overLimit+'</p>':'')+'<p class="muted">'+m.unsettled+' unsettled cost(s) · '+m.actualUnknown+' actual payment amount(s) not entered. Forecast calculation &amp; unsettled records are estimates, not verified bookings.</p>'+
- '<details class="journey-budget-breakdown"><summary>Costs by recorded date</summary><p class="muted">Dates reflect recorded payment or linked trip dates, not necessarily the day you travel. Unassigned dates appear as Undated.</p>'+Object.entries(m.days).sort(([a],[b])=>a.localeCompare(b)).map(([d,a])=>'<div class="budget-line"><b>'+esc(d)+'</b><span>Paid '+esc(money(a.actual))+' · Estimate '+esc(money(a.forecast))+(a.unknown?' · '+a.unknown+' to review':'')+'</span></div>').join('')+'</details></details>';
- return '<div class="journey-budget-summary">'+'<div class="budget-metrics">'+(full?primary:m.final?planned:planned+spent)+'</div>'+
- (m.unknown||m.orphan.length||m.actualUnknown||(!full&&overLimit)?'<p class="'+(!full&&overLimit?'budget-alert':'muted')+'" role="status">'+(!full&&overLimit?overLimit+' ':'')+(m.unknown||m.orphan.length?'Review '+(m.unknown+m.orphan.length)+' cost(s). Forecast is incomplete. ':'')+(m.actualUnknown?'Some payments have not been entered.':'')+'</p>':'')+(full?detail:'')+'</div>';
+ return '<div class="journey-budget-summary"><div class="budget-metrics">'+(full?primary:m.final?planned:planned+spent)+'</div>'+
+ (m.unknown||m.orphan.length||m.actualUnknown||(!full&&overLimit)?'<p class="'+(!full&&overLimit?'budget-alert':'muted')+'" role="status">'+(!full&&overLimit?overLimit+' ':'')+(m.unknown||m.orphan.length?'Review '+(m.unknown+m.orphan.length)+' cost(s). Forecast is incomplete. ':'')+(m.actualUnknown?'Some payments have not been entered.':'')+'</p>':'')+'</div>';
 }
 function budgetSummary(t,activities,editable=true){
  if(!t.budgetPlan)return editable?'<section class="card budget-summary"><div class="row ux-wrap"><div><h3>Trip budget</h3><small>Set an optional budget and track costs as you plan.</small></div>'+budgetButton('budgetOpen','Set budget','',true)+'</div></section>':'';
@@ -3591,7 +3593,7 @@ function budgetReview(t,activities){
  const comparison='<details class="journey-budget-review"><summary>Original budget and saved estimate</summary><div class="budget-metrics">'+(!m.final?budgetMetric('Original trip budget',money(p.originalTotal)):'')+budgetMetric('Current spending limit',money(p.total))+budgetMetric('Saved trip estimate',p.baseline?money(p.baseline.known):'Not saved')+(m.final&&p.baseline&&p.baseline.unknown===0?budgetMetric(m.spent<=p.baseline.known?'Under saved estimate':'Above saved estimate',money(Math.abs(m.spent-p.baseline.known)),m.spent>p.baseline.known?'budget-negative':''):'')+'</div>'+
  (p.baseline?'<p class="muted">Estimate saved '+esc(p.baseline.at.slice(0,10))+'. '+(p.baseline.unknown?p.baseline.unknown+' cost(s) were unknown when saved.':'')+'</p>':'<p class="muted">No earlier estimate saved.</p>')+'</details>';
  return '<section class="card budget-summary trip-cost-review"><h3>Budget review</h3><div class="budget-metrics">'+headline+'</div><p class="muted">'+status+'</p>'+
- '<details><summary>Where you spent</summary>'+Object.entries(BUDGET_CATEGORIES).map(([k,l])=>'<div class="budget-line"><b>'+l+'</b><span>Paid '+esc(money(m.categories[k].actual))+(p.baseline?' · Saved estimate '+esc(money(p.baseline.categories[k])):'')+'</span></div>').join('')+'</details>'+comparison+'</section>';
+ '<details><summary>Where you spent</summary>'+Object.entries(BUDGET_CATEGORIES).map(([k,l])=>'<div class="budget-line"><b>'+l+'</b><span>Paid '+esc(money(m.categories[k].actual))+'</span></div>').join('')+'</details>'+comparison+'</section>';
 }
 function budgetAvailable(){return !entryPending&&!accountBusy()&&(!storageReadFailed||demoMode||temporaryMode||inAccountMode());}
 function budgetSignature(){return JSON.stringify([state.trip.id,state.trip.budgetPlan||null,budgetLinks(state.trip,state.activities)]);}
@@ -3643,7 +3645,7 @@ function budgetForm(){
  if(mode==='choose')return '<section class="card budget-editor"><div class="row ux-wrap"><h3>Add expense</h3>'+budgetButton('budgetCancel','Cancel')+'</div><p>What would you like to do?</p><div class="budget-choice">'+(budgetParentCandidates(p).length?budgetButton(key?'budgetPayLinked':'budgetPay','Record payment',key,true):'')+budgetButton(key?'budgetLink':'budgetAdd','Add extra expense',key)+ (budgetParentCandidates(p).length?budgetButton('budgetRevise','Revise an existing estimate'):'')+'</div></section>';
  let body='',heading='';
  if(mode==='setup'){
-  heading=p?'Edit allocation':'Set your trip budget';
+  heading=p?'Edit budget limit':'Set your trip budget';
   body=(p?'<p>Currency: <b>'+p.currency+'</b> (fixed for this budget). Original allocation is retained for the review.</p>':budgetSelect('budgetCurrency','Currency',Object.keys(BUDGET_CURRENCIES).map(x=>[x,x]),c))+
    budgetField('budgetTotal','Total budget',money(p?.total),'text',num)+budgetField('budgetReserve','Reserve within budget (optional)',money(p?.reserve),'text',num)+'<p class="muted">Reserve is a buffer, not an expense. All amounts use this currency and cover only the trip share you choose to track. Do not enter payment or account details.</p>'+budgetRefs(p);
  }else if(['pay','payLinked','reclass','revise'].includes(mode)){
@@ -3835,6 +3837,13 @@ function budgetRecordMarkup(t,activities,p,e,m,linkLabels,money){
  (!budgetEditor?'<div class="row ux-wrap">'+budgetButton('budgetEdit','Edit',e.id)+(review?budgetButton('budgetConfirmFinalCost','Confirm final cost',e.id):'')+(!isPayment&&budgetParentCandidates(p).some(x=>x.id===e.id)&&p.entries.length<BUDGET_LIMIT?budgetButton('budgetPay','Record payment',e.id):'')+(budgetCanReclassify(p,e)?budgetButton('budgetReclass',isPayment?'Change estimate':'Reclassify as payment',e.id):'')+(isPayment?budgetButton('budgetDetachPayment','Treat as extra expense',e.id):'')+(!isPayment&&e.basis&&e.estimate!==null&&budgetCanCompare(p,e)&&!m.orphan.some(x=>x.id===e.id)&&p.options.length<BUDGET_OPTION_LIMIT?budgetButton('budgetCompare','Compare price',e.id):'')+budgetButton('budgetDeleteEntry','Delete',e.id)+'</div>':'')+(!budgetEditor&&!isPayment?budgetOptionRows(t,activities,p,e,m):'')+
  (children.length?'<div class="budget-payment-list">'+children.map(x=>budgetRecordMarkup(t,activities,p,x,m,linkLabels,money)).join('')+'</div>':'')+'</article>';
 }
+function budgetManageMarkup(p,m,reviewPackage){
+ const q=p.packageReview,money=x=>esc(budgetMoney(x,p.currency).replace(/\u00a0/g,' '));
+ const quote=q&&(q.inclusive||q.base)?'<div class="budget-quote"><small>Supplier quoted package'+(q.inclusive?' (including TCS)':'')+'</small><b>'+money(q.inclusive||q.base)+'</b>'+(q.base&&q.selectedBase!==null&&q.base!==q.selectedBase?'<small>Selected costs differ from quoted subtotal by '+money(Math.abs(q.selectedBase-q.base))+'. Review package pricing.</small>':'')+'</div>':'';
+ return '<details class="card budget-advanced"><summary class="btn">Edit budget</summary><div class="budget-management">'+budgetButton('budgetSetup','Change budget limit')+
+ (reviewPackage?quote+(m.covered.length?'<p class="muted">'+m.covered.length+' itinerary item(s) covered by confirmed package costs.</p>':'')+budgetButton('budgetPackage','Review package'):'')+
+ '<details><summary>Other settings</summary>'+(!p.baseline?budgetButton('budgetBaseline','Save current estimate'):'')+((m.final||p.reference)?budgetButton('budgetReference',p.reference?'Remove reference approval':'Approve as future budget reference'):'')+budgetButton('budgetRemove','Remove this budget')+'</details></div></details>';
+}
 function pageBudget(){
  const t=state.trip,p=t.budgetPlan,activities=state.activities,editable=budgetAvailable();
  const top='<section class="panel budget-page"><div class="row ux-wrap"><div><h2>Trip budget</h2><p class="muted">'+esc(t.name||'My trip')+' · Estimates and payments you review; no live prices.</p></div>'+budgetButton('go','← My trip','trip')+'</div>';
@@ -3843,15 +3852,15 @@ function pageBudget(){
  const m=budgetModel(t,activities),linkLabels=new Map(budgetLinks(t,activities).map(l=>[l.key,l.label])),money=x=>esc(budgetMoney(x,p.currency).replace(/\u00a0/g,' ')),canAdd=!budgetEditor&&p.entries.length<BUDGET_LIMIT;
  const reviewPackage=p.packageReview||t.pdfImportFingerprint||activities.some(a=>String(a.recommendationReason||'').startsWith('PDF itinerary · reviewed suggestion'));
  return top+budgetMetrics(p,m,true,t)+
- (budgetEditor?budgetForm():('<div class="row ux-wrap budget-actions">'+(canAdd?budgetButton('budgetExpense','+ Add expense','',true):'')+budgetButton('budgetSetup','Edit budget')+'</div>'))+
+ (budgetEditor?budgetForm():('<div class="row ux-wrap budget-actions">'+(canAdd?budgetButton('budgetExpense','+ Add expense','',true):'')+budgetManageMarkup(p,m,reviewPackage)+'</div>'))+
  '<section class="card budget-category-glance budget-cost-records"><h3>Budget breakdown</h3>'+Object.entries(BUDGET_CATEGORIES).map(([k,l])=>{
   const a=m.categories[k],roots=p.entries.filter(e=>e.category===k&&!budgetPaymentParent(p,e.id)),has=roots.some(e=>budgetCombinedForecast(p,e)!==null)||a.actual>0,covered=budgetLinks(t,activities).some(l=>l.category===k&&m.covered.some(x=>x.key===l.key));
   const estimate=roots.reduce((sum,e)=>sum+(e.estimate??budgetCombinedForecast(p,e)??budgetCombinedNet(p,e)??0),0);
   const value=has?money(m.final?a.actual:a.forecast):covered?'Included in package':'Not estimated';
   return '<details name="tc-budget-category" class="budget-category budget-category--'+k+'"><summary><span><b>'+l+'</b>'+(!m.final&&a.actual?'<small>Paid '+money(a.actual)+'</small>':'')+(!m.final&&has&&estimate!==a.forecast?'<small>Original estimate '+money(estimate)+'</small>':'')+'</span><span>'+value+'</span></summary><div class="budget-category-detail">'+(roots.length?'<p class="muted">Paid '+money(a.actual)+' · Outstanding estimate '+money(a.forecast-a.actual)+(a.unknown?' · '+a.unknown+' cost(s) to review':'')+'</p>'+roots.map(e=>budgetRecordMarkup(t,activities,p,e,m,linkLabels,money)).join(''):'<p class="muted">'+(covered?'Confirmed in package. Costs are recorded against the linked aggregate estimate.':'No separate costs recorded.')+'</p>')+'</div></details>';
  }).join('')+'</section>'+
- (m.missing.length?'<details class="card budget-items-review" '+(!p.entries.length?'open':'')+'><summary>Costs to review ('+m.missing.length+')</summary>'+(reviewPackage&&!budgetEditor?budgetButton('budgetPackage','Review package'):'')+'<p class="muted">Confirm inclusions or enter known costs. Unknown prices are not assumed free.</p>'+m.missing.slice(0,40).map(l=>'<div class="budget-line"><span>'+esc(l.label)+'</span>'+(canAdd&&!p.entries.some(e=>e.link===l.key)?budgetButton(budgetParentCandidates(p).some(e=>e.category===l.category)||budgetCoverage(t,activities).some(x=>x.key===l.key)?'budgetItem':'budgetLink','Add cost',l.key):'<small>Resolve older link or open editor.</small>')+'</div>').join('')+(m.missing.length>40?'<p class="muted">More items are available in the Add cost link selector.</p>':'')+'</details>':'')+
- '<details class="card budget-advanced"><summary>Budget preferences &amp; package details</summary>'+(m.covered.length?'<p class="muted">'+m.covered.length+' itinerary item(s) covered by confirmed package costs.</p>':'')+(reviewPackage&&!m.missing.length&&!budgetEditor?budgetButton('budgetPackage','Review package'):'')+(!budgetEditor?(!p.baseline?budgetButton('budgetBaseline','Save planning forecast'):'')+((m.final||p.reference)?budgetButton('budgetReference',p.reference?'Remove reference approval':'Approve as future budget reference'):'<p class="muted">A completed or cancelled trip with settled costs can be approved as a reference for future trip budgets.</p>')+budgetButton('budgetRemove','Remove this budget'):'')+'</details>' +'</section>';
+ (m.missing.length?'<details class="card budget-items-review" '+(!p.entries.length?'open':'')+'><summary>Costs to review ('+m.missing.length+')</summary>'+'<p class="muted">Confirm inclusions in Edit budget or enter known costs. Unknown prices are not assumed free.</p>'+m.missing.slice(0,40).map(l=>'<div class="budget-line"><span>'+esc(l.label)+'</span>'+(canAdd&&!p.entries.some(e=>e.link===l.key)?budgetButton(budgetParentCandidates(p).some(e=>e.category===l.category)||budgetCoverage(t,activities).some(x=>x.key===l.key)?'budgetItem':'budgetLink','Add cost',l.key):'<small>Resolve older link or open editor.</small>')+'</div>').join('')+(m.missing.length>40?'<p class="muted">More items are available in the Add cost link selector.</p>':'')+'</details>':'')+
+ '' +'</section>';
 }
 
 /* PR-018: existing-screen entry points and a local, explicit trip readiness editor. */
@@ -4033,7 +4042,7 @@ function pageReadiness(){
  '<p class="footer">Readiness stays with this trip. Guest records stay on-device; account records are saved only by the existing explicit private-account workflow when configured. No group data sharing. Do not enter sensitive personal details.</p></section>';
 }
 
-const APP_RELEASE='PR-021D.4';
+const APP_RELEASE='PR-021D.5';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -4736,7 +4745,7 @@ async function pdfImportFile(file){
  if(!Number.isInteger(file.size)||file.size<8||file.size>PDF_IMPORT_LIMIT||!(/\.pdf$/i.test(file.name||''))){d.error=pdfImportError(Error('file-limit'));pdfImportRender();return false;}
  d.loading=true;d.error='';d.controller=new AbortController();pdfImportRender();
  let loaderReady=false;
- try{const module=await import('./pdf-import.mjs?v=pr021d4');loaderReady=true;const r=await module.extractPdf(file,d.controller.signal);
+ try{const module=await import('./pdf-import.mjs?v=pr021d5');loaderReady=true;const r=await module.extractPdf(file,d.controller.signal);
   if(pdfImportDraft!==d||!pdfImportAvailable())return false;
   d.result=r;d.manualAllocation=false;d.loading=false;d.controller=null;pdfImportRender();document.getElementById('pdfTripName')?.focus?.();return true;
  }catch(e){if(pdfImportDraft!==d||!pdfImportAvailable())return false;d.error=!loaderReady||e?.message==='parser-load-unavailable'?'The local PDF reader files could not load. Reconnect and retry; reopen the app online if needed. Existing trips remain unchanged.':pdfImportError(e);d.loading=false;d.controller=null;pdfImportRender();return false;}
