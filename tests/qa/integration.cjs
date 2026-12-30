@@ -247,7 +247,7 @@ test('INT-088','positive','Simplified trip setup','Essential fields and PDF impo
 test('INT-089','positive','Budget presentation','One consolidated budget summary, expandable category and reconciliation information, same monetary model',()=>{
  const b=good();budget(b);cost(b,{budgetEstimate:'42000',budgetPaid:'5000',budgetRefund:'0'});const raw=b.raw(),writes=b.writes.length,model=b.j('budgetModel(state.trip,state.activities)');
  b.r("go('budget')");assert.equal((b.html.match(/>Total budget</g)||[]).length,1);assert.equal((b.html.match(/>Recorded spend</g)||[]).length,1);
- assert.match(b.html,/Known remaining estimate/);assert.match(b.html,/Provisional projected left after reserve/);assert.match(b.html,/Forecast calculation &amp; unsettled records/);assert.match(b.html,/Cost breakdown by day/);assertBudgetCategoryMarkup(b);assert.match(b.html,/Budget review &amp; reconciliation/);assert.match(b.html,/Forecast is incomplete/);
+ assert.match(b.html,/Known remaining estimate/);assert.match(b.html,/Provisional projected left after reserve/);assert.match(b.html,/Forecast calculation &amp; unsettled records/);assert.match(b.html,/journey-budget-calculation[\s\S]*journey-budget-breakdown[\s\S]*Costs by recorded date/);assertBudgetCategoryMarkup(b);assert.doesNotMatch(b.html,/Budget review &amp; reconciliation|class="trip-cost-review"/);assert.match(b.html,/Forecast is incomplete/);
  assert.equal(model.spent,500000);assert.equal(model.projected,4200000);assert.equal(model.available,-400000);assert.equal(b.raw(),raw);assert.equal(b.writes.length,writes);assert.equal(b.calls.length,0);
 });
 test('INT-090','negative','Canonical date labels','Canonical dates override stale display strings; invalid or partial dates are not presented as valid; no migration',()=>{
@@ -258,7 +258,7 @@ test('INT-090','negative','Canonical date labels','Canonical dates override stal
 test('INT-091','negative','Explicit lifecycle / review','Inactive trip does not offer next activity as current; review details disclosed without deleting existing controls',()=>{
  const b=good(),raw=b.raw();b.r("state.trip.lifecycle='cancelled';go('home')");assert.match(b.html,/Cancelled/);assert.doesNotMatch(b.html,/What’s happening today\?|Travelling now/);
  b.r('openToday()');assert.match(b.html,/This trip is cancelled/);assert.doesNotMatch(b.html,/class="card today-next"/);
- b.r("go('review')");assert.match(b.html,/Trip summary, budget reconciliation &amp; readiness/);assert.match(b.html,/id="retroTrip"/);assert.match(b.html,/Save trip review/);assert.equal(b.raw(),raw);
+ b.r("go('review')");assert.match(b.html,/Trip summary, costs &amp; readiness/);assert.match(b.html,/id="retroTrip"/);assert.match(b.html,/Save trip review/);assert.equal(b.raw(),raw);
 });
 
 /* PR-021D: amount parsing, category accounting, quote exclusion and atomic import. */
@@ -423,6 +423,32 @@ test('INT-141','positive','Payment status / linked refunds','Final lower amount 
 });
 test('INT-142','positive','Payment status / edit','Direct under-estimate final status requires confirmation; automatic mode counts outstanding',()=>{
  const b=partialBoot(0,'open');assert.equal(b.act('budgetEdit','flight-total'),true);b.put({...costFields,budgetLabel:'QA flights',budgetCategory:'transport',budgetEstimate:'2000',budgetPaid:'800',budgetRefund:'0',budgetStatus:'settled'});b.allow(false);noWrite(b,()=>assert.equal(b.r('budgetSave()'),false));b.allow(true);b.put({budgetStatus:'open'});assert.equal(b.r('budgetSave()'),true);settleExpect(b,200000,80000,120000);assert.equal(b.saved().trip.budgetPlan.finalCosts,undefined);
+});
+/* PR-021D.4 — contextual travel costs, no ledger changes. */
+test('INT-143','positive','Travel cost UX','Primary summary shows estimate, paid and outstanding; advanced controls and date details remain read-only',()=>{
+ const b=partialBoot(),raw=b.raw(),writes=b.writes.length;const primary=b.html.split('<details class="journey-budget-calculation">')[0];
+ assert.match(primary,/Estimated trip cost<\/small><b>INR 2,000\.00/);assert.match(primary,/Spent so far<\/small><b>INR 800\.00/);assert.match(primary,/Estimated amount to pay<\/small><b>INR 1,200\.00/);
+ assert.doesNotMatch(primary,/Spending limit<\/small>|Total budget<\/small>|Supplier quoted package/);
+ assert.match(b.html,/journey-budget-calculation[\s\S]*journey-budget-breakdown[\s\S]*Costs by recorded date/);assert.doesNotMatch(b.html,/class="card journey-budget-review"/);assert.match(b.html,/data-action="budgetBaseline"/);assert.match(b.html,/data-action="budgetRemove"/);assert.equal(b.raw(),raw);assert.equal(b.writes.length,writes);assert.equal(b.calls.length,0);
+});
+test('INT-144','positive','Travel cost UX / review','An active trip even after its dates shows estimates, no premature savings or variance',()=>{
+ const b=partialBoot();assert.equal(b.act('budgetBaseline'),true);const bytes=b.raw();b.clock('2027-02-01T00:00:00');b.r("go('review')");
+ assert.match(b.html,/Your trip is not closed/);assert.match(b.html,/Where you spent/);assert.match(b.html,/Original budget and saved estimate/);assert.match(b.html,/Saved trip estimate/);assert.doesNotMatch(b.html,/Under original budget|Above original budget|Under saved estimate|Above saved estimate|Recorded spend minus saved/);assert.equal(b.raw(),bytes);
+});
+test('INT-145','positive','Travel cost UX / review','Only settled completed trip shows final cost and comparison with original and complete saved estimate',()=>{
+ const f=partialFixture(200000,'settled');f.activities=[];f.trip.lifecycle='completed';
+ const b=boot(JSON.stringify(f));b.recover();b.r("go('budget')");assert.equal(settleModel(b).final,true);assert.equal(b.act('budgetBaseline'),true);const raw=b.raw();const primary=b.html.split('<details class="journey-budget-calculation">')[0];
+ assert.match(primary,/Total trip cost<\/small><b>INR 2,000\.00/);assert.doesNotMatch(primary,/Under original budget|Final savings|Estimated trip cost/);assert.match(b.html,/data-action="budgetReference"/);b.r("go('review')");assert.match(b.html,/Under original budget<\/small><b>INR 1,000\.00/);assert.match(b.html,/Under saved estimate<\/small><b>INR 0\.00/);assert.equal(b.raw(),raw);
+});
+test('INT-146','negative','Travel cost UX / review','Completed trip with unsettled or unknown costs does not label provisional spend as final',()=>{
+ const f=partialFixture();f.trip.lifecycle='completed';const b=boot(JSON.stringify(f));b.recover();const raw=b.raw();b.r("go('review')");assert.match(b.html,/Trip costs are not final yet/);assert.match(b.html,/Estimated amount to pay/);assert.doesNotMatch(b.html,/Under original budget|Above original budget|Total trip cost<\/small>|Under saved estimate|Above saved estimate/);assert.equal(b.raw(),raw);
+});
+test('INT-147','positive','Travel cost UX / package','Fully covered itinerary has no redundant costs-to-review section; package controls and coverage retained',()=>{
+ const f=budgetLegacyFixture(),b=boot(JSON.stringify(f));b.recover();b.r("go('budget')");assert.equal(b.act('budgetPackage'),true);b.put({'packageCover-0':'hotel-cost'});assert.equal(b.r('budgetSave()'),true);assert.equal(b.r('budgetModel(state.trip,state.activities).missing.length'),0);
+ const raw=b.raw();assert.doesNotMatch(b.html,/class="card budget-items-review"/);assert.match(b.html,/class="card budget-advanced"[\s\S]*1 itinerary item\(s\) covered[\s\S]*data-action="budgetPackage"/);assert.equal(b.act('budgetPackage'),true);assert.equal(b.act('budgetCancel'),true);assert.equal(b.raw(),raw);
+});
+test('INT-148','positive','Travel cost UX / archive','Read-only archive preserves original estimate, partial payments, all saved records and review semantics',()=>{
+ const b=partialBoot();assert.equal(b.act('budgetBaseline'),true);b.r("go('trip');startNewTrip()");const raw=b.raw(),saved=b.saved();b.r("viewJourney(0)");assert.match(b.html,/Budget review/);assert.match(b.html,/Your trip is not closed/);assert.match(b.html,/Estimated amount to pay/);assert.doesNotMatch(b.html,/Under original budget|Recorded spend minus saved/);assert.deepEqual(b.saved(),saved);assert.equal(b.raw(),raw);
 });
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}
 (async()=>{let failures=0;for(const {fn,...meta} of cases){const start=Date.now();let status='passed',detail='';try{await fn()}catch(e){status='failed';detail=String(e?.stack||e).slice(0,2500);failures++}console.log('QA_CASE '+JSON.stringify({...meta,status,durationMs:Date.now()-start,detail}));}console.log('Integration scenarios: '+(cases.length-failures)+'/'+cases.length+' passed');process.exitCode=failures?1:0})().catch(e=>{console.error(e);process.exitCode=1});
