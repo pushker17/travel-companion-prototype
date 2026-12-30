@@ -1071,7 +1071,7 @@ const COMPANION_CHECKS=Object.freeze({
  weather:'Verify current local conditions and official advice. Sheltered alternatives are not verified; do not travel in unsafe conditions.',
  closed:'Confirm closure or availability directly with the venue. Do not assume a new time will be available.',
  comfort:'Check effort, rest, seating and suitable facilities yourself.',
- budget:'Confirm total charges, fees and cancellation costs. No live prices or trip expense totals are available yet.',
+ budget:'Confirm total charges, fees and cancellation costs. Alternative prices are not verified.',
  access:'Confirm access, transport and realistic travel time with the provider. Suitability is not verified.'
 });
 function companionAvailable(){
@@ -1100,6 +1100,49 @@ function companionContext(now=new Date(),model=null){
   default:text='Add your destination and valid travel dates to tailor the next steps.';
  }
  return {stage,text,action,arg,label,issues,planned,review};
+}
+/* PR-021B: derive chronology from canonical dates, not displayed labels or time alone.
+   Elapsed and undated planned records remain planned until the traveller acts. */
+function companionChronology(now=new Date()){
+ const t=state.trip,day=dateKey(now),minute=now.getHours()*60+now.getMinutes();
+ const valid=priorityDate(t.startDate)&&priorityDate(t.endDate)&&t.startDate<=t.endDate;
+ const active=valid&&!!journeyDestination(t)&&!Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle);
+ const result={upcoming:[],elapsed:[],untimed:[],unassigned:[],inactive:[]};
+ for(const a of state.activities){
+  if(a.status!=='Planned')continue;
+  if(!active){result.inactive.push(a);continue;}
+  if(!priorityDate(a.dayDate)||a.dayDate<t.startDate||a.dayDate>t.endDate){result.unassigned.push(a);continue;}
+  const start=planMins(a.startTime);
+  if(a.dayDate<day||(a.dayDate===day&&start!==null&&start<minute)){result.elapsed.push(a);continue;}
+  if(start===null){result.untimed.push(a);continue;}
+  result.upcoming.push(a);
+ }
+ result.upcoming.sort((a,b)=>a.dayDate.localeCompare(b.dayDate)||planMins(a.startTime)-planMins(b.startTime));
+ return result;
+}
+function companionBudgetText(){
+ if(!companionAvailable()||!budgetAvailable()||(!demoMode&&!temporaryMode&&!inAccountMode()&&!storeMatches()))return 'Trip budget is unavailable in this workspace. Reload or recover the current records before reviewing costs.';
+ const t=state.trip,p=t.budgetPlan;
+ if(!p)return 'No live prices or trip expense totals are available: no budget has been entered for this trip. Add estimates and payments in My Trip → Budget; missing cost is not zero.';
+ const m=budgetModel(t,state.activities),money=v=>budgetMoney(v,p.currency);
+ const balance=(v,label,over=' over allocation')=>label+' '+money(Math.abs(v))+(v<0?over:' remaining');
+ const comparable=p.options.filter(o=>budgetCompare(t,state.activities,p,o,m)!==null).length;
+ return 'Saved allocation: '+money(p.total)+'. Recorded net spend: '+money(m.spent)+'. '+balance(m.unspent,'Recorded balance:')+'. Known estimated forecast (including recorded spend): '+money(m.projected)+'. '+balance(m.balance,'Projected balance:')+'. Reserve: '+money(p.reserve)+'. '+balance(m.available,'Reserve-adjusted projected balance:',' over reserve-adjusted allowance')+'. '+
+  (m.unknown||m.actualUnknown||m.orphan.length?'Incomplete ledger: '+m.unknown+' unknown forecast cost(s), '+m.actualUnknown+' unknown actual payment(s), '+m.orphan.length+' unmatched link(s). Totals may be incomplete. ':'Based only on entered costs. ')+
+  (m.unsettled?m.unsettled+' unsettled ledger item(s). ':'')+
+  (comparable?comparable+' comparable user-entered quote(s) available in Budget; they are not live prices or quotes for generated Plan B ideas. ':'')+
+  'Alternative prices and savings are unknown unless you enter comparable quotes. Review My Trip → Budget.';
+}
+function companionNextAction(now=new Date(),explicit=false,surface='home'){
+ const c=companionContext(now);
+ if(c.stage==='unavailable')return null;
+ // Reuse the same opt-in cue ranking; an explicitly requested focus may use
+ // current trip data even with automatic cues off, never resurrect paused cues.
+ const row=proactiveRows(now,surface,explicit)[0];
+ if(!row)return null;
+ const destinations={priorities:['go','priorities','My Priorities'],budget:['budgetOpen','','Budget'],readiness:['readyOpen','essentials','Trip readiness'],trip:c.stage==='after'?['go','review','Trip review']:['setTripView','overview','My trip']};
+ const [action,arg,label]=destinations[row.category];
+ return {...row,source:row.category,action,arg,label};
 }
 function companionIssueText(c){
  return c.issues?c.issues+' recorded unresolved or partially resolved issue'+(c.issues===1?'':'s')+' for this trip. Review the actual status with the provider.':'';
@@ -1147,7 +1190,7 @@ function companionPlanCheck(ctx,projection){
  if(!companionAvailable())return '';
  const note=COMPANION_CHECKS[ctx.reason];
  if(!note)return '';
- return '<section class="card companion-plan-check"><h3>Before choosing</h3><p><b>'+esc(PLAN_B_REASONS[ctx.reason])+(ctx.reason==='change'?' · default planning reason':' · selected by you')+'</b></p><p>'+esc(note)+'</p><p class="muted">'+(projection.kind==='ready'?'Options also check entered times of opted-in priorities for possible overlap. Untimed commitments, travel time and actual availability are not verified.':projection.kind==='unavailable'?'Personal priority comparison is unavailable in this workspace.':'Personal overlap checks need valid trip dates and opted-in commitments with entered times.')+' Nothing changes automatically.</p></section>';
+ return '<section class="card companion-plan-check"><h3>Before choosing</h3><p><b>'+esc(PLAN_B_REASONS[ctx.reason])+(ctx.reason==='change'?' · default planning reason':' · selected by you')+'</b></p><p>'+esc(note)+(ctx.reason==='budget'?' '+esc(companionBudgetText()):'')+'</p><p class="muted">'+(projection.kind==='ready'?'Options also check entered times of opted-in priorities for possible overlap. Untimed commitments, travel time and actual availability are not verified.':projection.kind==='unavailable'?'Personal priority comparison is unavailable in this workspace.':'Personal overlap checks need valid trip dates and opted-in commitments with entered times.')+' Nothing changes automatically.</p></section>';
 }
 function companionCommitmentAnswer(){
  const projection=companionPriorityProjection();
@@ -1160,7 +1203,8 @@ function companionCommitmentAnswer(){
 function companionFocusAnswer(){
  const c=companionContext();
  if(c.stage==='unavailable')return 'Current workspace is unavailable for contextual guidance. Recover your saved records or finish the account operation before reviewing your plan.';
- return c.text+(c.issues?' '+companionIssueText(c):'')+' Use '+c.label+' to decide your next step. Based only on saved plans and device-local time; no live conditions or bookings have been checked.';
+ const ranked=companionNextAction(new Date(),true,'focus');
+ return (ranked?ranked.title+'. '+ranked.detail+' Open '+ranked.label+'. ':'')+c.text+(c.issues?' '+companionIssueText(c):'')+' Use '+(ranked?ranked.label:c.label)+' to decide your next step. Based only on saved plans and device-local time; no live conditions or bookings have been checked.';
 }
 function companionHelpCard(){
  const c=companionContext();
@@ -1403,7 +1447,7 @@ function pageHome(){
  ${inAccountMode()&&!temporaryMode&&tcAccount.canCopyLocal()?'<section class="card"><h3>Already planned a trip on this device?</h3><p>Optionally copy your guest travel records into this empty account. My Priorities stays on this device. Nothing is uploaded automatically.</p><button class="btn" data-action="go" data-arg="account">Manage guest record copy</button></section>':''}<div class="intent-grid">${choices.map(([key,icon,name,description])=>`<button class="intent-card" data-action="chooseIntent" data-arg="${key}"><span class="quick-icon" aria-hidden="true">${icon}</span><span><b>${name}</b><small>${description}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div>${showSampleChoices()?sampleOptions(true):''}<div class="row welcome-actions">${tourButton()}<button class="text-control" data-action="go" data-arg="privacy">Privacy &amp; Security</button></div><p class="footer">${inAccountMode()?'Account changes are kept in this session until you choose Save to account.':temporaryMode?'Temporary changes are discarded on exit or reload.':'Guest records stay on this browser; no account needed.'} Do not enter sensitive personal information.</p>${!inAccountMode()&&!temporaryMode?'<button class="text-control" data-action="entryWelcome">Return to welcome</button>':''}</section>`;
  }
  const count=completedCount(),total=state.activities.length,percent=total?Math.round(count/total*100):0,stage=tripStage(),suggestion=nextAction(),today=todayModel();
- const next=state.activities.filter(a=>a.status==='Planned'&&(stage!=='during'||a.dayDate===dateKey(new Date()))).sort((a,b)=>(a.dayDate||'9999').localeCompare(b.dayDate||'9999')||(a.startTime||'99:99').localeCompare(b.startTime||'99:99')).slice(0,2);
+ const next=companionChronology().upcoming.slice(0,2);
  return `<div class="home-heading row" data-tour="home-start"><div><h2>${establishedUser()&&!demoMode&&!temporaryMode?'Welcome back, traveller!':stage==='during'?'Enjoy your journey':stage==='after'?'Welcome back':'Where to next?'}</h2><p class="muted">${demoMode?'You are exploring a practice trip.':temporaryMode?'You are in a temporary session.':stage==='setup'?'Start with one simple step.':'Your Companion adapts to your trip stage.'}</p></div><button class="btn" data-action="openUiSettings">⚙ Appearance</button></div>
  <section class="panel trip-hero guided-hero"><div><span class="tag">${stage==='setup'?'Getting started':stage==='before'?'Before your trip':stage==='during'?'Travelling now':'After your trip'}</span><h2>${esc(state.trip.name||'Your next trip')}</h2><p class="muted">${esc(state.trip.destination||'No destination yet')} · ${esc(state.trip.dates||'Dates not set')}</p>${uxHomeTripHint()}<div class="hero-progress"><div class="row"><b>Trip progress</b><span id="progressLabel">${count} of ${total} ${total===1?'activity':'activities'}</span></div><div class="progress"><span id="progressBar" style="width:${percent}%"></span></div></div><button class="btn primary" data-action="setTripView" data-arg="day">${stage==='after'?'View my trip':stage==='during'?'Resume my trip':'My trip'} →</button></div><div class="trip-art" aria-hidden="true"><div class="orb"><span>🧭</span></div></div></section>
  ${today.stage==='during'?todayHomeCard(today):`<section class="card next-best"><h3>${esc(suggestion.title)}</h3><p>${esc(suggestion.text)}</p><button class="btn primary" data-action="${suggestion.action}" data-arg="${esc(suggestion.arg??'')}">${esc(suggestion.label)} →</button>${companionHomeHint(today)}</section>`}
@@ -1919,14 +1963,15 @@ function assistantResponse(question) {
   const trip=state.trip;
   const activities=state.activities||[];
   const pending=activities.filter(a=>a.status==='Planned');
+  if(/\b(budget|spend|spent|expenses?|costs?|reserve|afford|balance)\b/.test(q)&&!/alternative|rain|weather|cancel|closed|change|delay|late/.test(q))return companionBudgetText();
   const approved=personalisationEnabled()?(state.memories||[]).filter(m=>m.approved===true&&(!m.learning||learningEligible(m))):[];
   if(/\b(distance|transfer|route|how far|travel time|journey time|eta)\b/.test(q)&&/\b(hotel|accommodation|stay|airport|station|arrival|bus terminal)\b/.test(q)){
     const v=journeyCurrent();return v?'For your saved arrival-to-accommodation leg in '+v.destination+': '+(v.arrivalName||'Arrival not entered')+' to '+(v.stayName||'Accommodation not entered')+'. '+journeyTransferText(v)+' For a different route or a hotel-to-visit journey, distance and time are unknown. Open My Trip → Trip settings → Journey locations to review your details.':'Open My Trip → Trip settings → Journey locations to enter your arrival and accommodation. I cannot calculate live distances or travel times without a connected route provider.';
   }
   if(/itinerary|schedule|plan|day/.test(q) && !/alternative|rain|weather|cancel|closed|change|delay|late|memory|memories|remember|learn/.test(q)) {
     const days=dateRange();
-    const next=pending.slice().sort((a,b)=>(a.startTime||'').localeCompare(b.startTime||''))[0];
-    return `I can help review your ${trip.destination||'trip'} plan. You currently have ${activities.length} activities, with ${pending.length} still planned across ${days.length||'your configured'} travel days. ${next?'One upcoming item is “'+next.title+'”'+(next.startTime?' at '+next.startTime:'')+'. ':''}Open My Trip to review timings and use the feasibility notes before confirming the schedule.${hasDna()?' Travel DNA is active: I check declared time limits and gaps using estimates; actual travel time and access remain unverified.':''}`;
+    const chronology=companionChronology(),next=chronology.upcoming[0];
+    return `I can help review your ${trip.destination||'trip'} plan. You currently have ${activities.length} activities, with ${pending.length} still planned across ${days.length||'your configured'} travel days. ${next?'One upcoming item is “'+next.title+'”'+' on '+next.dayDate+' at '+next.startTime+'. ':''}${chronology.elapsed.length?chronology.elapsed.length+' elapsed planned item(s) need status review. ':''}${chronology.untimed.length+chronology.unassigned.length?chronology.untimed.length+' untimed and '+chronology.unassigned.length+' unassigned item(s) need review. ':''}${chronology.inactive.length?'Trip dates or lifecycle do not support upcoming activity guidance. ':''}Open My Trip to review timings and use the feasibility notes before confirming the schedule.${hasDna()?' Travel DNA is active: I check declared time limits and gaps using estimates; actual travel time and access remain unverified.':''}`;
   }
   if(/alternative|rain|weather|cancel|closed|change|delay|late/.test(q)) {
     return `If a plan changes, first protect any fixed commitments and move flexible activities around them. For your ${trip.pace||'balanced'} pace, consider keeping a buffer between activities. Open Plan B to compare estimated alternatives for a selected activity, or fill an open slot. I don't have live weather, traffic, venue availability or opening-hour data in this prototype, so please verify conditions before changing plans.`;
@@ -3700,7 +3745,7 @@ function pageReadiness(){
  '<p class="footer">Readiness stays with this trip. Guest records stay on-device; account records are saved only by the existing explicit private-account workflow when configured. No group data sharing. Do not enter sensitive personal details.</p></section>';
 }
 
-const APP_RELEASE='PR-020A/B';
+const APP_RELEASE='PR-021B';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -4149,16 +4194,20 @@ function proactivePhase(t,day){
  const until=priorityDayNumber(t.startDate)-priorityDayNumber(day),since=priorityDayNumber(day)-priorityDayNumber(t.endDate);
  return until>0?(until<=7?'before':''):since>0?(since<=7?'after':''):'during';
 }
-function proactiveRows(now=new Date(),surface='home'){
- if(!proactiveAvailable())return [];
- const cfg=proactiveOptions(),day=dateKey(now);
- if(!cfg.enabled||proactivePauseDay===day)return [];
- const t=state.trip,phase=proactivePhase(t,day),rows=[];
- const allow=k=>cfg[k]&&(surface!=='today'||uxAgendaFilter==='all'||(uxAgendaFilter==='personal'?k==='priorities':k!=='priorities'));
+function proactiveRows(now=new Date(),surface='home',explicit=false){
+ const available=proactiveAvailable();
+ if(!available&&!explicit)return [];
+ if(explicit&&!companionAvailable())return [];
+ // Do not use a stale guest workspace even for a direct question.
+ if(explicit&&!available&&!inAccountMode())return [];
+ const cfg=available?proactiveOptions():{...proactiveDefaults(),priorities:false},day=dateKey(now);
+ if((!cfg.enabled&&!explicit)||proactivePauseDay===day)return [];
+ const t=state.trip,phase=proactivePhase(t,day)||(explicit&&journeyDestination(t)&&!Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle)&&priorityDate(t.startDate)&&priorityDate(t.endDate)&&t.endDate>=t.startDate&&dateRangeCount(t.startDate,t.endDate)<=31?(day<t.startDate?'before':day>t.endDate?'after':'during'):''),rows=[];
+ const allow=k=>cfg[k]&&(!explicit||phase||k==='priorities')&&(surface!=='today'||uxAgendaFilter==='all'||(uxAgendaFilter==='personal'?k==='priorities':k!=='priorities'));
  const add=(category,title,detail,rank)=>rows.push({category,title,detail,rank});
  if(allow('priorities')&&priorityTodayAvailable()){
-  const p=priorityTodayModel(now),overdue=p.visible.filter(r=>r.status==='Overdue').length;
-  if(p.visible.length)add('priorities',overdue?'Review overdue commitments':'Review today’s commitments',p.visible.length+' visible reminder(s) · '+overdue+' overdue. Check the entered schedule.',overdue?0:2);
+  const p=priorityTodayModel(now),visible=explicit?p.visible.filter(r=>r.p.travelRelevant===true):p.visible,overdue=visible.filter(r=>r.status==='Overdue').length;
+  if(visible.length)add('priorities',overdue?'Review overdue commitments':'Review today’s commitments',visible.length+' visible reminder(s) · '+overdue+' overdue. Check the entered schedule.',overdue?0:2);
   else if((phase==='before'||phase==='during')&&priorityRows().some(p=>p.travelRelevant===true&&!p.archived)){
    const v=priorityTravelModel(t,priorityRows(),state.activities,now);
    const dismissed=priorityTodayContext(now).dismissed,minute=priorityLocalMinute(now);
@@ -4185,6 +4234,7 @@ function proactiveRows(now=new Date(),surface='home'){
   const stale=phase==='after'?0:m.stalePlaces.length+(m.meetingStale?1:0);
   if(open||stale)add('readiness','Review trip readiness',open+' applicable unchecked task(s)'+(stale?' · '+stale+' saved place/meeting detail(s) need rechecking':'')+'. Verify arrangements yourself.',stale?2:4);
  }
+ if(explicit&&allow('readiness')&&(phase==='before'||phase==='during')&&!readyHasContent(t.readinessPlan))add('readiness','Optional readiness check','No readiness checklist is set up. Review travel essentials if useful; nothing is assumed complete.',6);
  if(allow('budget')&&phase&&t.budgetPlan){
   const p=t.budgetPlan,m=budgetModel(t,state.activities);
   if(m.spent>p.total)add('budget','Recorded spend exceeds budget','Recorded spending is above the chosen allocation by '+budgetMoney(m.spent-p.total,p.currency)+'. Check the ledger.',1);
