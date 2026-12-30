@@ -436,8 +436,12 @@ test('E2E-074','positive','Consolidated budget / final','Closed settled trip com
 /* PR-022A: pilot reporting is existing UI, not a new navigation surface. */
 test('E2E-075','positive','Pilot readiness / privacy','Existing report preview at phone width stays local; changed draft invalidates preview and leaving can be cancelled',async h=>{
  await h.seed();const raw=await h.raw();await h.page.setViewportSize({width:390,height:839});await h.nav('feedback');await h.act('openPilot','issue').click();
- await h.sel({pilotKind:'issue',pilotScreen:'trip',pilotDevice:'android',pilotSeverity:'major'});await h.fill({pilotSummary:'QA pilot task',pilotDetails:'Synthetic navigation observation'});
- await h.btn('Review report').click();const report=h.page.locator('#pilotPreviewText');assert.ok(await report.isVisible());assert.match(await report.inputValue(),/Synthetic navigation observation/);assert.doesNotMatch(await report.inputValue(),/QA Goa|qa-trip|QA private note/);assert.equal(await h.raw(),raw);
+ await h.sel({pilotKind:'issue',pilotScreen:'trip'});await h.fill({pilotSummary:'QA pilot task',pilotDetails:'Synthetic navigation observation'});
+ const optional=h.main.locator('.pilot-extra');const device=h.page.locator('#pilotDevice'),severity=h.page.locator('#pilotSeverity');
+ assert.equal(await optional.getAttribute('open'),null);assert.equal(await device.isVisible(),false);assert.equal(await severity.isVisible(),false);
+ await optional.locator(':scope > summary').click();
+ assert.ok(await device.isVisible());assert.ok(await severity.isVisible());await h.sel({pilotDevice:'android',pilotSeverity:'major'});
+ await h.btn('Review report').click();const report=h.page.locator('#pilotPreviewText');assert.ok(await report.isVisible());assert.match(await report.inputValue(),/Synthetic navigation observation/);assert.match(await report.inputValue(),/Device: Android phone\/tablet/);assert.match(await report.inputValue(),/Impact: Task difficult or incorrect/);assert.doesNotMatch(await report.inputValue(),/QA Goa|qa-trip|QA private note/);assert.equal(await h.raw(),raw);
  await h.fill({pilotDetails:'Updated synthetic report'});assert.equal(await h.page.locator('#pilotPreviewPanel').isVisible(),false);assert.equal(await h.raw(),raw);
  await h.dialog('confirm',/Leave this unsent pilot report/i,false,()=>h.nav('home'));assert.match(await h.txt(),/Pilot help & reports/);
  await h.dialog('confirm',/Leave this unsent pilot report/i,true,()=>h.nav('home'));assert.doesNotMatch(await h.txt(),/Pilot help & reports/);assert.equal(await h.raw(),raw);
