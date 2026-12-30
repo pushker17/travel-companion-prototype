@@ -14,7 +14,7 @@ assert.deepEqual(j('budgetLinks(state.trip,state.activities).map(x=>x.category)'
 assert.equal(r("budgetCategoryForActivity({title:'Visit heritage hotel',category:'sightseeing'})"),'experiences');
 assert.deepEqual(j('state.trip.budgetPlan'),budget);
 r("go('budget')");assert.equal((b.html.match(/>Total budget</g)||[]).length,1);assert.equal((b.html.match(/>Recorded spend</g)||[]).length,1);assert.match(b.html,/Budget review/);
-assert.match(r('budgetReview(state.trip,state.activities)'),/>Total budget</);assert.doesNotMatch(r('budgetReview(state.trip,state.activities,false)'),/>Total budget</);
+assert.match(r('budgetReview(state.trip,state.activities)'),/>Estimated trip cost</);assert.doesNotMatch(r('budgetReview(state.trip,state.activities,false)'),/>Estimated trip cost</);
 assert.equal(action('readyOpen','essentials'),true);
 assert.equal(action('readyTemplates'),true);assert.equal(r('state.trip.readinessPlan.tasks.length'),7);const first=j('state.trip.readinessPlan.tasks[0]');
 const afterTemplates=b.storage[K];assert.equal(action('readyTemplates'),false);assert.equal(b.storage[K],afterTemplates);
