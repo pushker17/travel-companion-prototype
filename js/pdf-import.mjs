@@ -14,8 +14,89 @@ const niceText=(v,max)=>{v=clean(v);return v&&v.length<=max?v:''};
 function minuteDuration(s){const m=/\b(\d{1,2}(?:\.\d{1,2})?)\s*(?:hours?|hrs?|h\b)/i.exec(s),n=/\b(\d{1,3})\s*(?:minutes?|mins?|m\b)/i.exec(s);const v=(m?Number(m[1])*60:0)+(n?Number(n[1]):0);return Number.isInteger(v)&&v>=15&&v<=600?String(v):''}
 function category(title){return /^(?:breakfast|lunch|dinner|meal)\b/i.test(title)?'food':/^(?:check.?in|check.?out|hotel|resort|villa)\b/i.test(title)?'stay':/^(?:transfer|flight|airport|private (?:airport )?transfer)\b/i.test(title)?'transport':/^day at leisure$/i.test(title)?'leisure':'sightseeing'}
 function rowTitle(s){const v=niceText(s,200);return v&&!/^(?:duration|time slot|inclusions?|exclusions?|customer feedback|note|price|visa|contact|cancel|\d+\s*\/|day\s*\d+\b|package\b)/i.test(v)&&!/(?:https?:\/\/|www\.|\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|\b\d{10,}\b)/i.test(v)?v:''}
-const currencyNames={INR:'INR','₹':'INR',USD:'USD',EUR:'EUR',GBP:'GBP',AED:'AED',SGD:'SGD',THB:'THB',JPY:'JPY'};
-function quotedAmount(s){const m=/(INR|USD|EUR|GBP|AED|SGD|THB|JPY|₹)\s*([\d,]+(?:\.\d{1,2})?)/i.exec(s);if(!m)return null;const amount=m[2].replaceAll(',','');return /^\d{1,10}(?:\.\d{1,2})?$/.test(amount)&&Number(amount)>0?{currency:currencyNames[m[1].toUpperCase()],amount}:null}
+// PR-021D: conservative, bounded price-review candidates; no currency conversion,
+// payment decisions or implied prices. The package quote and components are alternatives.
+const priceToken=/(?:\b(INR|USD|EUR|GBP|AED|SGD|THB|JPY)\b|(₹))\s*(\d[\d,]*(?:\.\d{1,2})?)(?![\d,.])/gi;
+const unitPrice=/\b(?:per\s+(?:person|adult|child|night|room|day|pax)|each|\/\s*pax)\b/i;
+const paymentPrice=/\b(?:deposit|advance|instal?ment|payment|cancellation|date change|refund|book package|pay now|booking fee|balance due)\b/i;
+function prices(s){
+ return [...s.matchAll(priceToken)].flatMap(m=>{
+  const raw=m[3],currency=(m[1]||'INR').toUpperCase();
+  if(!/^(?:\d{1,10}|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?$/.test(raw)||currency==='JPY'&&raw.includes('.'))return [];
+  const amount=raw.replaceAll(',','');if(Number(amount)<=0||Number(amount)>1e10)return [];
+  return [{currency,amount,index:m.index,end:m.index+m[0].length}];
+ });
+}
+function costCategory(label){
+ if(/\b(?:hotels?|accommodations?|resorts?|lodging|stay|rooms?)\b/i.test(label))return 'stay';
+ if(/\b(?:flights?|airfare|transport|transfers?|rail|train|taxi|car hire|bus|ferry)\b/i.test(label))return 'transport';
+ if(/\b(?:meals?|food|breakfast|lunch|dinner|restaurants?)\b/i.test(label))return 'food';
+ if(/\b(?:activities|activity|experiences?|sightseeing|tours?|excursions?|entry fees?|attractions?)\b/i.test(label))return 'experiences';
+ if(/\b(?:shopping|souvenirs?)\b/i.test(label))return 'shopping';
+ return 'misc';
+}
+function parsePriceReview(pages,notice){
+ const costs=[],quotes=[],arrivals=[],stays=[],flags=new Set();
+ const flag=t=>flags.add(t);
+ const totalLabel=/^(?:\d{1,3}\s+)?(?:grand total|total cost(?: excluding TCS)?|package (?:total|price)|total)(?:\s*[: ]|$)/i;
+ const addQuote=(s,page,scope)=>{
+  if(unitPrice.test(s)||paymentPrice.test(s)||/(?:^|\s)[-−]\s*(?:INR|USD|EUR|GBP|AED|SGD|THB|JPY|₹)/i.test(s)||/\b(?:including TCS|incl\.? TCS)\b/i.test(s))return false;
+  const a=prices(s);if(a.length!==1)return false;
+  const {currency,amount}=a[0];quotes.push({currency,amount,page,scope});return true;
+ };
+ for(let pi=0;pi<pages.length;pi++){
+  const page=pi+1,ls=pages[pi].map(clean).filter(Boolean);let table=false;
+  for(let i=0;i<ls.length;i++){
+   const l=ls[i],next=ls[i+1]||'';
+   if(/^(?:price quote|cost breakdown|price breakdown|itemi[sz]ed (?:costs?|pricing)|package cost breakdown)\s*:?$/i.test(l)){table=true;continue}
+   if(/^(?:note|terms|payment|cancellation|exclusions?|inclusions?|day\s*\d|traveller details|your itinerary|flight details|accommodation details)\b/i.test(l))table=false;
+   if(/\b(?:contact|payment terms|payment schedule|inclusions|exclusions|instructions)\b/i.test(l))flag('Payment terms, contacts, inclusions/exclusions and other instructions are not automatically stored. Verify these against the original PDF.');
+   if(/\b(?:TCS|tax collected at source)\b/i.test(l))flag('TCS or tax scope is mentioned. Excluded tax, deposits and payment schedules are not added to the estimate automatically.');
+   const arr=/^(?:arrival (?:airport|station|point)|arrival hub)\s*:\s*(.{1,100})$/i.exec(l);
+   if(arr&&rowTitle(arr[1]))arrivals.push({value:arr[1],page,type:/airport/i.test(l)?'airport':/station/i.test(l)?'station':'other'});
+   const stay=/^(?:accommodation|hotel)\s*:\s*(.{1,100})$/i.exec(l);
+   if(stay&&rowTitle(stay[1]))stays.push({value:stay[1],page});
+   if(totalLabel.test(l)){
+    if(unitPrice.test(l)||/^price type\s*:\s*per\b/i.test(next)){flag('A per-person or per-unit quote needs a confirmed whole-party amount; it was not automatically imported.');table=false;continue;}
+    const scope=/excluding TCS/i.test(l)?'excluding TCS':'quoted total';
+    if(!addQuote(l,page,scope)&&/^(?:total cost(?: excluding TCS)?|package (?:price|total)|grand total|total)\s*:?$/i.test(l)){
+     for(const candidate of ls.slice(i+1,i+7)){
+      // Only a standalone amount or an explicitly party-labelled amount.
+      if(/^(?:INR|USD|EUR|GBP|AED|SGD|THB|JPY|₹)\s*[\d,.]+(?:\s+for\s+\d.*)?$/i.test(candidate)&&addQuote(candidate,page,scope))break;
+     }
+    }
+    if(unitPrice.test(l))flag('A per-person or per-unit quote needs a confirmed whole-party amount; it was not automatically imported.');
+    table=false;continue;
+   }
+   if(/\b(?:discount|rebate|credit|subtotal|sub total)\b/i.test(l)&&prices(l).length){flag('A discount, credit or subtotal is shown in the PDF. It is not an additional expense; compare the selected component sum with the quoted total.');continue}
+   // Accept numbered/labelled rows only inside an explicitly labelled cost table,
+   // or standalone lines explicitly stating cost/price/fee. Never scrape arbitrary numbers.
+   const a=prices(l);if(a.length!==1||paymentPrice.test(l))continue;
+   const {currency,amount,index,end}=a[0];
+   if(/(?:^|\s)[-−]\s*$/.test(l.slice(0,index))||/\b(?:credit|refund)\b/i.test(l))continue;
+   const before=l.slice(0,index).replace(/^\d{1,3}[.)]?\s+/,'').replace(/[:\s–-]+$/,'').trim(),after=l.slice(end).trim();
+   if(!table&&!/\b(?:cost|price|fee|fare)\s*:?$/i.test(before))continue;
+   if(!before||before.length>120||!niceText(before,120)||/(?:https?:\/\/|www\.|@|\b\d{8,}\b)/i.test(before)||/\b(?:total|balance|TCS|discount|ref|reference|booking|customer|phone|email|PAN|passport|account|contact)\b/i.test(before))continue;
+   if(unitPrice.test(l)||/\bprice type\s*:\s*per\b/i.test(next)){flag('Per-person, per-room or per-night amounts were not assumed to be whole-trip costs. Enter verified totals manually.');continue}
+   if(/\b(?:excluded|not included|optional|extra|add.on)\b/i.test(l))flag('Optional or excluded costs are unselected. Include only what you intend to budget.');
+   const optional=/\b(?:excluded|not included|optional|extra|add.on)\b/i.test(l);
+   // Reject trailing prose rather than attach a number from unrelated text.
+   if(after&&!/^(?:\(?\s*(?:optional|extra|excluded|not included|included|for\s+\d[^;]{0,40})\s*\)?)$/i.test(after))continue;
+   const label=before.replace(/\s+(?:cost|price)\s*$/i,'').trim()||before;
+   if(costs.some(x=>key(x.label)===key(label)&&x.currency===currency&&Number(x.amount)===Number(amount))){flag('Repeated identical cost rows were consolidated. Verify genuinely separate purchases manually.');continue}
+   if(costs.length>=60){flag('Cost suggestions reached the 60-row review limit. Add additional costs manually.');continue}
+   costs.push({label,category:costCategory(label),currency,amount,page,optional,conflict:false});
+  }
+ }
+ for(const c of costs)if(costs.some(x=>x!==c&&key(x.label)===key(c.label))){c.conflict=true;flag('Conflicting amounts for the same cost label need your review. Conflicting rows start unselected.');}
+ const unique=new Set(quotes.map(q=>q.currency+'|'+Number(q.amount)));
+ const quote=unique.size===1?quotes[0]:null;
+ if(unique.size>1)notice('Multiple quoted totals were found. Review the price manually.');
+ if(new Set(costs.map(c=>c.currency)).size>1)flag('Mixed currencies detected. Choose costs in one currency; no exchange rate is assumed.');
+ for(const t of flags)notice(t);
+ return {costs,quote,arrivals,stays};
+}
+
 export function linesFromItems(items){
  const rows=new Map();let size=0;
  for(const it of items){if(typeof it.str!=='string'||!Array.isArray(it.transform))continue;const x=Number(it.transform[4]),y=Number(it.transform[5]);if(!Number.isFinite(x)||!Number.isFinite(y))continue;
@@ -26,7 +107,7 @@ export function linesFromItems(items){
 }
 export function parseItineraryPages(pages){
  if(!Array.isArray(pages)||!pages.length||pages.length>LIMITS.pages)throw Error('page-limit');
- const rows=[],dates=[],dayDates=new Map(),dayDatePages=new Map(),destinations=[],travellers=[],quotes=[],notices=[],stays=[],dayAreas=new Map(),overviewHints=[];
+ const rows=[],dates=[],dayDates=new Map(),dayDatePages=new Map(),destinations=[],travellers=[],notices=[],stays=[],dayAreas=new Map(),overviewHints=[];
  let totalChars=0,day=0,dayPage=0,headingIndex=-1;
  const notice=t=>{if(!notices.includes(t))notices.push(t)};
  const add=(n,title,p,min='',time='',kind='')=>{title=rowTitle(title);if(!title||!Number.isInteger(n)||n<1||n>31)return;
@@ -45,10 +126,6 @@ export function parseItineraryPages(pages){
    const dStay=/^([\p{L}][\p{L} .,'-]{1,60})\s*-\s*\d{1,2}\s+Nights?\s+Stay$/iu.exec(l);if(dStay)destinations.push({value:clean(dStay[1]),page:p});
    if(/^travel dates\b/i.test(l)||/^trip dates\b/i.test(l)){const ds=explicitDates(l+' '+(explicitDates(l).length<2?next:''));if(ds.length===2)dates.push({start:ds[0],end:ds[1],page:p})}
    if(/^number of travellers\b/i.test(l)||/^travellers\s*:/i.test(l)||/\b\d{1,2}\s+adults?\b.*\b\d{1,2}\s+child/i.test(l)){const s=l+' '+(/^number of travellers\s*:?$/i.test(l)?next:''),a=/\b(\d{1,2})\s*adults?\b/i.exec(s),c=/\b(\d{1,2})\s*child(?:ren)?\b/i.exec(s),n=/^(?:number of travellers|travellers)\s*:?\s*(\d{1,2})\s*$/i.exec(s);const v=a?+a[1]+(c?+c[1]:0):n?+n[1]:0;if(v>=1&&v<=20)travellers.push({value:String(v),page:p})}
-   if(/^(?:\d+\s+)?(?:grand total|total cost(?: excluding TCS)?|package (?:total|price)|total)\s*[: ]/i.test(l)||/^total cost excluding TCS$/i.test(l)){
-    const price=quotedAmount(l)||(/^(?:total cost excluding TCS|package price|grand total)$/i.test(l)?ls.slice(i+1,i+7).map(quotedAmount).find(Boolean):null);
-    if(price)quotes.push({...price,page:p})
-   }
    if(overview){
     // The detailed pages have authoritative headings, durations and day numbers.
     // Retain only clearly labelled arrival/checkout/return cues from the overview.
@@ -133,18 +210,21 @@ export function parseItineraryPages(pages){
  if(!dest.value)notice('Destination needs your confirmation.');
  if(!start||!end)notice('Enter the trip dates; dates are never guessed from ambiguous text.');
  if(!trav.value)notice('Enter the number of travellers.');
- const quote=quotes.length&&new Set(quotes.map(q=>q.currency+'|'+q.amount)).size===1?quotes[0]:null;
- if(quotes.length&&!quote)notice('Multiple quoted totals were found. Review the price manually.');
+ const priceReview=parsePriceReview(pages,notice),quote=priceReview.quote;
+ stays.push(...priceReview.stays);
+ const arrival=one(priceReview.arrivals,'arrival point');
  if(rows.some(r=>!r.minutes||!r.time))notice('Unspecified times and durations stay unknown. Review trip planning warnings after creation.');
  const stay=stays.length&&new Set(stays.map(x=>key(x.value))).size===1?stays[0]:{value:'',page:0};if(stays.length>1&&!stay.value)notice('Multiple accommodations found; separate stay items are retained. No single stay anchor was assumed.'); // multiple stays remain itinerary rows; no arbitrary anchor
  if(pages.some(x=>!x.length))notice('Some PDF pages contain no readable text. Confirm that no planned entries are missing.');
- return {destination:dest.value,destinationPage:dest.page,start,end,datePage,startPage:datePage||dayDatePages.get(1)||0,endPage:datePage||(start&&end?dayDatePages.get(dateDays(start,end)):0)||0,travellers:trav.value,travellerPage:trav.page,stay:stay.value,stayPage:stay.page,quote,notices,items:rows.sort((a,b)=>a.day-b.day||a.page-b.page).map(({key,...r})=>r)};
+ return {destination:dest.value,destinationPage:dest.page,start,end,datePage,startPage:datePage||dayDatePages.get(1)||0,endPage:datePage||(start&&end?dayDatePages.get(dateDays(start,end)):0)||0,travellers:trav.value,travellerPage:trav.page,stay:stay.value,stayPage:stay.page,arrival:arrival.value,arrivalPage:arrival.page,arrivalType:arrival.type||'',quote,costs:priceReview.costs,notices,items:rows.sort((a,b)=>a.day-b.day||a.page-b.page).map(({key,...r})=>r)};
 }
 export async function extractPdf(file,signal){
  if(!file||!Number.isInteger(file.size)||file.size<8||file.size>LIMITS.bytes||!(/\.pdf$/i.test(file.name||'')))throw Error('file-limit');
  if(signal?.aborted)throw Error('cancelled');
  const buffer=await file.arrayBuffer();if(signal?.aborted)throw Error('cancelled');
  const data=new Uint8Array(buffer);if(String.fromCharCode(...data.subarray(0,5))!=='%PDF-')throw Error('not-pdf');
+ // Hash only for local duplicate prevention; the original file is never stored.
+ const fingerprint=globalThis.crypto?.subtle?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),x=>x.toString(16).padStart(2,'0')).join(''):'';
  let pdfjs;try{pdfjs=await import('./vendor/pdfjs-5.6.205/pdf.min.mjs')}catch{throw Error(signal?.aborted?'cancelled':'parser-load-unavailable')}if(signal?.aborted)throw Error('cancelled');
  let port,worker,task,timer,abort,rejectStop;
  try{
@@ -157,7 +237,7 @@ export async function extractPdf(file,signal){
    const pages=[];let chars=0,count=0;
    for(let i=1;i<=doc.numPages;i++){if(signal?.aborted)throw Error('cancelled');const p=await doc.getPage(i),text=await p.getTextContent();count+=text.items.length;if(count>LIMITS.items)throw Error('text-limit');
     const lines=linesFromItems(text.items);chars+=lines.join('').length;if(chars>LIMITS.chars)throw Error('text-limit');pages.push(lines);p.cleanup();
-   }if(chars<20)throw Error('no-text');return parseItineraryPages(pages);
+   }if(chars<20)throw Error('no-text');return {...parseItineraryPages(pages),fingerprint};
   })();
   return await Promise.race([work,stop]);
  }finally{clearTimeout(timer);if(abort)signal?.removeEventListener('abort',abort);try{void task?.destroy().catch(()=>{})}catch{}try{worker?.destroy()}catch{}port?.terminate()}

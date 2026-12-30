@@ -197,7 +197,7 @@ function readyModel(t){
  return {p,done,open:p.tasks.length-done,staleTasks,stalePlaces,meetingStale:readyMeetingStale(p.coordination,t),roles:p.roles.length};
 }
 
-function validateTripShape(t){return plainRecord(t)&&(!Object.hasOwn(t,'readinessPlan')||validReadiness(t.readinessPlan))&&(!Object.hasOwn(t,'budgetPlan')||validBudgetPlan(t.budgetPlan))&&(!Object.hasOwn(t,'lifecycle')||(typeof t.lifecycle==='string'&&Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle)))&&(!Object.hasOwn(t,'dna')||validDna(t.dna))&&(!Object.hasOwn(t,'locationContext')||validLocationContext(t.locationContext))&&(!Object.hasOwn(t,'journeyContext')||validJourneyContext(t.journeyContext))&&fieldsAreStrings(t,['id','name','dates','type','destination','travellerType','pace','budgetRange','startDate','endDate'])&&validDateValue(t.startDate)&&validDateValue(t.endDate)&&optionalNumeric(t,'travellerCount')&&(t.interests==null||(Array.isArray(t.interests)&&t.interests.length<=100&&t.interests.every(v=>typeof v==='string')));}
+function validateTripShape(t){return plainRecord(t)&&(!Object.hasOwn(t,'pdfImportFingerprint')||(typeof t.pdfImportFingerprint==='string'&&/^[a-f0-9]{64}$/.test(t.pdfImportFingerprint)))&&(!Object.hasOwn(t,'readinessPlan')||validReadiness(t.readinessPlan))&&(!Object.hasOwn(t,'budgetPlan')||validBudgetPlan(t.budgetPlan))&&(!Object.hasOwn(t,'lifecycle')||(typeof t.lifecycle==='string'&&Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle)))&&(!Object.hasOwn(t,'dna')||validDna(t.dna))&&(!Object.hasOwn(t,'locationContext')||validLocationContext(t.locationContext))&&(!Object.hasOwn(t,'journeyContext')||validJourneyContext(t.journeyContext))&&fieldsAreStrings(t,['id','name','dates','type','destination','travellerType','pace','budgetRange','startDate','endDate'])&&validDateValue(t.startDate)&&validDateValue(t.endDate)&&optionalNumeric(t,'travellerCount')&&(t.interests==null||(Array.isArray(t.interests)&&t.interests.length<=100&&t.interests.every(v=>typeof v==='string')));}
 function validateActivityShape(a){return plainRecord(a)&&(!Object.hasOwn(a,'experience')||validExperience(a.experience))&&(!Object.hasOwn(a,'experienceReview')||validExperienceReview(a.experienceReview))&&(!Object.hasOwn(a,'discoveryPlaceId')||discoveryValidId(a.discoveryPlaceId))&&fieldsAreStrings(a,['id','title','status','dayDate','startTime','timing','category','guideKey','statusReason','statusChangedAt','recommendationReason'])&&validDateValue(a.dayDate)&&optionalNumeric(a,'durationMinutes')&&optionalBool(a,'completionConfirmed')&&optionalBool(a,'generated');}
 function validateStateShape(o){
  if(!plainRecord(o)||o.schemaVersion!==1||!validJsonTree(o)||(Object.hasOwn(o,'onboardingComplete')&&typeof o.onboardingComplete!=='boolean'))return false;
@@ -3759,7 +3759,7 @@ function pageReadiness(){
  '<p class="footer">Readiness stays with this trip. Guest records stay on-device; account records are saved only by the existing explicit private-account workflow when configured. No group data sharing. Do not enter sensitive personal details.</p></section>';
 }
 
-const APP_RELEASE='PR-021C';
+const APP_RELEASE='PR-021D';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -4331,12 +4331,95 @@ function pdfImportError(e){const key=String(e?.message||'');return ({
  'password':'Password-protected PDFs are not supported. Use an unencrypted itinerary you are allowed to open.',
  'parser-unavailable':'The local PDF reader could not start. Check browser support and connection. Reconnect and retry, or enter the trip manually.',
  'cancelled':'Import cancelled.'}[key]|| (e?.name==='PasswordException'?'Password-protected PDFs are not supported.':'This PDF could not be read safely. It may be corrupt or unsupported; enter your trip manually.'));}
+// The existing budget ledger stores integer minor units and open estimates.
+// A selected total is never added to its own breakdown.
+function pdfBudgetDefaults(r){
+ const costs=r.costs||[],safe=costs.filter(x=>!x.optional&&!x.conflict);
+ const currencies=[...new Set(safe.map(x=>x.currency))];
+ const currency=(currencies.length===1?currencies[0]:r.quote?.currency||currencies[0]||costs[0]?.currency)||'INR';
+ const mode=safe.some(x=>x.currency===currency)?'items':r.quote?'package':'items';
+ return {currency,mode};
+}
+const pdfCostKey=v=>journeyNorm(v).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+function pdfBudgetCalculation(v){
+ const bad=error=>({error});
+ if(!v||!Object.hasOwn(BUDGET_CURRENCIES,v.currency)||!['items','package'].includes(v.mode))return bad('Choose a supported currency and budget source.');
+ const c=v.currency,categories=Object.fromEntries(Object.keys(BUDGET_CATEGORIES).map(k=>[k,0])),entries=[],keys=new Set();
+ if(v.mode==='package'){
+  if(!v.quote||c!==v.quote.currency)return bad('Choose the currency printed on the package quote; no currency conversion is performed.');
+  const amount=budgetParseMoney(v.quote.amount,c);if(!amount)return bad('Enter a positive package estimate.');
+  entries.push({label:'Quoted package estimate (check inclusions)',category:'misc',estimate:amount});categories.misc=amount;
+ }else{
+  if(!Array.isArray(v.costs)||v.costs.length>PDF_IMPORT_ROW_LIMIT)return bad('Cost review exceeds the 60-item limit.');
+  for(const row of v.costs){
+   if(!row.keep)continue;
+   if(row.currency!==c)return bad('Selected costs use different currencies. Uncheck incompatible rows; amounts are never converted.');
+   const label=row.label;
+   if(!journeyText(label,160)||!label||!Object.hasOwn(BUDGET_CATEGORIES,row.category)||!Number.isInteger(row.page)||row.page<1||row.page>32)return bad('Enter a valid label and category for every selected cost.');
+   const k=pdfCostKey(label),original=pdfCostKey(row.sourceLabel||label);
+   if(!k||!original)return bad('Enter a descriptive label for each selected cost.');
+   if(keys.has('label:'+k)||keys.has('source:'+original))return bad('Duplicate or conflicting cost: keep only one row for each original cost label.');
+   keys.add('label:'+k);keys.add('source:'+original);
+   const amount=budgetParseMoney(row.amount,c);if(!amount)return bad('Enter a positive, valid whole-trip cost for each selected row.');
+   categories[row.category]+=amount;entries.push({label,category:row.category,estimate:amount});
+  }
+ }
+ const sum=entries.reduce((n,e)=>n+e.estimate,0);
+ if(!sum||!budgetInt(sum))return bad('Select at least one positive cost; the combined estimate must fit the budget limit.');
+ const quote=v.sourceQuote?.currency===c?budgetParseMoney(v.sourceQuote.amount,c):null;
+ return {sum,categories,entries,quote,mismatch:v.mode==='items'&&quote>0&&sum!==quote};
+}
+function pdfBudgetRead(r){
+ if(!r?.quote&&!r?.costs?.length)return null;
+ const read=id=>String(document.getElementById(id)?.value||'').trim(),checked=id=>document.getElementById(id)?.checked===true,d=pdfBudgetDefaults(r);
+ return {enabled:checked('pdfIncludeQuote'),mode:read('pdfBudgetMode')||d.mode,currency:read('pdfCurrency')||d.currency,
+  quote:r.quote?{currency:r.quote.currency,amount:read('pdfQuoteAmount')}:null,sourceQuote:r.quote||null,allocation:read('pdfBudgetTotal'),ack:checked('pdfBudgetAck'),
+  costs:(r.costs||[]).map((x,i)=>({keep:checked('pdfCostKeep-'+i),label:read('pdfCostLabel-'+i),sourceLabel:x.label,category:read('pdfCostCategory-'+i),amount:read('pdfCostAmount-'+i),currency:x.currency,page:x.page}))};
+}
+function pdfBudgetUpdate(target=null){
+ const d=pdfImportDraft,v=pdfBudgetRead(d?.result);if(!v)return;
+ const allocation=document.getElementById('pdfBudgetTotal'),ack=document.getElementById('pdfBudgetAck'),ackRegion=document.getElementById('pdfBudgetAckRegion');
+ if(target?.id==='pdfBudgetTotal')d.manualAllocation=!!allocation.value.trim();
+ else if(target&&target.id!=='pdfBudgetAck'&&ack)ack.checked=false;
+ const items=document.getElementById('pdfBudgetItems'),pkg=document.getElementById('pdfBudgetPackage'),controls=document.getElementById('pdfBudgetControls');
+ if(items)items.hidden=v.mode!=='items';if(pkg)pkg.hidden=v.mode!=='package';if(controls)controls.hidden=!v.enabled;
+ for(let i=0;i<v.costs.length;i++){const el=document.getElementById('pdfCostStatus-'+i);if(el)el.textContent=v.costs[i].keep?' · Included':' · Not included';}
+ const result=pdfBudgetCalculation(v),summary=document.getElementById('pdfBudgetEstimateSummary'),comparison=document.getElementById('pdfBudgetComparison');
+ if(ackRegion)ackRegion.hidden=!v.enabled||!result.mismatch;
+ if(!v.enabled){if(summary)summary.textContent='No budget will be created.';if(comparison)comparison.textContent='';return;}
+ if(result.error){if(summary)summary.textContent=result.error;if(comparison)comparison.textContent='';for(const k of Object.keys(BUDGET_CATEGORIES)){const el=document.getElementById('pdfBudgetCat-'+k);if(el)el.textContent='Review needed';}if(!d.manualAllocation&&allocation&&target?.id!=='pdfBudgetTotal')allocation.value='';return;}
+ if(!d.manualAllocation&&allocation&&target?.id!=='pdfBudgetTotal')allocation.value=budgetInputMoney(result.sum,v.currency);
+ if(summary)summary.textContent='Selected estimated costs: '+budgetMoney(result.sum,v.currency);
+ if(comparison)comparison.textContent=result.quote==null?'No comparable quoted package total available.':result.mismatch?'Selected item costs differ from the PDF package quote by '+budgetMoney(Math.abs(result.sum-result.quote),v.currency)+' ('+(result.sum>result.quote?'above':'below')+'). No balancing cost is invented.':'Selected amount corresponds to the quoted package total.';
+ for(const k of Object.keys(BUDGET_CATEGORIES)){const el=document.getElementById('pdfBudgetCat-'+k);if(el)el.textContent=budgetMoney(result.categories[k],v.currency);}
+}
+function pdfBudgetRender(r,field,evidence){
+ if(!r.quote&&!r.costs?.length)return '';
+ const defaults=pdfBudgetDefaults(r),costs=r.costs||[],opts=(values,selected)=>values.map(([k,l])=>'<option value="'+k+'" '+(k===selected?'selected':'')+'>'+l+'</option>').join('');
+ const currencies=[...new Set([r.quote?.currency,...costs.map(x=>x.currency)].filter(Boolean))];
+ const categoryOptions=x=>opts(Object.entries(BUDGET_CATEGORIES),x);
+ return '<details class="card pdf-budget-review" '+(costs.length?'open':'')+'><summary>'+(!costs.length?'Optional quoted package cost: '+esc(r.quote.currency+' '+r.quote.amount):'Review extracted budget costs')+evidence(r.quote?.page)+'</summary>'+
+  '<p class="muted">Amounts are estimates, not payments or verified bookings. Amounts are not scaled if you change traveller count. Confirm the chosen budget separately. Package total and itemised costs are alternatives, never added together.</p>'+
+  '<label><input type="checkbox" id="pdfIncludeQuote" checked> Populate the trip budget from reviewed estimates</label><div id="pdfBudgetControls">'+
+  (r.quote&&costs.length?'<label><b>Cost source</b><select class="field" id="pdfBudgetMode">'+opts([['items','Itemised costs by category'],['package','Package total only']],defaults.mode)+'</select></label>':'')+
+  '<label><b>Currency (no conversion)</b><select class="field" id="pdfCurrency">'+opts(currencies.map(c=>[c,c]),defaults.currency)+'</select></label>'+
+  (r.quote?'<div id="pdfBudgetPackage" '+(defaults.mode!=='package'?'hidden':'')+'><p class="muted">Quote scope: '+esc(r.quote.scope||'quoted total')+'. Costs are unallocated when the package has no reliable split.</p>'+field('pdfQuoteAmount','Quoted package estimate',r.quote.amount,'text','inputmode="decimal" maxlength="16"')+'</div>':'')+
+  (costs.length?'<div id="pdfBudgetItems" '+(defaults.mode!=='items'?'hidden':'')+'><p class="muted">Edit, recategorise or uncheck individual whole-trip costs. No price is assumed for unpriced itinerary items; review those separately rather than adding the package again.</p>'+
+  costs.map((x,i)=>'<details class="card pdf-budget-cost" style="overflow-wrap:anywhere"><summary>'+esc(x.label)+' · '+esc(x.currency+' '+x.amount)+evidence(x.page)+'<small id="pdfCostStatus-'+i+'"></small></summary><label><input type="checkbox" id="pdfCostKeep-'+i+'" '+(!x.optional&&!x.conflict&&x.currency===defaults.currency?'checked':'')+'> Include this estimate</label>'+
+   (x.optional||x.conflict?'<p class="muted">'+(x.conflict?'Conflicting cost label; select only one amount.':'Optional/excluded; select only if needed.')+'</p>':'')+
+   field('pdfCostLabel-'+i,'Cost label',x.label,'text','maxlength="160"')+'<label><b>Category</b><select class="field" id="pdfCostCategory-'+i+'">'+categoryOptions(x.category)+'</select></label>'+field('pdfCostAmount-'+i,'Whole-trip amount ('+esc(x.currency)+')',x.amount,'text','inputmode="decimal" maxlength="16"')+'</details>').join('')+'</div>':'')+
+  '<p class="callout" id="pdfBudgetEstimateSummary" role="status"></p><p id="pdfBudgetComparison" class="muted"></p><div id="pdfBudgetAckRegion" hidden><label><input type="checkbox" id="pdfBudgetAck"> I reviewed the difference from the package quote and want to use the selected item costs.</label></div>'+
+  '<details class="card"><summary>Category totals</summary>'+Object.entries(BUDGET_CATEGORIES).map(([k,l])=>'<div class="budget-line"><b>'+l+'</b><span id="pdfBudgetCat-'+k+'"></span></div>').join('')+'</details>'+
+  field('pdfBudgetTotal','Your chosen total trip budget (suggested from selected costs)','','text','inputmode="decimal" maxlength="16"')+
+  '<p class="muted">Change the amount to include a buffer or other spending. Blank it to return to the calculated suggestion on the next cost change.</p></div></details>';
+}
+
 function pdfImportRender(){
  const d=pdfImportDraft,region=document.getElementById('pdfImportRegion'),manual=document.getElementById('pdfManualTripFields');if(!d||!region||!manual)return false;
  manual.hidden=true;region.hidden=false;
  const r=d.result,field=(id,label,value,type='text',extra='')=>'<label for="'+id+'"><b>'+label+'</b><input class="field" id="'+id+'" type="'+type+'" value="'+esc(value||'')+'" '+extra+'></label>';
  const evidence=p=>p?' <small class="muted">PDF page '+p+'</small>':'';
- let body='<section class="card pdf-import-panel"><div class="row ux-wrap"><h3>Import itinerary (PDF)</h3><button class="btn" type="button" data-action="pdfImportCancel">Cancel</button></div><p class="muted">Choose a text-based travel itinerary, up to 10 MB and 32 pages. Your file is read on this device to suggest trip fields. Nothing is saved until you confirm; the PDF itself is never uploaded. Avoid PDFs containing sensitive details.</p>';
+ let body='<section class="card pdf-import-panel"><div class="row ux-wrap"><h3>Import itinerary (PDF)</h3><button class="btn" type="button" data-action="pdfImportCancel">Cancel</button></div><p class="muted">Choose a text-based travel itinerary, up to 10 MB and 32 pages. Your file is read on this device to suggest trip fields. Nothing is saved until you confirm; the PDF itself is never uploaded or retained. A local file fingerprint is saved with the created trip to prevent repeat imports. Avoid PDFs containing sensitive details.</p>';
  if(d.loading)body+='<p role="status" class="callout">Reading your PDF locally…</p>';
  else if(!r){
   body+='<label for="pdfImportFile"><b>Select PDF</b></label><input class="field" id="pdfImportFile" type="file" accept=".pdf,application/pdf" data-change="pdfImportFile"><p class="muted">Scans, protected files and unusual layouts may need manual entry. The offline app package does not include new PDF imports; reconnect before importing.</p>';
@@ -4350,18 +4433,16 @@ function pdfImportRender(){
    '<div class="grid">'+field('pdfStart','Start date'+evidence(r.startPage||r.datePage),r.start,'date')+field('pdfEnd','End date'+evidence(r.endPage||r.datePage),r.end,'date')+'</div>'+
    '<div class="grid">'+field('pdfTravellerCount','Number of travellers'+evidence(r.travellerPage),r.travellers,'number','min="1" max="20"')+'<label><b>Traveller type</b><select class="field" id="pdfTravellerType"><option value="family" '+(r.travellers==='1'?'':'selected')+'>Family / group</option><option value="solo" '+(r.travellers==='1'?'selected':'')+'>Solo</option></select></label></div>'+
    (r.stay?'<details class="card"><summary>Optional accommodation anchor'+evidence(r.stayPage)+'</summary>'+field('pdfStay','Accommodation name (optional)',r.stay,'text','maxlength="120"')+'<p class="muted">Clear this field if there are multiple stays. The itinerary items remain editable.</p></details>':'')+
+   (r.arrival?'<details class="card"><summary>Optional arrival point'+evidence(r.arrivalPage)+'</summary>'+field('pdfArrival','Airport, station or arrival point',r.arrival,'text','maxlength="120"')+'<label><b>Arrival type</b><select class="field" id="pdfArrivalType">'+Object.entries(JOURNEY_ARRIVAL_TYPES).map(([k,l])=>'<option value="'+k+'" '+(k===r.arrivalType?'selected':'')+'>'+l+'</option>').join('')+'</select></label></details>':'')+
+   pdfBudgetRender(r,field,evidence)+
    '<h4>Itinerary suggestions</h4><p class="muted">Day 1 is the start date. Blank times and durations stay unknown. Add missing items later in My trip.</p>'+
    items.map((a,i)=>'<section class="card pdf-import-item" style="overflow-wrap:anywhere"><div class="row ux-wrap"><label><input type="checkbox" id="pdfKeep-'+i+'" checked> Include</label><small class="muted">PDF page '+a.page+'</small></div><p id="pdfSummary-'+i+'"><b>'+esc('Day '+a.day+' · '+a.title)+'</b><br><small class="muted">'+esc([a.time,a.minutes?a.minutes+' min':'Duration unknown'].filter(Boolean).join(' · '))+'</small></p><details><summary>Edit item</summary>'+field('pdfTitle-'+i,'Activity or arrangement',a.title,'text','maxlength="200"')+
     '<div class="grid">'+field('pdfDay-'+i,'Day number',String(a.day),'number','min="1" max="31"')+field('pdfTime-'+i,'Start time (optional)',a.time,'time')+'</div><div class="grid">'+field('pdfDuration-'+i,'Duration in minutes (optional)',a.minutes,'number','min="15" max="600"')+
     '<label><b>Category</b><select class="field" id="pdfCategory-'+i+'">'+PDF_IMPORT_CATEGORIES.map(([k,l])=>'<option value="'+k+'" '+(k===a.category?'selected':'')+'>'+l+'</option>').join('')+'</select></label></div></details></section>').join('')+
-   (r.quote?'<details class="card"><summary>Optional quoted package cost'+evidence(r.quote.page)+'</summary><p class="muted">The PDF quote is not actual spend or your budget limit. Add it once as an estimated package expense only if you choose. Review inclusions and avoid adding the same component costs again.</p>'+
-    '<label><input type="checkbox" id="pdfIncludeQuote"> Add quoted estimate to trip budget</label>'+
-    '<label><b>Currency</b><select class="field" id="pdfCurrency">'+Object.keys(BUDGET_CURRENCIES).map(k=>'<option value="'+k+'" '+(k===r.quote.currency?'selected':'')+'>'+k+'</option>').join('')+'</select></label>'+
-    field('pdfQuoteAmount','Quoted package estimate',r.quote.amount,'text','inputmode="decimal" maxlength="16"')+field('pdfBudgetTotal','Your chosen total trip budget','', 'text','inputmode="decimal" maxlength="16"')+'</details>':'')+
    '<p class="muted">'+(demoMode||temporaryMode?'Temporary or sample session only; this will not replace saved device records.':inAccountMode()?'New trip is staged in your account workspace; no automatic sync.':'Your existing active trip will be archived intact in this workspace.')+'</p><p id="pdfImportError" class="callout" role="alert" hidden></p>'+
    '<div class="row ux-wrap"><button class="btn primary" type="button" data-action="pdfImportCreate">Create new trip from review</button><button class="btn" type="button" data-action="pdfImportCancel">Cancel import</button></div>';
  }
- body+='</section>';return renderMarkup(region,body);
+ body+='</section>';const rendered=renderMarkup(region,body);if(r)pdfBudgetUpdate();return rendered;
 }
 function pdfImportCancel(){if(!pdfImportDraft)return false;pdfImportReset();document.querySelector?.('[data-action="pdfImportOpen"]')?.focus?.();return true;}
 async function pdfImportFile(file){
@@ -4369,12 +4450,13 @@ async function pdfImportFile(file){
  if(!Number.isInteger(file.size)||file.size<8||file.size>PDF_IMPORT_LIMIT||!(/\.pdf$/i.test(file.name||''))){d.error=pdfImportError(Error('file-limit'));pdfImportRender();return false;}
  d.loading=true;d.error='';d.controller=new AbortController();pdfImportRender();
  let loaderReady=false;
- try{const module=await import('./pdf-import.mjs?v=pr018c');loaderReady=true;const r=await module.extractPdf(file,d.controller.signal);
+ try{const module=await import('./pdf-import.mjs?v=pr021d');loaderReady=true;const r=await module.extractPdf(file,d.controller.signal);
   if(pdfImportDraft!==d||!pdfImportAvailable())return false;
-  d.result=r;d.loading=false;d.controller=null;pdfImportRender();document.getElementById('pdfTripName')?.focus?.();return true;
+  d.result=r;d.manualAllocation=false;d.loading=false;d.controller=null;pdfImportRender();document.getElementById('pdfTripName')?.focus?.();return true;
  }catch(e){if(pdfImportDraft!==d||!pdfImportAvailable())return false;d.error=!loaderReady||e?.message==='parser-load-unavailable'?'The local PDF reader files could not load. Reconnect and retry; reopen the app online if needed. Existing trips remain unchanged.':pdfImportError(e);d.loading=false;d.controller=null;pdfImportRender();return false;}
 }
 function pdfImportUpdateItem(target){
+ if(/^pdf(?:Budget|Currency|QuoteAmount|IncludeQuote|Cost)/.test(target?.id||'')){pdfBudgetUpdate(target);return;}
  const m=/^pdf(?:Title|Day|Time|Duration)-(\d{1,2})$/.exec(target?.id||'');if(!m||!pdfImportDraft?.result)return;
  const i=Number(m[1]);if(i>=pdfImportDraft.result.items.length)return;
  const summary=document.getElementById('pdfSummary-'+i),read=k=>String(document.getElementById(k+'-'+i)?.value||'').trim();if(!summary)return;
@@ -4384,16 +4466,16 @@ function pdfImportUpdateItem(target){
 function pdfImportRead(){
  const d=pdfImportDraft,r=d?.result,read=id=>String(document.getElementById(id)?.value||'').trim(),checked=id=>document.getElementById(id)?.checked===true;
  if(!r)return null;
- return {name:read('pdfTripName'),destination:read('pdfDestination'),start:read('pdfStart'),end:read('pdfEnd'),travellers:read('pdfTravellerCount'),type:read('pdfTravellerType'),stay:read('pdfStay'),
+ return {name:read('pdfTripName'),destination:read('pdfDestination'),start:read('pdfStart'),end:read('pdfEnd'),travellers:read('pdfTravellerCount'),type:read('pdfTravellerType'),stay:read('pdfStay'),arrival:read('pdfArrival'),arrivalType:read('pdfArrivalType'),fingerprint:r.fingerprint||'',
   items:r.items.map((a,i)=>({keep:checked('pdfKeep-'+i),title:read('pdfTitle-'+i),day:read('pdfDay-'+i),time:read('pdfTime-'+i),minutes:read('pdfDuration-'+i),category:read('pdfCategory-'+i),page:a.page})),
-  quote:r.quote&&checked('pdfIncludeQuote')?{currency:read('pdfCurrency'),amount:read('pdfQuoteAmount'),allocation:read('pdfBudgetTotal')}:null};
+  budget:pdfBudgetRead(r)};
 }
 function pdfImportNormalize(v){
  const bad=message=>({error:message});
  if(!v||!journeyText(v.name)||!v.name||!journeyText(v.destination)||!v.destination||v.destination.toLowerCase()==='destination to be confirmed')return bad('Enter a trip name and destination (1–120 characters).');
  if(!v.start||!v.end||!validDateValue(v.start)||!validDateValue(v.end)||v.end<v.start||dateRangeCount(v.start,v.end)>31)return bad('Enter valid trip dates spanning 1–31 calendar days.');
  if(!/^\d{1,2}$/.test(v.travellers)||+v.travellers<1||+v.travellers>20||!['family','solo'].includes(v.type))return bad('Choose a traveller type and a whole number of travellers from 1 to 20.');
- if(!journeyText(v.stay))return bad('Accommodation name must be at most 120 characters.');
+ if(!journeyText(v.stay)||!journeyText(v.arrival||'')||(v.arrival&&!Object.hasOwn(JOURNEY_ARRIVAL_TYPES,v.arrivalType)))return bad('Confirm valid accommodation and arrival details (up to 120 characters).');
  if(!Array.isArray(v.items)||v.items.length>PDF_IMPORT_ROW_LIMIT)return bad('The itinerary exceeds the 60-item review limit.');
  const count=dateRangeCount(v.start,v.end),keys=new Set(),activities=[];
  for(const a of v.items){
@@ -4408,11 +4490,14 @@ function pdfImportNormalize(v){
   activities.push({id:id('act'),title:a.title,dayDate,startTime:a.time,durationMinutes:a.minutes?+a.minutes:null,category:a.category,timing:(a.time||'Time not set')+' · '+a.category,status:'Planned',recommendationReason:'PDF itinerary · reviewed suggestion (source page '+a.page+')'});
  }
  const trip={...blankState().trip,name:v.name,destination:v.destination,startDate:v.start,endDate:v.end,dates:displayDate(v.start)+' – '+displayDate(v.end),travellerCount:+v.travellers,travellerType:v.type,type:v.type==='family'?'Family trip':'Solo trip'};
- if(v.stay)trip.journeyContext={destination:v.destination,stayName:v.stay,stayArea:'',arrivalName:'',arrivalArea:'',arrivalType:'',mode:'other'};
- if(v.quote){
-  const c=v.quote.currency,amount=budgetParseMoney(v.quote.amount,c),total=budgetParseMoney(v.quote.allocation,c);
-  if(!amount||!total)return bad('For a quoted estimate, enter a positive package cost and your chosen budget in the same currency.');
-  trip.budgetPlan={version:1,currency:c,total,originalTotal:total,reserve:0,entries:[{id:id('cost'),label:'Quoted package estimate (check inclusions)',category:'misc',date:'',link:'',anchor:'',estimate:amount,paid:null,refund:0,status:'open',basis:null}],options:[],baseline:null,reference:false};
+ if(v.stay||v.arrival)trip.journeyContext={destination:v.destination,stayName:v.stay,stayArea:'',arrivalName:v.arrival||'',arrivalArea:'',arrivalType:v.arrival?v.arrivalType:'',mode:'other'};
+ if(v.fingerprint){if(!/^[a-f0-9]{64}$/.test(v.fingerprint))return bad('The PDF preview is invalid. Import again.');trip.pdfImportFingerprint=v.fingerprint;}
+ if(v.budget?.enabled){
+  const result=pdfBudgetCalculation(v.budget);if(result.error)return bad(result.error);
+  if(result.mismatch&&!v.budget.ack)return bad('Review the difference between the selected item costs and quoted package total, then confirm it.');
+  const total=budgetParseMoney(v.budget.allocation,v.budget.currency);
+  if(!total)return bad('Enter a positive total trip budget (you can use the calculated suggestion).');
+  trip.budgetPlan={version:1,currency:v.budget.currency,total,originalTotal:total,reserve:0,entries:result.entries.map(e=>({id:id('cost'),...e,date:'',link:'',anchor:'',paid:null,refund:0,status:'open',basis:null})),options:[],baseline:null,reference:false};
  }
  if(!validateTripShape(trip)||!activities.every(validateActivityShape))return bad('These suggested records did not pass existing trip and activity validation.');
  return {trip,activities};
@@ -4422,12 +4507,15 @@ function pdfImportCreate(){
  const fail=msg=>{const el=document.getElementById('pdfImportError');if(el){el.textContent=msg;el.hidden=false;el.setAttribute?.('tabindex','-1');el.focus?.();}return false;};
  if(d.snapshot!==JSON.stringify(state)||(!demoMode&&!temporaryMode&&!inAccountMode()&&!storeMatches()))return fail('Your workspace changed while reviewing the PDF. Cancel and reopen the import; nothing was saved.');
  const next=pdfImportNormalize(pdfImportRead());if(next.error)return fail(next.error);
- const duplicate=[state.trip,...state.tripArchive.map(a=>a.trip)].some(t=>journeyNorm(t.destination)===journeyNorm(next.trip.destination)&&t.startDate===next.trip.startDate&&t.endDate===next.trip.endDate);
+ const priorTrips=[state.trip,...state.tripArchive.map(a=>a.trip)];
+ if(next.trip.pdfImportFingerprint&&priorTrips.some(t=>t.pdfImportFingerprint===next.trip.pdfImportFingerprint))return fail('This PDF has already been imported into this workspace. Edit or reopen the existing trip rather than importing again.');
+ const duplicate=priorTrips.some(t=>journeyNorm(t.destination)===journeyNorm(next.trip.destination)&&t.startDate===next.trip.startDate&&t.endDate===next.trip.endDate);
  if(duplicate)return fail('A trip for this destination and date range already exists in this workspace. Edit or reopen it rather than importing a duplicate.');
- if(!confirm('Create this new trip from the reviewed PDF? Your current trip and activities will be archived intact in this workspace. No booking or payment is made.'))return false;
+ const budgetConfirmation=next.trip.budgetPlan?' Budget '+budgetMoney(next.trip.budgetPlan.total,next.trip.budgetPlan.currency)+'; '+next.trip.budgetPlan.entries.length+' estimated cost record(s), not actual spend.':' No budget will be created.';
+ if(!confirm('Create this new trip from the reviewed PDF?'+budgetConfirmation+' Your current trip and activities will be archived intact in this workspace. No booking or payment is made.'))return false;
  if(d!==pdfImportDraft||d.snapshot!==JSON.stringify(state))return fail('The preview is no longer current. Import again.');
  if(!commitRecordChange(()=>{if(tripHasContent(state.trip,state.activities))state.tripArchive.push({trip:clone(state.trip),activities:clone(state.activities),archivedAt:new Date().toISOString()});state.trip=next.trip;state.activities=next.activities;state.onboardingComplete=true;}))return fail('The trip could not be saved. Your previous records and this preview are unchanged.');
- pdfImportReset();resetDiscovery();tripDirty=false;assistantMessages=[];selectedGuideKey='';exploreFilter='all';exploreRegion='auto';exploreDestination='';tripView='day';tripSettingsTab='details';tripNotice='New trip created from your reviewed PDF. '+next.activities.length+' item(s) added. Review times, travel details, budget and planning warnings. No original PDF is retained.';go('trip',false,true,true);return true;
+ pdfImportReset();resetDiscovery();tripDirty=false;assistantMessages=[];selectedGuideKey='';exploreFilter='all';exploreRegion='auto';exploreDestination='';tripView='day';tripSettingsTab='details';tripNotice='New trip created from your reviewed PDF. '+next.activities.length+' item(s) added. Review times, travel details, budget and planning warnings. No original PDF is retained; a local file fingerprint prevents repeated imports.';go('trip',false,true,true);return true;
 }
 function pdfUnknownDuration(a){return String(a.recommendationReason||'').startsWith('PDF itinerary · reviewed suggestion')&&!planValidDuration(a.durationMinutes);}
 
@@ -4627,6 +4715,7 @@ if(document.addEventListener){
  document.addEventListener('change',e=>{
   const target=e.target;if(!target?.dataset||target.disabled||entryPending)return;
   if(current==='pilot')updatePilotField(target);clearCorrectedField(target);
+  if(target.closest?.('#pdfImportRegion')&&/^pdf(?:BudgetMode|Currency|CostCategory|CostKeep|IncludeQuote|BudgetAck)/.test(target.id||''))pdfBudgetUpdate(target);
   if(current==='planb'&&target.dataset.change==='planBField')setPlanBField(target.dataset.arg,target.value);
   if(current==='dna'&&target.dataset.change==='dnaField')updateDnaField(target.dataset.arg,target.value);
   switch(target.dataset.change){
