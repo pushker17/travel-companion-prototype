@@ -155,7 +155,7 @@ test('E2E-038','positive','Platform / opt-in & accessibility','Default no worker
  const raw=await h.seed();assert.equal((await offlineCache(h)).names.length,0);assert.equal(await h.page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration(location.href))),false);
  await openPlatform(h);await waitStatus(h,/Offline access is not prepared/);
  assert.match(await h.page.locator('#platformPanel').innerText(),/installation does not transfer your trips/);
- assert.equal(await h.page.locator('link[rel=manifest]').getAttribute('href'),'manifest.webmanifest?v=pr020ab');
+ assert.equal(await h.page.locator('link[rel=manifest]').getAttribute('href'),'manifest.webmanifest?v=pr021b');
  for(const width of [320,390,768,1280]){
   await h.page.setViewportSize({width,height:820});
   const geometry=await h.page.locator('#helpCenter').evaluate(el=>({within:el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth+1,overflow:el.scrollWidth>el.clientWidth+1}));
@@ -171,14 +171,14 @@ test('E2E-038','positive','Platform / opt-in & accessibility','Default no worker
 test('E2E-039','positive','Offline / saved workspace','Explicit static shell preparation; offline full reload, recovery, navigation and existing data retention',async h=>{
  await h.seed();await h.budget();await h.ready();await cueEnable(h);const raw=await h.raw(),meta=await h.page.evaluate(k=>localStorage.getItem(k),UI);
  await preparePlatform(h);
- const {base,names,urls}=await offlineCache(h);assert.ok(base.endsWith('/travel-companion-prototype/'));assert.deepEqual(names,[cachePrefix+base+':pr020ab']);assert.equal(urls.length,10);assert.ok(urls.every(u=>u.startsWith(base)));assert.ok(urls.some(u=>u.endsWith('/index.html')));
+ const {base,names,urls}=await offlineCache(h);assert.ok(base.endsWith('/travel-companion-prototype/'));assert.deepEqual(names,[cachePrefix+base+':pr021b']);assert.equal(urls.length,10);assert.ok(urls.every(u=>u.startsWith(base)));assert.ok(urls.some(u=>u.endsWith('/index.html')));
  assert.ok(urls.every(u=>!/pdf-import|vendor|api\/|backup|private/i.test(u)));
  assert.equal(await h.raw(),raw);assert.equal(await h.page.evaluate(k=>localStorage.getItem(k),UI),meta);
  await closePlatform(h);
  // Browsers may report online while a navigation actually falls back to cache.
  await h.page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true}));
  await h.page.context().setOffline(true);
- await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').waitFor();assert.match(await h.txt(),/Pilot release PR-020A\/B/);
+ await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').waitFor();assert.match(await h.txt(),/Pilot release PR-021B/);
  assert.equal(await h.page.evaluate(()=>navigator.onLine),true);
  assert.equal(await h.page.locator('html').getAttribute('data-offline-shell'),'true');
  await h.page.locator('#platformConnectivity').waitFor({state:'visible'});
@@ -243,6 +243,18 @@ test('E2E-045','negative','Platform / browser fallback','Unavailable service wor
  await h.page.addInitScript(()=>Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:undefined}));await h.page.reload();
  const raw=await h.seed();await openPlatform(h);await waitStatus(h,/Offline preparation is not available/);assert.equal(await h.page.locator('#platformPrepare').isDisabled(),true);assert.equal(await h.page.locator('#platformRemove').isVisible(),false);
  await closePlatform(h);await h.nav('priorities');assert.match(await h.txt(),/QA family call/);assert.equal(await h.raw(),raw);
+});
+
+/* PR-021B: user-facing Ask and Plan B use one ledger and chronological plan. */
+test('E2E-046','positive','Companion / budget','Ask and cost-related Plan B report the same saved net spend and projection, with no record writes',async h=>{
+ const f=fixture();f.trip.budgetPlan={version:1,currency:'INR',total:4000000,originalTotal:4000000,reserve:200000,entries:[{id:'qa-cost',label:'Synthetic package',category:'misc',date:'',link:'',anchor:'',estimate:4200000,paid:500000,refund:0,status:'open',basis:null}],options:[],baseline:null,reference:false};
+ const raw=await h.seed(f);await h.nav('help');await h.fill({assistantInput:'How much budget do I have left?'});await h.btn('Send').click();const msg=await h.main.locator('.assistant-message').last().innerText();assert.match(msg,/Recorded balance: INR\s*35,000\.00 remaining/);assert.match(msg,/Projected balance: INR\s*2,000\.00 over allocation/);
+ await h.act('openPlanB').click();await h.sel({planBReason:'budget'});assert.match(await h.txt(),/Recorded net spend: INR\s*5,000\.00/);assert.match(await h.txt(),/Alternative prices and savings are unknown/);assert.equal(await h.raw(),raw);
+});
+test('E2E-047','positive','Companion / chronology and focus','Past activity is not upcoming; explicitly requested focus respects saved priority status',async h=>{
+ const f=fixture();f.activities.push({id:'qa-lunch',title:'Today lunch',category:'food',status:'Planned',dayDate:'2027-01-11',startTime:'12:00',durationMinutes:60},{id:'qa-future',title:'Tomorrow early',category:'activity',status:'Planned',dayDate:'2027-01-12',startTime:'08:00',durationMinutes:60});
+ const raw=await h.seed(f);await h.nav('help');await h.act('quickAssistant','Review my itinerary and tell me what to watch for.').click();const msg=await h.main.locator('.assistant-message').last().innerText();assert.match(msg,/Today lunch.*2027-01-11 at 12:00/);assert.doesNotMatch(msg,/Hotel check-in/);
+ await h.act('contextAssistant','focus').click();const focus=await h.main.locator('.assistant-message').last().innerText();assert.match(focus,/Review overdue commitments/);assert.doesNotMatch(focus,/QA family call|QA private note/);assert.equal(await h.raw(),raw);
 });
 
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}
