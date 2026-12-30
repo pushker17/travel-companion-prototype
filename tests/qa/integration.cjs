@@ -215,7 +215,7 @@ test('INT-087','positive','Simplified Home / Today','Highest opted-in cue is fir
  b.r("state.activities.push({id:'qa-next',title:'QA lunch',status:'Planned',dayDate:'2027-01-11',startTime:'12:00',durationMinutes:60,category:'food'})");
  // Simulated view fixture is read-only; record baseline remains unchanged.
  const raw=b.raw(),writes=b.writes.length;
- b.r("go('home')");assert.ok(b.html.indexOf('class="card journey-focus"')<b.html.indexOf('class="journey-context"'));assert.match(b.html,/Review overdue commitments/);assert.match(b.html,/Other reminders/);assert.match(b.html,/QA lunch/);
+ b.r("go('home')");assert.ok(b.html.indexOf('class="card journey-focus"')<b.html.indexOf('class="journey-context"'));assert.ok(b.html.indexOf('class="today-home-next"')<b.html.indexOf('class="panel trip-hero guided-hero journey-hero"'),'Active day action must precede trip hero');assert.match(b.html,/Resume my trip/);assert.match(b.html,/Review overdue commitments/);assert.match(b.html,/Other reminders/);assert.match(b.html,/QA lunch/);
  b.r("openToday()");assert.ok(b.html.indexOf('class="card today-next"')<b.html.indexOf('Daily agenda</h3>'));assert.match(b.html,/Today at a glance &amp; progress/);assert.doesNotMatch(b.html,/QA private note/);
  assert.equal(b.raw(),raw);assert.equal(b.writes.length,writes);assert.equal(b.calls.length,0);
 });

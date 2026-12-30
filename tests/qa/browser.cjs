@@ -271,10 +271,11 @@ test('E2E-048','positive','Simplified Home / Today','Ranked cue and next activit
  const first=cueRegion(h).locator('[data-action="proactiveOpen"]').first(),more=cueRegion(h).locator('.journey-secondary-cues');
  assert.ok(await first.isVisible());assert.equal(await first.getAttribute('data-arg'),'priorities');assert.equal(await more.getAttribute('open'),null);
  const mainCue=cueRegion(h).locator('.next-item').first(),activity=h.main.locator('.today-home-next');
- const firstViewport=async loc=>{const b=await loc.evaluate(el=>{const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:innerHeight}});assert.ok(b.top>=0&&b.bottom<=b.height-65,JSON.stringify(b));};
- await firstViewport(mainCue);await firstViewport(activity);
+ const firstViewport=async (loc,label)=>{const b=await loc.evaluate(el=>{const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:innerHeight}});assert.ok(b.top>=0&&b.bottom<=b.height-65,label+': '+JSON.stringify(b));};
+ assert.ok(await activity.evaluate(el=>!!(el.compareDocumentPosition(document.querySelector('.journey-hero'))&Node.DOCUMENT_POSITION_FOLLOWING)),'Active Home next activity must precede the trip hero');
+ await firstViewport(mainCue,'Home ranked cue');await firstViewport(activity,'Home next activity');
  await more.locator('summary').click();assert.ok(await more.locator('[data-action="proactiveOpen"]').first().isVisible());
- await h.nav('today');await firstViewport(cueRegion(h).locator('.next-item').first());await firstViewport(h.main.locator('.today-name'));
+ await h.nav('today');await firstViewport(cueRegion(h).locator('.next-item').first(),'Today ranked cue');await firstViewport(h.main.locator('.today-name'),'Today next activity');
  assert.match(await h.txt(),/QA lunch/);
  await h.act('uxAgendaFilter','personal').click();assert.equal(await h.main.locator('.today-next').count(),0);
  await h.act('uxAgendaFilter','travel').click();assert.ok(await h.main.locator('.today-next').isVisible());assert.equal(await h.raw(),raw);
@@ -294,7 +295,7 @@ test('E2E-050','positive','Compact Budget / review','Single summary and expandab
   const d=h.main.locator('.'+cls);assert.equal(await d.getAttribute('open'),null);await d.locator(':scope > summary').click();assert.notEqual(await d.getAttribute('open'),null);
  }
  for(const width of [320,390,412,768,1280]){await h.page.setViewportSize({width,height:839});assert.ok(await h.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Budget overflow at '+width);}
- await h.nav('review');assert.ok(await h.page.locator('#retroTrip').isVisible());const review=h.main.locator('.journey-review-summary');assert.equal(await review.getAttribute('open'),null);await review.locator('summary').click();assert.ok(await h.page.locator('#uxReviewGlance').isVisible());assert.equal(await h.raw(),raw);
+ await h.nav('review');assert.ok(await h.page.locator('#retroTrip').isVisible());const review=h.main.locator('.journey-review-summary');assert.equal(await review.getAttribute('open'),null);const summary=review.locator(':scope > summary');assert.equal(await summary.count(),1);await summary.click();assert.notEqual(await review.getAttribute('open'),null);assert.ok(await h.page.locator('#uxReviewGlance').isVisible());assert.equal(await h.raw(),raw);
 });
 
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}
