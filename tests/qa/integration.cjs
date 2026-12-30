@@ -149,5 +149,64 @@ test('INT-077','negative','Proactive / dispatch','Forged or unavailable cue acti
  const b=good(),raw=b.raw();assert.equal(b.act('proactiveOpen','budget'),false);assert.equal(b.act('proactivePause'),false);enableCues(b);assert.equal(b.act('proactiveOpen','priorities'),false);b.r("go('home')");assert.equal(b.act('proactiveOpen','__proto__'),false);assert.equal(b.act('proactiveOpen','budget'),false);assert.equal(b.act('proactiveOpen','priorities','extra'),false);assert.equal(b.act('proactiveOpen','priorities'),true);assert.equal(b.r('current'),'priorities');assert.equal(b.raw(),raw);
 });
 
+/* PR-021B: shared decision context and accurate entered-cost/chronology answers. */
+test('INT-078','positive','Companion / budget','Ask uses allocation, net payments, forecast, reserve and unknowns; no writes',()=>{
+ const b=good();budget(b);cost(b,{budgetEstimate:'42000',budgetPaid:'5000',budgetRefund:'0'});
+ const raw=b.raw(),writes=b.writes.length,a=b.r("assistantResponse('How much budget do I have left?')");
+ for(const term of [/Saved allocation: INR\s*40,000\.00/,/Recorded net spend: INR\s*5,000\.00/,/Recorded balance: INR\s*35,000\.00 remaining/,/Known estimated forecast.*INR\s*42,000\.00/,/Projected balance: INR\s*2,000\.00 over allocation/,/Reserve-adjusted projected balance: INR\s*4,000\.00 over reserve-adjusted allowance/,/1 unknown forecast cost/,/Alternative prices and savings are unknown/])assert.match(a,term);
+ assert.equal(b.raw(),raw);assert.equal(b.writes.length,writes);assert.equal(b.calls.length,0);
+});
+test('INT-079','positive','Companion / Plan B','Cost concern uses same ledger; generated options are not priced and preview is read-only',()=>{
+ const b=good();budget(b);cost(b,{budgetEstimate:'42000',budgetPaid:'5000',budgetRefund:'0'});
+ const raw=b.raw();b.r("go('help');openPlanB();setPlanBField('reason','budget')");
+ assert.match(b.html,/Recorded net spend: INR\s*5,000\.00/);assert.match(b.html,/Alternative prices and savings are unknown/);assert.doesNotMatch(b.html,/No live prices or trip expense totals are available/);assert.equal(b.raw(),raw);
+});
+test('INT-080','negative','Companion / budget','Missing or stale ledger does not imply zero cost or expose stale numbers',()=>{
+ const b=good();assert.match(b.r("assistantResponse('budget left')"),/no budget has been entered/);
+ budget(b);const raw=b.raw();b.storage[K]=JSON.stringify({...b.saved(),trip:{...b.saved().trip,name:'Newer trip'}});
+ const changed=b.raw();assert.notEqual(changed,raw);assert.match(b.r("assistantResponse('budget left')"),/unavailable/);assert.equal(b.raw(),changed);
+});
+test('INT-081','positive','Companion / chronology','Future dated items sort by date and time, elapsed or untimed items cannot be upcoming',()=>{
+ const b=good(),raw=b.raw();b.r(`state.activities.push(
+ {id:'future',title:'Future early',status:'Planned',dayDate:'2027-01-12',startTime:'08:00'},
+ {id:'today',title:'Today lunch',status:'Planned',dayDate:'2027-01-11',startTime:'12:00'},
+ {id:'elapsed',title:'Earlier today',status:'Planned',dayDate:'2027-01-11',startTime:'09:00'},
+ {id:'untimed',title:'No time',status:'Planned',dayDate:'2027-01-12',startTime:''},
+ {id:'unassigned',title:'No date',status:'Planned',dayDate:'',startTime:'07:00'},
+ {id:'done',title:'Already done',status:'Completed',dayDate:'2027-01-12',startTime:'06:00'})`);
+ const m=b.j('companionChronology()');assert.deepEqual(m.upcoming.map(a=>a.id),['today','future']);assert.deepEqual(m.elapsed.map(a=>a.id),['qa-hotel','elapsed']);assert.equal(m.untimed.length,1);assert.equal(m.unassigned.length,1);
+ const a=b.r("assistantResponse('Review my itinerary')");assert.match(a,/Today lunch.*2027-01-11 at 12:00/);assert.match(a,/2 elapsed planned item/);assert.doesNotMatch(a,/Hotel check-in/);
+ b.clock('2027-01-13T10:15:00');b.r("go('home')");assert.doesNotMatch(b.html,/Coming up in your plan/);assert.equal(b.j('companionChronology().upcoming').length,0);assert.equal(b.raw(),raw);
+});
+test('INT-082','negative','Companion / chronology','Cancelled, postponed, completed, no-date and invalid date trips do not get upcoming guidance',()=>{
+ const b=good(),raw=b.raw();b.clock('2027-01-09T10:15:00');assert.equal(b.j('companionChronology().upcoming').length,1);
+ for(const status of ['cancelled','postponed','completed']){b.r('state.trip.lifecycle='+JSON.stringify(status));assert.equal(b.j('companionChronology().upcoming').length,0);assert.doesNotMatch(b.r("assistantResponse('Review my itinerary')"),/One upcoming item/)}
+ b.r("delete state.trip.lifecycle;state.trip.startDate='2027-02-30'");assert.equal(b.j('companionChronology().upcoming').length,0);b.r("state.trip.startDate=''");assert.equal(b.j('companionChronology().upcoming').length,0);assert.equal(b.raw(),raw);
+});
+test('INT-083','positive','Companion / ranked focus','Rank highest relevant action; suppress snoozed and dismissed personal priorities; no personal notes or record changes',()=>{
+ const b=good();budget(b);cost(b,{budgetEstimate:'42000',budgetPaid:'5000',budgetRefund:'0'});const raw=b.raw();
+ assert.equal(b.r("companionNextAction(new Date(),true,'focus').source"),'priorities');assert.equal(b.r("companionNextAction(new Date(),true,'focus').action"),'go');
+ assert.doesNotMatch(b.r('companionFocusAnswer()'),/QA family call|QA private note/);
+ b.r("priorityTodayContext().dismissed.set(state.priorities[0].id,priorityTodayKey(state.priorities[0],priorityOccurrence(state.priorities[0])))");
+ b.r("state.activities[0].status='Completed'");assert.equal(b.r("companionNextAction(new Date(),true,'focus').source"),'budget');assert.match(b.r('companionFocusAnswer()'),/^Review projected budget overrun/);
+ b.r("priorityTodayContext().dismissed.clear();state.priorities[0].occurrences={completed:[],snooze:{dueDate:'2027-01-11',date:'2027-01-12',time:'09:00'}}");assert.equal(b.r("companionNextAction(new Date(),true,'focus').source"),'budget');assert.equal(b.raw(),raw);
+});
+test('INT-084','negative','Companion / opt-in','Automatic cues default off; direct request respects disabled categories and session pause',()=>{
+ const b=good();budget(b);cost(b,{budgetEstimate:'42000',budgetPaid:'5000',budgetRefund:'0'});const raw=b.raw();
+ assert.equal(b.r('companionNextAction()'),null);enableCues(b);b.r("proactiveSet('priorities',false);proactiveSet('trip',false)");assert.equal(b.r("companionNextAction(new Date(),true,'focus').source"),'budget');
+ b.r("proactiveSet('budget',false)");assert.equal(b.r("companionNextAction(new Date(),true,'focus').source"),'readiness');assert.match(b.r('companionFocusAnswer()'),/No readiness checklist is set up/);
+ b.r("proactivePauseDay=dateKey(new Date())");assert.equal(b.r("companionNextAction(new Date(),true,'focus')"),null);assert.equal(b.raw(),raw);
+});
+test('INT-085','negative','Companion / isolation','Entry and corrupt or stale saved records cannot produce ranked trip cues',()=>{
+ const b=boot();assert.equal(b.r("companionNextAction(new Date(),true,'focus')"),null);b.recover();const raw=b.raw();b.storage[K]=JSON.stringify({...b.saved(),trip:{...b.saved().trip,name:'Other tab'}});assert.notEqual(b.raw(),raw);assert.equal(b.r("companionNextAction(new Date(),true,'focus')"),null);
+ const c=boot('{corrupt');c.recover();assert.equal(c.r("companionNextAction(new Date(),true,'focus')"),null);assert.equal(c.raw(),'{corrupt');
+});
+test('INT-086','positive','Companion / comparable quote','Only a valid entered comparable quote is acknowledged; candidate price still unknown',()=>{
+ const b=good();budget(b);cost(b,{budgetEstimate:'42000',budgetPaid:'5000',budgetRefund:'0'});const raw=b.raw();
+ b.r("state.trip.budgetPlan.entries[0].basis={party:2,rooms:1,nights:2};state.trip.budgetPlan.options=[{id:'quote',entryId:state.trip.budgetPlan.entries[0].id,label:'Entered quote',amount:3000000,basis:{party:2,rooms:1,nights:2},anchor:''}]");
+ assert.match(b.r('companionBudgetText()'),/1 comparable user-entered quote/);assert.match(b.r('companionBudgetText()'),/not live prices or quotes for generated Plan B ideas/);
+ b.r('state.trip.budgetPlan.options[0].basis.party=3');assert.doesNotMatch(b.r('companionBudgetText()'),/comparable user-entered quote/);assert.equal(b.raw(),raw);
+});
+
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}
 (async()=>{let failures=0;for(const {fn,...meta} of cases){const start=Date.now();let status='passed',detail='';try{await fn()}catch(e){status='failed';detail=String(e?.stack||e).slice(0,2500);failures++}console.log('QA_CASE '+JSON.stringify({...meta,status,durationMs:Date.now()-start,detail}));}console.log('Integration scenarios: '+(cases.length-failures)+'/'+cases.length+' passed');process.exitCode=failures?1:0})().catch(e=>{console.error(e);process.exitCode=1});
