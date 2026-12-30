@@ -1,22 +1,22 @@
 /* PR-020A/B — scoped, opt-in, release-verified public app shell.
  * No dynamic caching, personal data, messaging to external services, sync or push. */
 'use strict';
-const RELEASE = 'pr021d4';
+const RELEASE = 'pr021d5';
 const SCOPE = self.registration.scope;
 const PREFIX = 'travel-companion-public-shell:' + SCOPE + ':';
 const CACHE = PREFIX + RELEASE;
 // OFFLINE_PACK_BEGIN
 const FILES = Object.freeze({
- "index.html": "c7e1eea50127e103300eea6a38ec1fd7c20236be3c988feca39128261b7602f7",
- "js/css/styles.css?v=pr021d4": "f25bc8247f1dacc034cd0a8d06422f0bda8d352a0d101623d74b5012b086fc1b",
- "js/account-config.js?v=pr021d4": "d4b301c74f0772dc64e603c0c2b1ad60dc5a48e328bb958982f88de70764beed",
- "js/account-client.js?v=pr021d4": "3c67f4a594b925b071ed162c4c486ab364c87544865d92bb2cf93d1ad12884ed",
- "js/account.js?v=pr021d4": "a9db2b098dcb1d590063d4219c54e7de7fbf405283dd74a97d1674f05f74e3c1",
- "js/app.js?v=pr021d4": "fbf02f0b8801f31a32cbcd03700b5c1719b20096e8cccd8eace73c4694d4cede",
- "js/platform.js?v=pr021d4": "b84be152f22d673624e6c44b9edfef96ce3c338267e5b2cbade8e44bceeada2d",
- "manifest.webmanifest?v=pr021d4": "3146dc60964d780eb14a3b63c94a2b67aed0a9e4b81e71f3447ff6f1ad0f1e8f",
- "js/app-icon-192.png?v=pr021d4": "d254320d87bdf3487258f5c01252aae072b6bf1a3cfcc55f726a5aa528707cf8",
- "js/app-icon-512.png?v=pr021d4": "5fd935a3c18b1e9b4e3d0d19a52b3c88efd6d268bd92dedfd5f66e9a2a5e549b"
+ "index.html": "ef22f87964c1c69b8facf57df3f678ec0ffc23213af1154c74d71a7c28155eb8",
+ "js/css/styles.css?v=pr021d5": "b73a1726ae5288ed0f4e8680bdcc4f1e03965d5ec795f5da225301100eec08d9",
+ "js/account-config.js?v=pr021d5": "d4b301c74f0772dc64e603c0c2b1ad60dc5a48e328bb958982f88de70764beed",
+ "js/account-client.js?v=pr021d5": "3c67f4a594b925b071ed162c4c486ab364c87544865d92bb2cf93d1ad12884ed",
+ "js/account.js?v=pr021d5": "a9db2b098dcb1d590063d4219c54e7de7fbf405283dd74a97d1674f05f74e3c1",
+ "js/app.js?v=pr021d5": "24e59ab6480976642f1aeb001601a9ab9557bc4fe3fa7c75f55a5d09ca4187f0",
+ "js/platform.js?v=pr021d5": "316cdb77fa0d3b7fc22f44f4acf0141e718c17b567c4fb1cd8dac10adac8c8be",
+ "manifest.webmanifest?v=pr021d5": "0e7d61665272ab8fc056b0ed09bc395ea8c3306b6c61a301b230b6fb280af446",
+ "js/app-icon-192.png?v=pr021d5": "d254320d87bdf3487258f5c01252aae072b6bf1a3cfcc55f726a5aa528707cf8",
+ "js/app-icon-512.png?v=pr021d5": "5fd935a3c18b1e9b4e3d0d19a52b3c88efd6d268bd92dedfd5f66e9a2a5e549b"
 });
 // OFFLINE_PACK_END
 const ABSOLUTE = new Map(Object.entries(FILES).map(([p,hash])=>[new URL(p,SCOPE).href,hash]));
