@@ -1,0 +1,24 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const {pages,pilotPdf,expected}=require('./qa/pr022b-trip-fixture.cjs');
+const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
+(async()=>{
+ const {parseItineraryPages}=await import('../js/pdf-import.mjs');
+ const r=parseItineraryPages(pages);
+ for(const k of ['destination','start','end','travellers'])assert.equal(r[k],expected[k]);
+ assert.equal(r.quote.currency,'INR');assert.equal(Math.round(Number(r.quote.amount)*100),expected.trip);
+ assert.deepEqual(Object.fromEntries(r.costs.map(c=>[c.category,Math.round(Number(c.amount)*100)])),expected.totals);
+ assert.equal(r.costs.reduce((s,c)=>s+Math.round(Number(c.amount)*100),0),expected.trip);
+ assert.ok(r.costs.every(c=>!c.optional&&!c.conflict));assert.equal(r.inclusiveQuote,null);
+ assert.deepEqual(r.items.map(x=>[x.day,x.title,x.minutes,x.time]),[[1,'Airport transfer','60',''],[2,'Museum visit','120',''],[3,'Hotel checkout','','']]);
+ const pdf=pilotPdf();assert.deepEqual(pdf,pilotPdf());assert.ok(pdf.length<10000);assert.match(pdf.toString('latin1'),/^%PDF-1\.4/);
+ const runbook=read('docs/pr-022b-pilot-execution.md'),sheet=read('docs/pr-022b-participant-task-sheet.md'),decision=read('docs/pr-022b-owner-decision-template.md');
+ for(const p of ['docs/pr-022a-observation-template.csv','docs/pr-022b-participant-scorecard-template.csv'])assert.equal(read(p).trim().split(/\r?\n/).length,1,'blank template only');
+ assert.match(runbook,/18,500/);assert.match(runbook,/6,500/);assert.match(runbook,/14,500/);assert.match(runbook,/Do not clear storage/);assert.match(runbook,/outside the repository/);
+ assert.match(sheet,/fictional PDF/);assert.doesNotMatch(sheet,/6,500|18,500|14,500/);assert.match(decision,/Status: PENDING/);
+ const sw=read('sw.js'),html=read('index.html'),files=JSON.parse(sw.match(/const FILES = Object\.freeze\((\{[\s\S]*?\})\);/)[1]);
+ assert.equal(Object.keys(files).length,10);for(const [name,hash] of Object.entries(files))assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(root,name.split('?')[0]))).digest('hex'),hash);
+ assert.match(html,/connect-src 'none'/);assert.match(html,/data-discovery-origin=""/);
+ assert.doesNotMatch(html+'\n'+sw+'\n'+read('js/app.js'),/pr-022b-|pr022b-trip-fixture|pr022b-pilot-execution/);
+ console.log('PR-022B: deterministic fictional PDF source, dates/items/category totals, blank private templates and ten public asset hashes verified.');
+})().catch(e=>{console.error(e);process.exitCode=1});
