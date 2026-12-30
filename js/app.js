@@ -80,8 +80,14 @@ function budgetEntryValid(e){
 function budgetBaselineValid(b){
  return budgetKeys(b,['at','allocation','known','unknown','categories'])&&typeof b.at==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(b.at)&&Number.isFinite(Date.parse(b.at))&&budgetInt(b.allocation)&&b.allocation>0&&Number.isSafeInteger(b.known)&&b.known>=0&&b.known<=BUDGET_MAX*BUDGET_LIMIT&&Number.isInteger(b.unknown)&&b.unknown>=0&&b.unknown<=MAX_ROWS+2*BUDGET_LIMIT+2&&budgetKeys(b.categories,Object.keys(BUDGET_CATEGORIES))&&Object.values(b.categories).every(v=>Number.isSafeInteger(v)&&v>=0&&v<=BUDGET_MAX*BUDGET_LIMIT)&&Object.values(b.categories).reduce((a,v)=>a+v,0)===b.known;
 }
+function validPackageReview(q){
+ return budgetKeys(q,['base','inclusive','selectedBase','coverage'])&&budgetNullable(q.base)&&budgetNullable(q.inclusive)&&budgetNullable(q.selectedBase)&&
+ (q.base===null||q.base>0)&&(q.inclusive===null||q.inclusive>0)&&(q.base===null||q.inclusive===null||q.inclusive>=q.base)&&
+ Array.isArray(q.coverage)&&q.coverage.length<=MAX_ROWS+2&&new Set(q.coverage.map(x=>x?.key)).size===q.coverage.length&&q.coverage.every(x=>budgetKeys(x,['key','anchor','entryId','entryLabel','entryCategory'])&&typeof x.key==='string'&&(x.key==='stay'||x.key==='arrival'||(x.key.startsWith('activity:')&&budgetId(x.key.slice(9))))&&typeof x.anchor==='string'&&x.anchor.length>0&&x.anchor.length<=2000&&budgetId(x.entryId)&&budgetText(x.entryLabel)&&typeof x.entryCategory==='string'&&Object.hasOwn(BUDGET_CATEGORIES,x.entryCategory));
+}
 function validBudgetPlan(p){
- if(!budgetKeys(p,['version','currency','total','originalTotal','reserve','entries','options','baseline','reference'])||p.version!==1||typeof p.currency!=='string'||!Object.hasOwn(BUDGET_CURRENCIES,p.currency)||!budgetInt(p.total)||p.total===0||!budgetInt(p.originalTotal)||p.originalTotal===0||!budgetInt(p.reserve)||p.reserve>p.total||!Array.isArray(p.entries)||p.entries.length>BUDGET_LIMIT||!p.entries.every(budgetEntryValid)||!Array.isArray(p.options)||p.options.length>BUDGET_OPTION_LIMIT||!(p.baseline===null||budgetBaselineValid(p.baseline))||typeof p.reference!=='boolean')return false;
+ const keys=['version','currency','total','originalTotal','reserve','entries','options','baseline','reference'];
+ if(!budgetKeys(p,plainRecord(p)&&Object.hasOwn(p,'packageReview')?[...keys,'packageReview']:keys)||(Object.hasOwn(p,'packageReview')&&!validPackageReview(p.packageReview))||p.version!==1||typeof p.currency!=='string'||!Object.hasOwn(BUDGET_CURRENCIES,p.currency)||!budgetInt(p.total)||p.total===0||!budgetInt(p.originalTotal)||p.originalTotal===0||!budgetInt(p.reserve)||p.reserve>p.total||!Array.isArray(p.entries)||p.entries.length>BUDGET_LIMIT||!p.entries.every(budgetEntryValid)||!Array.isArray(p.options)||p.options.length>BUDGET_OPTION_LIMIT||!(p.baseline===null||budgetBaselineValid(p.baseline))||typeof p.reference!=='boolean')return false;
  const ids=new Set(p.entries.map(e=>e.id)),links=p.entries.filter(e=>e.link).map(e=>e.link);
  return ids.size===p.entries.length&&new Set(links).size===links.length&&p.options.every(o=>budgetKeys(o,['id','entryId','label','amount','basis','anchor'])&&budgetId(o.id)&&ids.has(o.entryId)&&budgetText(o.label)&&budgetInt(o.amount)&&budgetBasisValid(o.basis)&&typeof o.anchor==='string'&&o.anchor.length<=2000)&&new Set(p.options.map(o=>o.id)).size===p.options.length;
 }
@@ -113,10 +119,17 @@ function budgetLinks(t,activities){
  if(j?.arrivalName)links.push({key:'arrival',anchor:JSON.stringify([j.destination,j.arrivalName,j.arrivalArea,j.stayName,j.stayArea,j.mode]),label:'Arrival transport · '+j.arrivalName,category:'transport',date:t.startDate||'',required:true});
  return links;
 }
+function budgetCoverageEntry(e){return !!e&&!e.link&&e.estimate!==null&&e.estimate>0&&!e.status.startsWith('cancelled')&&!/\b(?:TCS|GST|tax(?:es)?|visa|insurance)\b/i.test(e.label);}
+function budgetCoverRow(l,e){return {key:l.key,anchor:l.anchor,entryId:e.id,entryLabel:e.label,entryCategory:e.category};}
+function budgetCoverage(t,activities){
+ const p=t.budgetPlan,links=budgetLinks(t,activities);if(!p?.packageReview)return [];
+ return p.packageReview.coverage.filter(x=>links.some(l=>l.key===x.key&&l.anchor===x.anchor)&&p.entries.some(e=>e.id===x.entryId&&e.label===x.entryLabel&&e.category===x.entryCategory&&budgetCoverageEntry(e))&&!p.entries.some(e=>e.link===x.key));
+}
 function budgetModel(t,activities){
  const p=t.budgetPlan;if(!p)return null;
  const links=budgetLinks(t,activities),byLink=new Map(links.map(l=>[l.key,l])),entryLinks=new Map(p.entries.filter(e=>e.link).map(e=>[e.link,e])),matched=e=>!e.link||byLink.get(e.link)?.anchor===e.anchor;
- const missing=links.filter(l=>l.required&&entryLinks.get(l.key)?.anchor!==l.anchor);
+ const covered=budgetCoverage(t,activities),coveredKeys=new Set(covered.map(x=>x.key));
+ const missing=links.filter(l=>l.required&&entryLinks.get(l.key)?.anchor!==l.anchor&&!coveredKeys.has(l.key));
  const orphan=p.entries.filter(e=>!matched(e));
  const categories=Object.fromEntries(Object.keys(BUDGET_CATEGORIES).map(k=>[k,{actual:0,forecast:0,unknown:0}]));
  const days={};for(const l of missing){categories[l.category].unknown++;const d=l.date||'Undated';if(!Object.hasOwn(days,d))days[d]={actual:0,forecast:0,unknown:0};days[d].unknown++;}
@@ -133,7 +146,7 @@ function budgetModel(t,activities){
  }
  // Unlinked/replaced reservations remain visible and counted. No automatic reassignment.
  const projected=spent+remaining,final=['completed','cancelled'].includes(t.lifecycle)&&unknown===0&&unsettled===0&&actualUnknown===0&&orphan.length===0&&p.entries.length>0;
- return {spent,unspent:p.total-spent,remaining,projected,balance:p.total-projected,available:p.total-p.reserve-projected,unknown,actualUnknown,unsettled,missing,orphan,categories,days,final};
+ return {spent,unspent:p.total-spent,remaining,projected,balance:p.total-projected,available:p.total-p.reserve-projected,unknown,actualUnknown,unsettled,missing,orphan,categories,days,final,covered};
 }
 function budgetComparable(p,o){
  const e=p.entries.find(x=>x.id===o.entryId);
@@ -2042,7 +2055,7 @@ function pageExplore(){
  const guides=guideCatalog.filter(g=>guideRegion(g)===region).map(g=>{const p=placeSeed[g.index],rank=matched?recs.find(r=>r.key===g.index):null;return {...p,key:g.index,reason:[journeyGuideMatch(g,locality,region)?'Catalogue locality matches your stay area':null,rank?.reason||'Browse this local guide; verify suitability.'].filter(Boolean).join(' · '),learningFit:rank?.learningFit,dnaFit:rank?.dnaFit||dnaFit(p),score:rank?.score||0};});
  const choices=[...guides,...placeSeed.map((p,key)=>recs.find(r=>r.key===key)||{...p,key,score:0,reason:'General planning idea'}).filter(p=>!guideForIndex(p.key))].filter(matches).map(p=>discoveryPersonalRank(p,region)).sort((a,b)=>(region&&exploreRegion!=='auto'&&!matched?Number(!!guideForIndex(b.key))-Number(!!guideForIndex(a.key)):0)||Number(!!a.dnaFit?.limits.length)-Number(!!b.dnaFit?.limits.length)||learningCompare(a,b)||Number(!!a.repeat)-Number(!!b.repeat)||Number(journeyGuideMatch(guideForIndex(b.key),locality,region))-Number(journeyGuideMatch(guideForIndex(a.key),locality,region))||b.score-a.score);
  const label=exploreRegion==='custom'?exploreDestination:region?GUIDE_REGIONS[region].label:state.trip.destination||'your destination';
- return `<section class="panel"><h2>Explore ${esc(label)}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${exploreRegion==='auto'?(region?esc(guideContextDescription()):(state.trip.destination?'No single supported destination matched this trip.':'Choose a destination. No curated guides are available for this selection.')):'Browsing does not change your saved trip.'}</p>${state.trip.budgetPlan?budgetSummary(state.trip,state.activities):''}${tripHasContent(state.trip,state.activities)?'<section class="card readiness-summary"><div class="row ux-wrap"><div><h3>Current-trip essentials</h3><small>'+esc(readyDestination(state.trip)||'Destination not set')+' · public references and checks</small></div>'+readyButton('readyOpen','View essentials','essentials')+'</div></section>':''}<div class="view-tabs" data-tour="explore-nav"><button class="filter-btn ${exploreList==='ideas'?'active':''}" aria-pressed="${exploreList==='ideas'}" data-action="setExploreList" data-arg="ideas">Discover</button><button class="filter-btn ${exploreList==='saved'?'active':''}" aria-pressed="${exploreList==='saved'}" data-action="setExploreList" data-arg="saved">Saved places (${state.savedPlaces.length})</button></div><div ${exploreList==='ideas'?'':'hidden'}><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" data-action="setupTrip">Edit preferences</button></div></div>
+ return `<section class="panel"><h2>Explore ${esc(label)}</h2><p class="muted">Discover worthwhile places, read their stories and plan your visit. ${exploreRegion==='auto'?(region?esc(guideContextDescription()):(state.trip.destination?'No single supported destination matched this trip.':'Choose a destination. No curated guides are available for this selection.')):'Browsing does not change your saved trip.'}</p>${tripHasContent(state.trip,state.activities)?'<section class="card readiness-summary"><div class="row ux-wrap"><div><h3>Current-trip essentials</h3><small>'+esc(readyDestination(state.trip)||'Destination not set')+' · public references and checks</small></div>'+readyButton('readyOpen','View essentials','essentials')+'</div></section>':''}<div class="view-tabs" data-tour="explore-nav"><button class="filter-btn ${exploreList==='ideas'?'active':''}" aria-pressed="${exploreList==='ideas'}" data-action="setExploreList" data-arg="ideas">Discover</button><button class="filter-btn ${exploreList==='saved'?'active':''}" aria-pressed="${exploreList==='saved'}" data-action="setExploreList" data-arg="saved">Saved places (${state.savedPlaces.length})</button></div><div ${exploreList==='ideas'?'':'hidden'}><div class="card hero"><div class="row"><div><h3>Your travel style</h3><div class="muted">${esc(state.trip.travellerType||'family')} · ${esc(state.trip.pace||'balanced')} pace · ${chosenInterests().length} interests</div></div><button class="btn" data-action="setupTrip">Edit preferences</button></div></div>
  ${dnaEntryCard()}<div class="card"><form data-submit="searchExploreDestination"><label for="exploreDestination"><b>Destination</b></label><div class="row"><input class="field" id="exploreDestination" maxlength="120" value="${esc(exploreRegion==='custom'?exploreDestination:region?GUIDE_REGIONS[region].label:state.trip.destination||'')}" placeholder="Enter any city or area" required><button class="btn primary" type="submit">Explore</button></div></form><div class="filter-row category-chips">${[['auto','My trip'],...(showSampleChoices()||demoMode?Object.entries(GUIDE_REGIONS).map(([k,v])=>[k,v.label]):[])].map(([key,name])=>`<button class="filter-btn ${exploreRegion===key?'active':''}" aria-pressed="${exploreRegion===key}" data-action="selectExploreRegion" data-arg="${key}">${esc(name)}</button>`).join('')}</div><p class="muted">Explore any destination without changing your trip. Live lookup requires a configured, invited pilot session.</p></div>
  ${uxExploreFilters(filters)}${discoveryPanel()}${journeyExploreHint(locality,region)}${discoveryPracticalMarkup(region)}<div class="row"><h3>Recommended activity ideas</h3><span class="tag">${choices.length} idea${choices.length===1?'':'s'}</span></div><p class="muted">${guides.some(matches)?'Local guides and general planning ideas.':'No curated local guides for this selection yet. General planning ideas are not verified local experiences.'}</p>
  <div class="recommend-grid">${choices.slice(0,exploreLimit).map(p=>guideForIndex(p.key)?guideCard({...guideForIndex(p.key),reason:p.reason,dnaFit:p.dnaFit}):`<article class="recommend-card"><div class="recommend-visual ${esc(p.interest)}" aria-hidden="true">${p.icon}</div><div class="recommend-body"><span class="muted">${esc(p.category)} · approx. ${p.duration} min</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.reason)} · General activity, not a specific venue.${locality?' Consider options in '+esc(locality)+'; proximity not checked.':''}</p>${p.dnaFit?dnaBadge(p.dnaFit):''}<div class="recommend-actions"><button class="btn primary" data-action="addRecommendation" data-arg="${p.key}">Add to trip</button><button class="btn" data-action="savePlace" data-arg="${p.key}" ${state.savedPlaces.some(x=>x.name===p.name)?'disabled':''}>${state.savedPlaces.some(x=>x.name===p.name)?'Saved ✓':'♡ Save'}</button></div>${learningPanel(p,p.reason)}</div></article>`).join('')||'<p class="muted">No matching ideas. Try another category.</p>'}</div>${choices.length>exploreLimit?'<button class="btn" data-action="moreExplore">Show more ideas</button>':''}</div>
@@ -3488,29 +3501,36 @@ function uxSetReviewMode(mode){
    Existing navigation and persistence are reused; no additional storage key. */
 function budgetMetric(label,value,css=''){return '<div class="budget-metric '+css+'"><small>'+esc(label)+'</small><b>'+esc(value)+'</b></div>';}
 function budgetButton(action,label,arg='',primary=false){return '<button type="button" class="btn '+(primary?'primary':'')+'" data-action="'+action+'" data-arg="'+esc(arg)+'">'+esc(label)+'</button>';}
-function budgetMetrics(p,m,full=false){
- const money=x=>budgetMoney(x,p.currency),partial=m.unknown||m.orphan.length||m.actualUnknown;
- const before=budgetMetric(partial?'Provisional projected balance':'Projected balance',money(m.balance),m.balance<0?'budget-negative':'');
- const after=budgetMetric(partial?'Provisional projected left after reserve':'Projected left after reserve',money(m.available),m.available<0?'budget-negative':'');
- const core=budgetMetric('Total budget',money(p.total))+budgetMetric('Recorded spend',money(m.spent))+budgetMetric('Left after recorded spend',money(m.unspent),m.unspent<0?'budget-negative':'');
- return '<div class="journey-budget-summary"><div class="budget-metrics">'+core+
- (full?budgetMetric('Known remaining estimate',money(m.remaining))+budgetMetric('Reserve (within budget)',money(p.reserve))+after:after)+'</div>'+
- (partial?'<p class="budget-alert" role="status">'+m.unknown+' missing/unknown cost(s) · '+m.orphan.length+' changed or removed link(s). Forecast is incomplete; amounts left are not guaranteed.</p>':'')+
- (m.actualUnknown?'<p class="muted">'+m.actualUnknown+' actual payment amount(s) not entered; recorded spend is not necessarily all spend.</p>':'')+
- (full?'<details class="journey-budget-calculation"><summary>Forecast calculation &amp; unsettled records</summary><div class="budget-metrics">'+budgetMetric('Known projected cost',money(m.projected))+(p.reserve?before:'')+'</div><p class="muted">'+m.unsettled+' unsettled ledger item(s). Settlement is based only on your recorded status, not verified bookings.</p></details>':'')+'</div>';
+function budgetMetrics(p,m,full=false,t=null){
+ const money=x=>budgetMoney(x,p.currency),partial=m.unknown||m.orphan.length||m.actualUnknown,phase=t?budgetStage(t):'before',q=p.packageReview;
+ const planned=budgetMetric('Estimated trip cost',money(m.projected));
+ const spent=budgetMetric('Spent so far',money(m.spent));
+ const limit=budgetMetric('Spending limit',money(p.total));
+ const left=budgetMetric('Budget left after recorded payments',money(m.unspent),m.unspent<0?'budget-negative':'');
+ const primary=phase==='before'?planned+spent+limit:phase==='after'?spent+limit+budgetMetric(m.final?(m.balance<0?'Final overspend':'Final savings'):'Known cost estimate',money(m.final?Math.abs(m.balance):m.projected)):spent+left+planned;
+ const quote=q&&(q.inclusive||q.base)?'<div class="budget-quote"><small>Supplier quoted package'+(q.inclusive?' (including TCS)':'')+'</small><b>'+esc(money(q.inclusive||q.base))+'</b>'+(q.base&&q.selectedBase!==null&&q.base!==q.selectedBase?'<small>Selected costs differ from quoted subtotal by '+esc(money(Math.abs(q.selectedBase-q.base)))+'. Review package pricing.</small>':'')+'</div>':'';
+ const detail='<details class="journey-budget-calculation"><summary>Detailed budget analysis</summary><div class="budget-metrics">'+budgetMetric('Total budget',money(p.total))+budgetMetric('Recorded spend',money(m.spent))+budgetMetric('Known remaining estimate',money(m.remaining))+budgetMetric('Reserve (within budget)',money(p.reserve))+budgetMetric(partial?'Provisional projected left after reserve':'Projected left after reserve',money(m.available),m.available<0?'budget-negative':'')+budgetMetric('Known projected cost',money(m.projected))+'</div><p class="muted">'+m.unsettled+' unsettled cost(s) · '+m.actualUnknown+' actual payment amount(s) not entered. Forecast calculation &amp; unsettled records are estimates, not verified bookings.</p></details>';
+ return '<div class="journey-budget-summary">'+(full?quote:'')+'<div class="budget-metrics">'+(full?primary:planned+spent)+'</div>'+
+ (m.unknown||m.orphan.length?'<p class="budget-alert" role="status">Review '+m.unknown+' unpriced or unconfirmed cost(s)'+(m.orphan.length?' and '+m.orphan.length+' changed link(s)':'')+'. Forecast is incomplete.</p>':'')+
+ (m.actualUnknown?'<p class="muted">'+(m.spent===0?'No net spending recorded.':'Some payment amounts are not entered.')+' Actual spending may be incomplete.</p>':'')+(full?detail:'')+'</div>';
+}
+function budgetStage(t){
+ if(['completed','cancelled'].includes(t.lifecycle))return 'after';
+ const now=new Date(),today=String(now.getFullYear()).padStart(4,'0')+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
+ return t.startDate&&today<t.startDate?'before':t.endDate&&today>t.endDate?'after':t.startDate&&t.endDate?'during':'before';
 }
 function budgetSummary(t,activities,editable=true){
  if(!t.budgetPlan)return editable?'<section class="card budget-summary"><div class="row ux-wrap"><div><h3>Trip budget</h3><small>Set an optional budget and track costs as you plan.</small></div>'+budgetButton('budgetOpen','Set budget','',true)+'</div></section>':'';
  const p=t.budgetPlan,m=budgetModel(t,activities);
- return '<section class="card budget-summary"><div class="row ux-wrap"><h3>Trip budget</h3>'+(editable?budgetButton('budgetOpen','Manage budget','',true):'')+'</div>'+budgetMetrics(p,m)+'</section>';
+ return '<section class="card budget-summary"><div class="row ux-wrap"><h3>Trip budget</h3>'+(editable?budgetButton('budgetOpen','Manage budget','',true):'')+'</div>'+budgetMetrics(p,m,false,t)+'</section>';
 }
 function budgetReview(t,activities,includeSummary=true){
  if(!t.budgetPlan)return '';
  const p=t.budgetPlan,m=budgetModel(t,activities),money=x=>budgetMoney(x,p.currency),difference=p.originalTotal-m.spent;
- return '<section class="card budget-summary"><h3>Budget review</h3>'+(includeSummary?budgetMetrics(p,m):'')+'<div class="budget-metrics">'+budgetMetric('Original allocation',money(p.originalTotal))+budgetMetric(m.final?(difference>=0?'Final savings vs original':'Final overspend vs original'):'Recorded balance vs original',money(m.final?Math.abs(difference):difference),difference<0?'budget-negative':'')+(includeSummary?budgetMetric('Current allocation',money(p.total)):'')+budgetMetric('Planning forecast (saved)',p.baseline?money(p.baseline.known):'Not saved')+'</div>'+
+ return '<section class="card budget-summary"><h3>Budget review</h3>'+(includeSummary?budgetMetrics(p,m,false,t):'')+'<div class="budget-metrics">'+budgetMetric('Original allocation',money(p.originalTotal))+budgetMetric(m.final?(difference>=0?'Final savings vs original':'Final overspend vs original'):'Recorded balance vs original',money(m.final?Math.abs(difference):difference),difference<0?'budget-negative':'')+(includeSummary?budgetMetric('Current allocation',money(p.total)):'')+budgetMetric('Planning forecast (saved)',p.baseline?money(p.baseline.known):'Not saved')+'</div>'+
  (p.baseline?'<p>Forecast saved '+esc(p.baseline.at.slice(0,10))+' · '+p.baseline.unknown+' unknown at capture. Recorded spend minus saved known forecast: <b>'+esc(money(m.spent-p.baseline.known))+'</b>.</p>':'<p class="muted">No planning forecast captured.</p>')+
  '<p class="muted">'+(m.final?'All entered obligations are settled and linked costs accounted for. Check any unrecorded purchases.':'Not final: '+m.unsettled+' unsettled cost(s), '+m.actualUnknown+' unknown actual amount(s), '+m.unknown+' missing/unknown forecast cost(s), '+m.orphan.length+' changed link(s). Complete/cancel the journey and reconcile items.')+'</p>'+
- '<details><summary>Category variance</summary>'+Object.entries(BUDGET_CATEGORIES).map(([k,l])=>'<div class="budget-line"><b>'+l+'</b><span>Recorded '+esc(money(m.categories[k].actual))+(p.baseline?' · Forecast variance '+esc(money(m.categories[k].actual-p.baseline.categories[k])):'')+'</span></div>').join('')+'</details></section>';
+ '<details><summary>Category variance</summary>'+Object.entries(BUDGET_CATEGORIES).map(([k,l])=>'<div class="budget-line"><b>'+l+'</b><span>Estimated '+esc(money(p.baseline?p.baseline.categories[k]:m.categories[k].forecast))+' · Spent '+esc(money(m.categories[k].actual))+(p.baseline?' · Forecast variance '+esc(money(m.categories[k].actual-p.baseline.categories[k])):'')+'</span></div>').join('')+'</details></section>';
 }
 function budgetAvailable(){return !entryPending&&!accountBusy()&&(!storageReadFailed||demoMode||temporaryMode||inAccountMode());}
 function budgetSignature(){return JSON.stringify([state.trip.id,state.trip.budgetPlan||null,budgetLinks(state.trip,state.activities)]);}
@@ -3523,7 +3543,8 @@ function budgetEdit(mode,key=''){
  else if(mode==='entry'&&key&&!p.entries.some(e=>e.id===key))return false;
  else if(mode==='linked'&&(!budgetLinks(state.trip,state.activities).some(l=>l.key===key)||p.entries.some(e=>e.link===key)))return false;
  else if(mode==='option'&&(!p.entries.some(e=>e.id===key&&e.status==='open'&&e.estimate!==null&&e.basis)||p.options.length>=BUDGET_OPTION_LIMIT))return false;
- if(!['setup','entry','linked','option'].includes(mode))return false;
+ if(mode==='package'&&!p?.packageReview&&!state.trip.pdfImportFingerprint&&!state.activities.some(a=>String(a.recommendationReason||'').startsWith('PDF itinerary · reviewed suggestion')))return false;
+ if(!['setup','entry','linked','option','package'].includes(mode))return false;
  budgetEditor={mode,key,signature:budgetSignature(),stateRef:state};
  go('budget',false,true,true);return true;
 }
@@ -3553,6 +3574,18 @@ function budgetForm(){
   heading=p?'Edit allocation':'Set your trip budget';
   body=(p?'<p>Currency: <b>'+p.currency+'</b> (fixed for this budget). Original allocation is retained for the review.</p>':budgetSelect('budgetCurrency','Currency',Object.keys(BUDGET_CURRENCIES).map(x=>[x,x]),c))+
    budgetField('budgetTotal','Total budget',money(p?.total),'text',num)+budgetField('budgetReserve','Reserve within budget (optional)',money(p?.reserve),'text',num)+'<p class="muted">Reserve is a buffer, not an expense. All amounts use this currency and cover only the trip share you choose to track. Do not enter payment or account details.</p>'+budgetRefs(p);
+ }else if(mode==='package'){
+  heading='Review package pricing and inclusions';
+  const q=p.packageReview,links=budgetLinks(state.trip,state.activities),eligible=p.entries.filter(budgetCoverageEntry),covered=budgetCoverage(state.trip,state.activities);
+  body='<p>Confirm only items included in a package cost already listed below. No extra cost or payment is created for a covered item. Separate expenses remain editable.</p>'+
+   budgetField('packageBase','Supplier quoted subtotal (optional)',money(q?.base),'text',num)+budgetField('packageInclusive','Supplier total including TCS (optional)',money(q?.inclusive),'text',num)+
+   '<label><input id="packageAddTcs" type="checkbox"> Add the difference between the two quoted totals as a separate estimated TCS cost (only if not already included)</label>'+
+   '<label><input id="packageSetLimit" type="checkbox"> Set spending limit to the inclusive quoted total</label>'+
+   (!p.baseline?'<label><input id="packageCaptureBaseline" type="checkbox" checked> Save these reviewed estimates as the planning forecast</label>':'')+
+   '<h4>Included itinerary items</h4>'+links.filter(l=>!p.entries.some(e=>e.link===l.key)).map((l,i)=>{
+    const selected=covered.find(x=>x.key===l.key)?.entryId||'',suggest=eligible.filter(e=>e.category===l.category);
+    return '<div class="budget-line"><div><b>'+esc(l.label)+'</b>'+(suggest.length===1&&!selected?'<small>Matching category: '+esc(suggest[0].label)+' — confirm actual inclusion</small>':'')+budgetSelect('packageCover-'+i,'Covered by',[['','Not confirmed'],...eligible.map(e=>[e.id,e.label])],selected)+'</div></div>';
+   }).join('')+'<p class="muted">Existing recorded payments, cost rows and saved forecast remain unchanged unless you explicitly add the TCS estimate or change the limit. Save a planning forecast separately if one has not been captured.</p>';
  }else if(mode==='option'){
   const e=p.entries.find(x=>x.id===key);if(!e)return '';
   heading='Compare a price alternative';
@@ -3578,6 +3611,7 @@ function budgetForm(){
 }
 function budgetRead(id){return String(document.getElementById(id)?.value??'').trim();}
 function budgetChecked(id){return document.getElementById(id)?.checked===true;}
+function budgetTaxEntry(amount){return {id:id('cost'),label:'TCS (difference between quoted totals)',category:'misc',date:'',link:'',anchor:'',estimate:amount,paid:null,refund:0,status:'open',basis:null};}
 function budgetSave(){
  if(current!=='budget'||!budgetEditor||!budgetAvailable())return false;
  const ed=budgetEditor,p=state.trip.budgetPlan;
@@ -3588,6 +3622,28 @@ function budgetSave(){
   const total=money('budgetTotal'),rawReserve=money('budgetReserve'),reserve=rawReserve===null?0:rawReserve;
   if(!budgetInt(total)||total===0||!budgetInt(reserve)||reserve>total)return fail('Enter a positive total and a valid reserve not exceeding it. Use plain numbers, without currency symbols or commas.');
   if(!next)next={version:1,currency:c,total,originalTotal:total,reserve,entries:[],options:[],baseline:null,reference:false};else{next.total=total;next.reserve=reserve;}
+ }else if(ed.mode==='package'){
+  const base=money('packageBase'),inclusive=money('packageInclusive');
+  if(base===undefined||inclusive===undefined||base===0||inclusive===0||(base!==null&&inclusive!==null&&inclusive<base))return fail('Enter valid quoted totals in the budget currency. Inclusive total cannot be less than the subtotal.');
+  const links=budgetLinks(state.trip,state.activities).filter(l=>!next.entries.some(e=>e.link===l.key)),coverage=[];
+  for(const [i,l] of links.entries()){
+   const key=budgetRead('packageCover-'+i);if(!key)continue;
+   const e=next.entries.find(x=>x.id===key);if(!budgetCoverageEntry(e))return fail('Select a valid existing aggregate cost for each included item.');
+   coverage.push(budgetCoverRow(l,e));
+  }
+  if(budgetChecked('packageAddTcs')){
+   if(!base||!inclusive||inclusive<=base||next.entries.length>=BUDGET_LIMIT||next.entries.some(e=>/\b(?:TCS|tax collected at source|quoted package estimate|package total|inclusive)\b/i.test(e.label)))return fail('Cannot add TCS: review the quoted totals and existing package or TCS cost first. No duplicate was added.');
+   if(!confirm('Add '+budgetMoney(inclusive-base,c)+' as an estimated TCS cost from the two quoted totals? Confirm it is not already included. No payment is recorded.'))return false;
+   next.entries.push(budgetTaxEntry(inclusive-base));
+  }
+  if(budgetChecked('packageSetLimit')){if(!inclusive||inclusive<next.reserve)return fail('Enter an inclusive total that covers the existing reserve.');next.total=inclusive;}
+  const itemised=p.entries.filter(e=>!e.link&&!/\b(?:TCS|tax collected at source)\b/i.test(e.label));
+  const inferred=itemised.length===p.entries.length&&itemised.length&&itemised.every(e=>e.estimate!==null)?itemised.reduce((sum,e)=>sum+e.estimate,0):null;
+  next.packageReview={base,inclusive,selectedBase:p.packageReview?.selectedBase??(base&&budgetInt(inferred)?inferred:null),coverage};
+  if(!next.baseline&&budgetChecked('packageCaptureBaseline')){
+   const m=budgetModel({...state.trip,budgetPlan:next},state.activities);
+   next.baseline={at:new Date().toISOString(),allocation:next.total,known:m.projected,unknown:m.unknown+m.orphan.length,categories:Object.fromEntries(Object.entries(m.categories).map(([k,v])=>[k,v.forecast]))};
+  }
  }else if(ed.mode==='option'){
   const e=next?.entries.find(x=>x.id===ed.key),label=budgetRead('budgetOptionLabel'),amount=money('budgetOptionAmount');
   if(!e||!e.basis||e.status!=='open'||e.estimate===null||!budgetChecked('budgetConfirmBasis')||!budgetText(label)||!budgetInt(amount)||next.options.length>=BUDGET_OPTION_LIMIT||budgetModel(state.trip,state.activities).orphan.some(x=>x.id===e.id))return fail('Enter a comparable price and confirm the matching basis. Resolve changed links first.');
@@ -3605,7 +3661,7 @@ function budgetSave(){
   const e={id:previous?.id||id('budget-cost'),label:budgetRead('budgetLabel'),category:budgetRead('budgetCategory'),date:budgetRead('budgetDate'),link,anchor,estimate,paid,refund,status:budgetRead('budgetStatus'),basis};
   if(!budgetEntryValid(e)||(link&&!l&&previous?.link!==link)||next.entries.some(x=>x.id!==e.id&&link&&x.link===link))return fail('Choose a valid name, link, category, date and amounts. Refund cannot exceed recorded payments; settled costs require an actual payment (0 is allowed).');
   if(previous){next.entries=next.entries.map(x=>x.id===e.id?e:x);if(previous.link!==e.link||previous.anchor!==e.anchor||previous.category!==e.category||previous.label!==e.label||JSON.stringify(previous.basis)!==JSON.stringify(e.basis))next.options=next.options.filter(x=>x.entryId!==e.id);}
-  else{if(next.entries.length>=BUDGET_LIMIT)return fail('Budget entry limit reached.');next.entries.push(e);}
+  else{if(next.entries.length>=BUDGET_LIMIT)return fail('Budget entry limit reached.');if(link&&budgetCoverage(state.trip,state.activities).some(x=>x.key===link)&&!confirm('This item is already covered by a package cost. Add only a separate additional expense?'))return false;next.entries.push(e);}
  }
  if(!validBudgetPlan(next))return fail('Invalid budget values or record limit reached.');
  if(!commitRecordChange(()=>{state.trip.budgetPlan=next;})){ed.stateRef=state;alert('Budget not saved. Previously saved records remain unchanged.');return false;}
@@ -3623,7 +3679,7 @@ function budgetChange(action,key=''){
   next.reference=!p.reference;
  }else if(action==='deleteEntry'){
   if(!next.entries.some(e=>e.id===key)||!confirm('Delete this cost and its saved comparisons? This removes its payments and estimates from totals.'))return false;
-  next.entries=next.entries.filter(e=>e.id!==key);next.options=next.options.filter(o=>o.entryId!==key);
+  next.entries=next.entries.filter(e=>e.id!==key);next.options=next.options.filter(o=>o.entryId!==key);if(next.packageReview)next.packageReview.coverage=next.packageReview.coverage.filter(x=>x.entryId!==key);
  }else if(action==='deleteOption'){
   if(!next.options.some(o=>o.id===key)||!confirm('Delete this price alternative?'))return false;
   next.options=next.options.filter(o=>o.id!==key);
@@ -3649,17 +3705,19 @@ function budgetOptionRows(t,activities,p,e,model){
 }
 function pageBudget(){
  const t=state.trip,p=t.budgetPlan,activities=state.activities,editable=budgetAvailable();
- const top='<section class="panel budget-page"><div class="row ux-wrap"><div><h2>Trip budget</h2><p class="muted">'+esc(t.name||'My trip')+' · Manually entered amounts, no live prices.</p></div>'+budgetButton('go','← My trip','trip')+'</div>';
+ const top='<section class="panel budget-page"><div class="row ux-wrap"><div><h2>Trip budget</h2><p class="muted">'+esc(t.name||'My trip')+' · Estimates and payments you review; no live prices.</p></div>'+budgetButton('go','← My trip','trip')+'</div>';
  if(!editable)return top+'<p class="callout">Budget changes are disabled while saved data needs recovery or an account operation is running.</p>'+budgetSummary(t,activities,false)+'</section>';
  if(!p)return top+(budgetEditor?budgetForm():budgetButton('budgetSetup','Set budget','',true)+budgetRefs(null))+'</section>';
  const m=budgetModel(t,activities),linkLabels=new Map(budgetLinks(t,activities).map(l=>[l.key,l.label])),money=x=>esc(budgetMoney(x,p.currency)),canAdd=!budgetEditor&&p.entries.length<BUDGET_LIMIT;
- return top+budgetMetrics(p,m,true)+
- (budgetEditor?budgetForm():('<div class="row ux-wrap budget-actions">'+(canAdd?budgetButton('budgetAdd','+ Add cost','',true):'')+budgetButton('budgetSetup','Edit allocation')+(!p.baseline?budgetButton('budgetBaseline','Save planning forecast'):'')+'</div>'))+
+ return top+budgetMetrics(p,m,true,t)+
+ (budgetEditor?budgetForm():('<div class="row ux-wrap budget-actions">'+(canAdd?budgetButton('budgetAdd','+ Add expense','',true):'')+budgetButton('budgetSetup','Edit budget')+((p.packageReview||t.pdfImportFingerprint||activities.some(a=>String(a.recommendationReason||'').startsWith('PDF itinerary · reviewed suggestion')))?budgetButton('budgetPackage','Review package'): '')+(!p.baseline?budgetButton('budgetBaseline','Save planning forecast'):'')+'</div>'))+
+ (m.covered.length?'<p class="muted">'+m.covered.length+' itinerary item(s) covered by confirmed package costs.</p>':'')+
  (m.missing.length?'<details class="card" '+(p.entries.length?'':'open')+'><summary>Uncosted trip items ('+m.missing.length+')</summary><p class="muted">Unknown prices are not assumed free. Enter a known zero for a free item.</p>'+m.missing.slice(0,40).map(l=>'<div class="budget-line"><span>'+esc(l.label)+'</span>'+(canAdd&&!p.entries.some(e=>e.link===l.key)?budgetButton('budgetLink','Add cost',l.key):'<small>Resolve older link or open editor.</small>')+'</div>').join('')+(m.missing.length>40?'<p class="muted">More items are available in the Add cost link selector.</p>':'')+'</details>':'')+
+ '<section class="card budget-category-glance"><h3>Budget breakdown</h3>'+Object.entries(BUDGET_CATEGORIES).map(([k,l])=>{const a=m.categories[k],has=p.entries.some(e=>e.category===k&&budgetForecast(e)!==null),covered=budgetLinks(t,activities).some(l=>l.category===k&&m.covered.some(x=>x.key===l.key));return '<div class="budget-line"><b>'+l+'</b><span>'+ (has?money(a.forecast):covered?'Included in package':'Not estimated')+(a.actual?' · Spent '+money(a.actual):'')+'</span></div>';}).join('')+'</section>'+
  '<details class="card journey-budget-breakdown"><summary>Cost breakdown by category</summary>'+Object.entries(BUDGET_CATEGORIES).map(([k,l])=>{const a=m.categories[k];return '<div class="budget-line"><b>'+l+'</b><span>Recorded '+money(a.actual)+' · Known projected '+money(a.forecast)+(a.unknown?' · '+a.unknown+' unknown':'')+'</span></div>';}).join('')+
  '<details><summary>By day</summary>'+Object.entries(m.days).sort(([a],[b])=>a.localeCompare(b)).map(([d,a])=>'<div class="budget-line"><b>'+esc(d)+'</b><span>'+money(a.actual)+' recorded · '+money(a.forecast)+' known projected'+(a.unknown?' · '+a.unknown+' unknown':'')+'</span></div>').join('')+'</details></details>'+
- '<section class="card"><h3>Cost records ('+p.entries.length+')</h3>'+(p.entries.length?p.entries.map(e=>'<article class="budget-cost"><div class="row ux-wrap"><div><b>'+esc(e.label)+'</b><small>'+esc(BUDGET_CATEGORIES[e.category])+' · '+esc(e.date||'Linked day / undated')+' · '+esc(BUDGET_STATUS[e.status])+'</small></div><b>'+money(budgetNet(e))+'</b></div><p class="muted">Expected '+money(e.estimate)+' · Paid '+money(e.paid)+' · Refund '+money(e.refund)+'</p>'+(m.orphan.some(x=>x.id===e.id)?'<p class="budget-alert">Original itinerary or reservation link changed. Cost retained; edit to detach before creating a new link.</p>':e.link?'<small>Linked to '+esc(linkLabels.get(e.link)||'trip item')+'</small>':'')+
- (!budgetEditor?'<div class="row ux-wrap">'+budgetButton('budgetEdit','Edit',e.id)+(e.basis&&e.estimate!==null&&e.status==='open'&&!m.orphan.some(x=>x.id===e.id)&&p.options.length<BUDGET_OPTION_LIMIT?budgetButton('budgetCompare','Compare price',e.id):'')+budgetButton('budgetDeleteEntry','Delete',e.id)+'</div>':'')+(!budgetEditor?budgetOptionRows(t,activities,p,e,m):'')+'</article>').join(''):'<p class="muted">No costs entered. Add manual costs or link your itinerary items.</p>')+'</section>'+
+ '<details class="card budget-cost-records" '+(budgetEditor||!p.packageReview?'open':'')+'><summary>Cost records ('+p.entries.length+')</summary>'+(p.entries.length?p.entries.map(e=>'<article class="budget-cost"><div class="row ux-wrap"><div><b>'+esc(e.label)+'</b><small>'+esc(BUDGET_CATEGORIES[e.category])+' · '+esc(e.date||'Linked day / undated')+' · '+esc(BUDGET_STATUS[e.status])+'</small></div><b>'+money(budgetForecast(e))+'</b></div><p class="muted">Estimated '+money(e.estimate)+' · Paid '+money(e.paid)+' · Refund '+money(e.refund)+'</p>'+(m.orphan.some(x=>x.id===e.id)?'<p class="budget-alert">Original itinerary or reservation link changed. Cost retained; edit to detach before creating a new link.</p>':e.link?'<small>Linked to '+esc(linkLabels.get(e.link)||'trip item')+'</small>':'')+
+ (!budgetEditor?'<div class="row ux-wrap">'+budgetButton('budgetEdit','Edit',e.id)+(e.basis&&e.estimate!==null&&e.status==='open'&&!m.orphan.some(x=>x.id===e.id)&&p.options.length<BUDGET_OPTION_LIMIT?budgetButton('budgetCompare','Compare price',e.id):'')+budgetButton('budgetDeleteEntry','Delete',e.id)+'</div>':'')+(!budgetEditor?budgetOptionRows(t,activities,p,e,m):'')+'</article>').join(''):'<p class="muted">No costs entered. Add manual costs or link your itinerary items.</p>')+'</details>'+
  '<details class="card journey-budget-review"><summary>Budget review &amp; reconciliation</summary>'+budgetReview(t,activities,false)+'</details>'+(!budgetEditor?'<details class="card"><summary>Budget preferences &amp; removal</summary>'+((m.final||p.reference)?budgetButton('budgetReference',p.reference?'Remove reference approval':'Approve as future budget reference'):'<p class="muted">A reconciled completed or cancelled trip may be explicitly approved as a reference for future budgets.</p>')+budgetButton('budgetRemove','Remove this budget')+'</details>':'')+'</section>';
 }
 
@@ -3842,7 +3900,7 @@ function pageReadiness(){
  '<p class="footer">Readiness stays with this trip. Guest records stay on-device; account records are saved only by the existing explicit private-account workflow when configured. No group data sharing. Do not enter sensitive personal details.</p></section>';
 }
 
-const APP_RELEASE='PR-023A.1';
+const APP_RELEASE='PR-021D.1';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -4419,8 +4477,8 @@ function pdfImportError(e){const key=String(e?.message||'');return ({
 function pdfBudgetDefaults(r){
  const costs=r.costs||[],safe=costs.filter(x=>!x.optional&&!x.conflict);
  const currencies=[...new Set(safe.map(x=>x.currency))];
- const currency=(currencies.length===1?currencies[0]:r.quote?.currency||currencies[0]||costs[0]?.currency)||'INR';
- const mode=safe.some(x=>x.currency===currency)?'items':r.quote?'package':'items';
+ const currency=(currencies.length===1?currencies[0]:r.quote?.currency||r.inclusiveQuote?.currency||currencies[0]||costs[0]?.currency)||'INR';
+ const mode=safe.some(x=>x.currency===currency)?'items':(r.quote||r.inclusiveQuote)?'package':'items';
  return {currency,mode};
 }
 const pdfCostKey=v=>journeyNorm(v).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -4447,16 +4505,27 @@ function pdfBudgetCalculation(v){
    categories[row.category]+=amount;entries.push({label,category:row.category,estimate:amount});
   }
  }
+ const baseSum=entries.reduce((n,e)=>n+e.estimate,0);
+ if(!baseSum||!budgetInt(baseSum))return bad('Select at least one positive cost; the combined estimate must fit the budget limit.');
+ const quote=v.sourceQuote?.currency===c?budgetParseMoney(v.sourceQuote.amount,c):null;
+ const inclusive=v.inclusiveQuote?.currency===c?budgetParseMoney(v.inclusiveQuote.amount,c):null;
+ if(v.useInclusive){
+  if(!inclusive||!quote||inclusive<quote)return bad('Review the two comparable supplier totals before including TCS.');
+  if(v.mode==='package'){entries[0].estimate=inclusive;categories.misc=inclusive;}
+  else if(inclusive>quote){
+   if(entries.some(e=>/\b(?:TCS|tax collected at source)\b/i.test(e.label)))return bad('TCS is already in the selected costs. Uncheck the duplicate or use the subtotal only.');
+   entries.push({label:'TCS (difference between quoted totals)',category:'misc',estimate:inclusive-quote});categories.misc+=inclusive-quote;
+  }
+ }
  const sum=entries.reduce((n,e)=>n+e.estimate,0);
  if(!sum||!budgetInt(sum))return bad('Select at least one positive cost; the combined estimate must fit the budget limit.');
- const quote=v.sourceQuote?.currency===c?budgetParseMoney(v.sourceQuote.amount,c):null;
- return {sum,categories,entries,quote,mismatch:v.mode==='items'&&quote>0&&sum!==quote};
+ return {sum,baseSum,categories,entries,quote,inclusive,allocationSuggestion:v.useInclusive&&inclusive?inclusive:sum,mismatch:v.mode==='items'&&quote>0&&baseSum!==quote};
 }
 function pdfBudgetRead(r){
- if(!r?.quote&&!r?.costs?.length)return null;
+ if(!r?.quote&&!r?.inclusiveQuote&&!r?.costs?.length)return null;
  const read=id=>String(document.getElementById(id)?.value||'').trim(),checked=id=>document.getElementById(id)?.checked===true,d=pdfBudgetDefaults(r);
  return {enabled:checked('pdfIncludeQuote'),mode:read('pdfBudgetMode')||d.mode,currency:read('pdfCurrency')||d.currency,
-  quote:r.quote?{currency:r.quote.currency,amount:read('pdfQuoteAmount')}:null,sourceQuote:r.quote||null,allocation:read('pdfBudgetTotal'),ack:checked('pdfBudgetAck'),
+  quote:(r.quote||r.inclusiveQuote)?{currency:(r.quote||r.inclusiveQuote).currency,amount:read('pdfQuoteAmount')}:null,sourceQuote:r.quote||null,inclusiveQuote:r.inclusiveQuote||null,useInclusive:checked('pdfBudgetInclusive'),allocation:read('pdfBudgetTotal'),ack:checked('pdfBudgetAck'),
   costs:(r.costs||[]).map((x,i)=>({keep:checked('pdfCostKeep-'+i),label:read('pdfCostLabel-'+i),sourceLabel:x.label,category:read('pdfCostCategory-'+i),amount:read('pdfCostAmount-'+i),currency:x.currency,page:x.page}))};
 }
 function pdfBudgetUpdate(target=null){
@@ -4471,26 +4540,27 @@ function pdfBudgetUpdate(target=null){
  if(ackRegion)ackRegion.hidden=!v.enabled||!result.mismatch;
  if(!v.enabled){if(summary)summary.textContent='No budget will be created.';if(comparison)comparison.textContent='';return;}
  if(result.error){if(summary)summary.textContent=result.error;if(comparison)comparison.textContent='';for(const k of Object.keys(BUDGET_CATEGORIES)){const el=document.getElementById('pdfBudgetCat-'+k);if(el)el.textContent='Review needed';}if(!d.manualAllocation&&allocation&&target?.id!=='pdfBudgetTotal')allocation.value='';return;}
- if(!d.manualAllocation&&allocation&&target?.id!=='pdfBudgetTotal')allocation.value=budgetInputMoney(result.sum,v.currency);
+ if(!d.manualAllocation&&allocation&&target?.id!=='pdfBudgetTotal')allocation.value=budgetInputMoney(result.allocationSuggestion,v.currency);
  if(summary)summary.textContent='Selected estimated costs: '+budgetMoney(result.sum,v.currency);
- if(comparison)comparison.textContent=result.quote==null?'No comparable quoted package total available.':result.mismatch?'Selected item costs differ from the PDF package quote by '+budgetMoney(Math.abs(result.sum-result.quote),v.currency)+' ('+(result.sum>result.quote?'above':'below')+'). No balancing cost is invented.':'Selected amount corresponds to the quoted package total.';
+ if(comparison)comparison.textContent=(result.quote==null?'No separate quoted subtotal available.':result.mismatch?'Selected item costs differ from the PDF package subtotal by '+budgetMoney(Math.abs(result.baseSum-result.quote),v.currency)+' ('+(result.baseSum>result.quote?'above':'below')+'). No balancing cost is invented.':'Selected amount corresponds to the quoted package subtotal.')+(result.inclusive?' Supplier total including TCS: '+budgetMoney(result.inclusive,v.currency)+(v.useInclusive?'. Estimated TCS difference from supplier totals: '+budgetMoney(result.inclusive-result.quote,v.currency)+'.':v.mode==='package'&&!result.quote?' (package total, no separate TCS estimate).':' (not added separately).'):'');
  for(const k of Object.keys(BUDGET_CATEGORIES)){const el=document.getElementById('pdfBudgetCat-'+k);if(el)el.textContent=budgetMoney(result.categories[k],v.currency);}
 }
 function pdfBudgetRender(r,field,evidence){
- if(!r.quote&&!r.costs?.length)return '';
- const defaults=pdfBudgetDefaults(r),costs=r.costs||[],opts=(values,selected)=>values.map(([k,l])=>'<option value="'+k+'" '+(k===selected?'selected':'')+'>'+l+'</option>').join('');
- const currencies=[...new Set([r.quote?.currency,...costs.map(x=>x.currency)].filter(Boolean))];
+ if(!r.quote&&!r.inclusiveQuote&&!r.costs?.length)return '';
+ const defaults=pdfBudgetDefaults(r),costs=r.costs||[],quoteForPackage=r.quote||r.inclusiveQuote,opts=(values,selected)=>values.map(([k,l])=>'<option value="'+k+'" '+(k===selected?'selected':'')+'>'+l+'</option>').join('');
+ const currencies=[...new Set([r.quote?.currency,r.inclusiveQuote?.currency,...costs.map(x=>x.currency)].filter(Boolean))];
  const categoryOptions=x=>opts(Object.entries(BUDGET_CATEGORIES),x);
- return '<details class="card pdf-budget-review" '+(costs.length?'open':'')+'><summary>'+(!costs.length?'Optional quoted package cost: '+esc(r.quote.currency+' '+r.quote.amount):'Review extracted budget costs')+evidence(r.quote?.page)+'</summary>'+
+ return '<details class="card pdf-budget-review" '+(costs.length?'open':'')+'><summary>'+(!costs.length?'Optional quoted package cost: '+esc(quoteForPackage.currency+' '+quoteForPackage.amount):'Review extracted budget costs')+evidence(quoteForPackage?.page)+'</summary>'+
   '<p class="muted">Amounts are estimates, not payments or verified bookings. Amounts are not scaled if you change traveller count. Confirm the chosen budget separately. Package total and itemised costs are alternatives, never added together.</p>'+
   '<label><input type="checkbox" id="pdfIncludeQuote" checked> Populate the trip budget from reviewed estimates</label><div id="pdfBudgetControls">'+
-  (r.quote&&costs.length?'<label><b>Cost source</b><select class="field" id="pdfBudgetMode">'+opts([['items','Itemised costs by category'],['package','Package total only']],defaults.mode)+'</select></label>':'')+
+  (quoteForPackage&&costs.length?'<label><b>Cost source</b><select class="field" id="pdfBudgetMode">'+opts([['items','Itemised costs by category'],['package','Package total only']],defaults.mode)+'</select></label>':'')+
   '<label><b>Currency (no conversion)</b><select class="field" id="pdfCurrency">'+opts(currencies.map(c=>[c,c]),defaults.currency)+'</select></label>'+
-  (r.quote?'<div id="pdfBudgetPackage" '+(defaults.mode!=='package'?'hidden':'')+'><p class="muted">Quote scope: '+esc(r.quote.scope||'quoted total')+'. Costs are unallocated when the package has no reliable split.</p>'+field('pdfQuoteAmount','Quoted package estimate',r.quote.amount,'text','inputmode="decimal" maxlength="16"')+'</div>':'')+
+  (quoteForPackage?'<div id="pdfBudgetPackage" '+(defaults.mode!=='package'?'hidden':'')+'><p class="muted">Quote scope: '+esc(quoteForPackage.scope||'quoted total')+'. Costs are unallocated when the package has no reliable split.</p>'+field('pdfQuoteAmount','Quoted package estimate',quoteForPackage.amount,'text','inputmode="decimal" maxlength="16"')+'</div>':'')+
   (costs.length?'<div id="pdfBudgetItems" '+(defaults.mode!=='items'?'hidden':'')+'><p class="muted">Edit, recategorise or uncheck individual whole-trip costs. No price is assumed for unpriced itinerary items; review those separately rather than adding the package again.</p>'+
   costs.map((x,i)=>'<details class="card pdf-budget-cost" style="overflow-wrap:anywhere"><summary>'+esc(x.label)+' · '+esc(x.currency+' '+x.amount)+evidence(x.page)+'<small id="pdfCostStatus-'+i+'"></small></summary><label><input type="checkbox" id="pdfCostKeep-'+i+'" '+(!x.optional&&!x.conflict&&x.currency===defaults.currency?'checked':'')+'> Include this estimate</label>'+
    (x.optional||x.conflict?'<p class="muted">'+(x.conflict?'Conflicting cost label; select only one amount.':'Optional/excluded; select only if needed.')+'</p>':'')+
    field('pdfCostLabel-'+i,'Cost label',x.label,'text','maxlength="160"')+'<label><b>Category</b><select class="field" id="pdfCostCategory-'+i+'">'+categoryOptions(x.category)+'</select></label>'+field('pdfCostAmount-'+i,'Whole-trip amount ('+esc(x.currency)+')',x.amount,'text','inputmode="decimal" maxlength="16"')+'</details>').join('')+'</div>':'')+
+  (r.inclusiveQuote&&r.quote&&r.inclusiveQuote.currency===r.quote.currency&&Number(r.inclusiveQuote.amount)>=Number(r.quote.amount)?'<label><input type="checkbox" id="pdfBudgetInclusive" checked> Include TCS using the difference between supplier totals ('+esc(r.inclusiveQuote.currency+' '+r.inclusiveQuote.amount)+')</label><p class="muted">No tax rate is calculated. A supplier discrepancy remains visible; the spending limit uses the quoted inclusive total when selected.</p>':'')+
   '<p class="callout" id="pdfBudgetEstimateSummary" role="status"></p><p id="pdfBudgetComparison" class="muted"></p><div id="pdfBudgetAckRegion" hidden><label><input type="checkbox" id="pdfBudgetAck"> I reviewed the difference from the package quote and want to use the selected item costs.</label></div>'+
   '<details class="card"><summary>Category totals</summary>'+Object.entries(BUDGET_CATEGORIES).map(([k,l])=>'<div class="budget-line"><b>'+l+'</b><span id="pdfBudgetCat-'+k+'"></span></div>').join('')+'</details>'+
   field('pdfBudgetTotal','Your chosen total trip budget (suggested from selected costs)','','text','inputmode="decimal" maxlength="16"')+
@@ -4521,7 +4591,7 @@ function pdfImportRender(){
    '<h4>Itinerary suggestions</h4><p class="muted">Day 1 is the start date. Blank times and durations stay unknown. Add missing items later in My trip.</p>'+
    items.map((a,i)=>'<section class="card pdf-import-item" style="overflow-wrap:anywhere"><div class="row ux-wrap"><label><input type="checkbox" id="pdfKeep-'+i+'" checked> Include</label><small class="muted">PDF page '+a.page+'</small></div><p id="pdfSummary-'+i+'"><b>'+esc('Day '+a.day+' · '+a.title)+'</b><br><small class="muted">'+esc([a.time,a.minutes?a.minutes+' min':'Duration unknown'].filter(Boolean).join(' · '))+'</small></p><details><summary>Edit item</summary>'+field('pdfTitle-'+i,'Activity or arrangement',a.title,'text','maxlength="200"')+
     '<div class="grid">'+field('pdfDay-'+i,'Day number',String(a.day),'number','min="1" max="31"')+field('pdfTime-'+i,'Start time (optional)',a.time,'time')+'</div><div class="grid">'+field('pdfDuration-'+i,'Duration in minutes (optional)',a.minutes,'number','min="15" max="600"')+
-    '<label><b>Category</b><select class="field" id="pdfCategory-'+i+'">'+PDF_IMPORT_CATEGORIES.map(([k,l])=>'<option value="'+k+'" '+(k===a.category?'selected':'')+'>'+l+'</option>').join('')+'</select></label></div></details></section>').join('')+
+    '<label><b>Category</b><select class="field" id="pdfCategory-'+i+'">'+PDF_IMPORT_CATEGORIES.map(([k,l])=>'<option value="'+k+'" '+(k===a.category?'selected':'')+'>'+l+'</option>').join('')+'</select></label></div></details>'+((r.quote||r.inclusiveQuote||r.costs?.length)?'<label><input type="checkbox" id="pdfCovered-'+i+'"> Covered by a selected cost in this category (confirm only if included)</label>':'')+'</section>').join('')+
    '<p class="muted">'+(demoMode||temporaryMode?'Temporary or sample session only; this will not replace saved device records.':inAccountMode()?'New trip is staged in your account workspace; no automatic sync.':'Your existing active trip will be archived intact in this workspace.')+'</p><p id="pdfImportError" class="callout" role="alert" hidden></p>'+
    '<div class="row ux-wrap"><button class="btn primary" type="button" data-action="pdfImportCreate">Create new trip from review</button><button class="btn" type="button" data-action="pdfImportCancel">Cancel import</button></div>';
  }
@@ -4533,7 +4603,7 @@ async function pdfImportFile(file){
  if(!Number.isInteger(file.size)||file.size<8||file.size>PDF_IMPORT_LIMIT||!(/\.pdf$/i.test(file.name||''))){d.error=pdfImportError(Error('file-limit'));pdfImportRender();return false;}
  d.loading=true;d.error='';d.controller=new AbortController();pdfImportRender();
  let loaderReady=false;
- try{const module=await import('./pdf-import.mjs?v=pr023a1');loaderReady=true;const r=await module.extractPdf(file,d.controller.signal);
+ try{const module=await import('./pdf-import.mjs?v=pr021d1');loaderReady=true;const r=await module.extractPdf(file,d.controller.signal);
   if(pdfImportDraft!==d||!pdfImportAvailable())return false;
   d.result=r;d.manualAllocation=false;d.loading=false;d.controller=null;pdfImportRender();document.getElementById('pdfTripName')?.focus?.();return true;
  }catch(e){if(pdfImportDraft!==d||!pdfImportAvailable())return false;d.error=!loaderReady||e?.message==='parser-load-unavailable'?'The local PDF reader files could not load. Reconnect and retry; reopen the app online if needed. Existing trips remain unchanged.':pdfImportError(e);d.loading=false;d.controller=null;pdfImportRender();return false;}
@@ -4550,7 +4620,7 @@ function pdfImportRead(){
  const d=pdfImportDraft,r=d?.result,read=id=>String(document.getElementById(id)?.value||'').trim(),checked=id=>document.getElementById(id)?.checked===true;
  if(!r)return null;
  return {name:read('pdfTripName'),destination:read('pdfDestination'),start:read('pdfStart'),end:read('pdfEnd'),travellers:read('pdfTravellerCount'),type:read('pdfTravellerType'),stay:read('pdfStay'),arrival:read('pdfArrival'),arrivalType:read('pdfArrivalType'),fingerprint:r.fingerprint||'',
-  items:r.items.map((a,i)=>({keep:checked('pdfKeep-'+i),title:read('pdfTitle-'+i),day:read('pdfDay-'+i),time:read('pdfTime-'+i),minutes:read('pdfDuration-'+i),category:read('pdfCategory-'+i),page:a.page})),
+  items:r.items.map((a,i)=>({keep:checked('pdfKeep-'+i),covered:checked('pdfCovered-'+i),title:read('pdfTitle-'+i),day:read('pdfDay-'+i),time:read('pdfTime-'+i),minutes:read('pdfDuration-'+i),category:read('pdfCategory-'+i),page:a.page})),
   budget:pdfBudgetRead(r)};
 }
 function pdfImportNormalize(v){
@@ -4560,7 +4630,7 @@ function pdfImportNormalize(v){
  if(!/^\d{1,2}$/.test(v.travellers)||+v.travellers<1||+v.travellers>20||!['family','solo'].includes(v.type))return bad('Choose a traveller type and a whole number of travellers from 1 to 20.');
  if(!journeyText(v.stay)||!journeyText(v.arrival||'')||(v.arrival&&!Object.hasOwn(JOURNEY_ARRIVAL_TYPES,v.arrivalType)))return bad('Confirm valid accommodation and arrival details (up to 120 characters).');
  if(!Array.isArray(v.items)||v.items.length>PDF_IMPORT_ROW_LIMIT)return bad('The itinerary exceeds the 60-item review limit.');
- const count=dateRangeCount(v.start,v.end),keys=new Set(),activities=[];
+ const count=dateRangeCount(v.start,v.end),keys=new Set(),activities=[],confirmedCovered=[];
  for(const a of v.items){
   if(!a.keep)continue;
   if(!journeyText(a.title,200)||!a.title)return bad('Each included item needs a name of 1–200 characters.');
@@ -4570,7 +4640,8 @@ function pdfImportNormalize(v){
   if(!Number.isInteger(a.page)||a.page<1||a.page>32)return bad('The PDF preview is no longer valid. Import again.');
   const k=+a.day+'|'+journeyNorm(a.title);if(keys.has(k))return bad('Duplicate item on the same day: uncheck or correct one entry.');keys.add(k);
   const dayDate=new Date(Date.parse(v.start+'T00:00:00Z')+(+a.day-1)*86400000).toISOString().slice(0,10);
-  activities.push({id:id('act'),title:a.title,dayDate,startTime:a.time,durationMinutes:a.minutes?+a.minutes:null,category:a.category,timing:(a.time||'Time not set')+' · '+a.category,status:'Planned',recommendationReason:'PDF itinerary · reviewed suggestion (source page '+a.page+')'});
+  const activityId=id('act');if(a.covered===true)confirmedCovered.push(activityId);
+  activities.push({id:activityId,title:a.title,dayDate,startTime:a.time,durationMinutes:a.minutes?+a.minutes:null,category:a.category,timing:(a.time||'Time not set')+' · '+a.category,status:'Planned',recommendationReason:'PDF itinerary · reviewed suggestion (source page '+a.page+')'});
  }
  const trip={...blankState().trip,name:v.name,destination:v.destination,startDate:v.start,endDate:v.end,dates:displayDate(v.start)+' – '+displayDate(v.end),travellerCount:+v.travellers,travellerType:v.type,type:v.type==='family'?'Family trip':'Solo trip'};
  if(v.stay||v.arrival)trip.journeyContext={destination:v.destination,stayName:v.stay,stayArea:'',arrivalName:v.arrival||'',arrivalArea:'',arrivalType:v.arrival?v.arrivalType:'',mode:'other'};
@@ -4581,6 +4652,15 @@ function pdfImportNormalize(v){
   const total=budgetParseMoney(v.budget.allocation,v.budget.currency);
   if(!total)return bad('Enter a positive total trip budget (you can use the calculated suggestion).');
   trip.budgetPlan={version:1,currency:v.budget.currency,total,originalTotal:total,reserve:0,entries:result.entries.map(e=>({id:id('cost'),...e,date:'',link:'',anchor:'',paid:null,refund:0,status:'open',basis:null})),options:[],baseline:null,reference:false};
+  const p=trip.budgetPlan;
+  p.packageReview={base:result.quote>0?result.quote:null,inclusive:result.inclusive>0&&(!result.quote||result.inclusive>=result.quote)?result.inclusive:null,selectedBase:result.quote>0?result.baseSum:null,coverage:[]};
+  for(const l of budgetLinks(trip,activities).filter(l=>confirmedCovered.includes(l.key.slice(9))&&l.key.startsWith('activity:'))){
+   const candidates=p.entries.filter(e=>budgetCoverageEntry(e)&&(v.budget.mode==='package'||e.category===l.category)&&!/^TCS /i.test(e.label));
+   if(candidates.length!==1)return bad('The covered item '+l.label+' needs one matching selected cost. Uncheck it and review package coverage after import.');
+   p.packageReview.coverage.push(budgetCoverRow(l,candidates[0]));
+  }
+  const m=budgetModel(trip,activities);
+  p.baseline={at:new Date().toISOString(),allocation:p.total,known:m.projected,unknown:m.unknown+m.orphan.length,categories:Object.fromEntries(Object.entries(m.categories).map(([k,v])=>[k,v.forecast]))};
  }
  if(!validateTripShape(trip)||!activities.every(validateActivityShape))return bad('These suggested records did not pass existing trip and activity validation.');
  return {trip,activities};
@@ -4714,7 +4794,7 @@ function dispatchAction(name,arg='',arg2=''){
   case 'readyToggle':case 'readyRecheck':case 'readyDeleteTask':case 'readyDeletePlace':case 'readyDeleteRole':if(!arg2&&readyId(arg))return readyChange({readyToggle:'toggle',readyRecheck:'recheck',readyDeleteTask:'deleteTask',readyDeletePlace:'deletePlace',readyDeleteRole:'deleteRole'}[name],arg);break;
   case 'budgetOpen':if(!arg&&!arg2)return budgetOpen();break;
   case 'budgetFromActivity':if(!arg2&&budgetId(arg))return budgetFromActivity(arg);break;
-  case 'budgetSetup':case 'budgetAdd':if(!arg&&!arg2)return budgetEdit(name==='budgetSetup'?'setup':'entry');break;
+  case 'budgetSetup':case 'budgetAdd':case 'budgetPackage':if(!arg&&!arg2)return budgetEdit(name==='budgetSetup'?'setup':name==='budgetPackage'?'package':'entry');break;
   case 'budgetEdit':case 'budgetCompare':if(!arg2&&budgetId(arg))return budgetEdit(name==='budgetEdit'?'entry':'option',arg);break;
   case 'budgetLink':if(!arg2&&arg.length<=200)return budgetEdit('linked',arg);break;
   case 'budgetCancel':if(!arg&&!arg2)return budgetCancel();break;
@@ -4799,7 +4879,7 @@ if(document.addEventListener){
  document.addEventListener('change',e=>{
   const target=e.target;if(!target?.dataset||target.disabled||entryPending)return;
   if(current==='pilot')updatePilotField(target);clearCorrectedField(target);
-  if(target.closest?.('#pdfImportRegion')&&/^pdf(?:BudgetMode|Currency|CostCategory|CostKeep|IncludeQuote|BudgetAck)/.test(target.id||''))pdfBudgetUpdate(target);
+  if(target.closest?.('#pdfImportRegion')&&/^pdf(?:BudgetMode|Currency|CostCategory|CostKeep|IncludeQuote|BudgetAck|BudgetInclusive)/.test(target.id||''))pdfBudgetUpdate(target);
   if(current==='planb'&&target.dataset.change==='planBField')setPlanBField(target.dataset.arg,target.value);
   if(current==='dna'&&target.dataset.change==='dnaField')updateDnaField(target.dataset.arg,target.value);
   switch(target.dataset.change){

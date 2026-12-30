@@ -14,7 +14,7 @@ const {formatA,formatB,simple}=require('./qa/pdf-fixtures.cjs');
  const oversized=Array.from({length:LIMITS.pages+1},()=>[]);assert.throws(()=>parseItineraryPages(oversized),/page-limit/);assert.throws(()=>parseItineraryPages([['a'.repeat(LIMITS.chars+1)]]),/text-limit/);
  assert.deepEqual(linesFromItems([{str:'second',transform:[1,0,0,1,120,700]},{str:'first',transform:[1,0,0,1,20,700]},{str:'next',transform:[1,0,0,1,20,680]}]),['first second','next']);
  const root=path.join(__dirname,'..'),read=f=>fs.readFileSync(path.join(root,f),'utf8'),app=read('js/app.js'),html=read('index.html'),parser=read('js/pdf-import.mjs'),worker=read('js/pdf-import-worker.mjs');
- assert.match(app,/await import\('\.\/pdf-import\.mjs\?v=pr023a1'\)/);assert.doesNotMatch(html,/pdf-import|pdf\.worker|pdf\.min/);
+ assert.match(app,/await import\('\.\/pdf-import\.mjs\?v=pr021d1'\)/);assert.doesNotMatch(html,/pdf-import|pdf\.worker|pdf\.min/);
  assert.match(html,/connect-src 'none'/);assert.match(html,/worker-src 'self'/);assert.doesNotMatch(html,/unsafe-eval|worker-src[^;]*(?:blob:|data:|https:)/);
  assert.match(parser,/useWasm:false,useWorkerFetch:false,enableXfa:false/);assert.match(parser,/isEvalSupported:false/);assert.match(worker,/\['fetch','XMLHttpRequest','WebSocket','EventSource','importScripts','WebTransport'\]/);assert.doesNotMatch(parser,/\b(?:localStorage|sessionStorage|fetch|XMLHttpRequest)\s*[.(]/);
  // Verify the exact vendored original builds, not a moving CDN.
