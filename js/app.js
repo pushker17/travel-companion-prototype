@@ -197,8 +197,8 @@ function readyModel(t){
  return {p,done,open:p.tasks.length-done,staleTasks,stalePlaces,meetingStale:readyMeetingStale(p.coordination,t),roles:p.roles.length};
 }
 
-function validateTripShape(t){return plainRecord(t)&&(!Object.hasOwn(t,'pdfImportFingerprint')||(typeof t.pdfImportFingerprint==='string'&&/^[a-f0-9]{64}$/.test(t.pdfImportFingerprint)))&&(!Object.hasOwn(t,'readinessPlan')||validReadiness(t.readinessPlan))&&(!Object.hasOwn(t,'budgetPlan')||validBudgetPlan(t.budgetPlan))&&(!Object.hasOwn(t,'lifecycle')||(typeof t.lifecycle==='string'&&Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle)))&&(!Object.hasOwn(t,'dna')||validDna(t.dna))&&(!Object.hasOwn(t,'locationContext')||validLocationContext(t.locationContext))&&(!Object.hasOwn(t,'journeyContext')||validJourneyContext(t.journeyContext))&&fieldsAreStrings(t,['id','name','dates','type','destination','travellerType','pace','budgetRange','startDate','endDate'])&&validDateValue(t.startDate)&&validDateValue(t.endDate)&&optionalNumeric(t,'travellerCount')&&(t.interests==null||(Array.isArray(t.interests)&&t.interests.length<=100&&t.interests.every(v=>typeof v==='string')));}
-function validateActivityShape(a){return plainRecord(a)&&(!Object.hasOwn(a,'experience')||validExperience(a.experience))&&(!Object.hasOwn(a,'experienceReview')||validExperienceReview(a.experienceReview))&&(!Object.hasOwn(a,'discoveryPlaceId')||discoveryValidId(a.discoveryPlaceId))&&fieldsAreStrings(a,['id','title','status','dayDate','startTime','timing','category','guideKey','statusReason','statusChangedAt','recommendationReason'])&&validDateValue(a.dayDate)&&optionalNumeric(a,'durationMinutes')&&optionalBool(a,'completionConfirmed')&&optionalBool(a,'generated');}
+function validateTripShape(t){return plainRecord(t)&&(!Object.hasOwn(t,'pdfImportFingerprint')||(typeof t.pdfImportFingerprint==='string'&&/^[a-f0-9]{64}$/.test(t.pdfImportFingerprint)))&&(!Object.hasOwn(t,'readinessPlan')||validReadiness(t.readinessPlan))&&(!Object.hasOwn(t,'budgetPlan')||validBudgetPlan(t.budgetPlan))&&(!Object.hasOwn(t,'lifecycle')||(typeof t.lifecycle==='string'&&Object.hasOwn(JOURNEY_OUTCOMES,t.lifecycle)))&&(!Object.hasOwn(t,'dna')||validDna(t.dna))&&(!Object.hasOwn(t,'locationContext')||validLocationContext(t.locationContext))&&(!Object.hasOwn(t,'discoveryLocationRefs')||(!Object.hasOwn(t,'locationContext')&&validDiscoveryLocationRefs(t.discoveryLocationRefs)))&&(!Object.hasOwn(t,'journeyContext')||validJourneyContext(t.journeyContext))&&fieldsAreStrings(t,['id','name','dates','type','destination','travellerType','pace','budgetRange','startDate','endDate'])&&validDateValue(t.startDate)&&validDateValue(t.endDate)&&optionalNumeric(t,'travellerCount')&&(t.interests==null||(Array.isArray(t.interests)&&t.interests.length<=100&&t.interests.every(v=>typeof v==='string')));}
+function validateActivityShape(a){return plainRecord(a)&&(!Object.hasOwn(a,'experience')||validExperience(a.experience))&&(!Object.hasOwn(a,'experienceReview')||validExperienceReview(a.experienceReview))&&(!Object.hasOwn(a,'discoveryPlaceId')||discoveryValidId(a.discoveryPlaceId))&&(!Object.hasOwn(a,'discoveryPlaceRef')||(!Object.hasOwn(a,'discoveryPlaceId')&&validProviderReference(a.discoveryPlaceRef)))&&fieldsAreStrings(a,['id','title','status','dayDate','startTime','timing','category','guideKey','statusReason','statusChangedAt','recommendationReason'])&&validDateValue(a.dayDate)&&optionalNumeric(a,'durationMinutes')&&optionalBool(a,'completionConfirmed')&&optionalBool(a,'generated');}
 function validateStateShape(o){
  if(!plainRecord(o)||o.schemaVersion!==1||!validJsonTree(o)||(Object.hasOwn(o,'onboardingComplete')&&typeof o.onboardingComplete!=='boolean'))return false;
  if(Object.hasOwn(o,'trip')&&!validateTripShape(o.trip))return false;
@@ -1809,14 +1809,23 @@ function addGuideToTrip(key){
 const DISCOVERY_TOPICS=Object.freeze({sightseeing:'Sightseeing',nature:'Nature',adventure:'Adventure',culture:'Culture',food:'Food',shopping:'Shopping',leisure:'Beaches and leisure',relaxation:'Relaxation',walking:'Walking',stay:'Accommodation',airport:'Airports',station:'Railway stations',bus:'Bus stations',essentials:'Essential services'});
 function discoveryValidId(v){return typeof v==='string'&&/^[A-Za-z0-9_-]{1,512}$/.test(v);}
 function validLocationContext(v){return plainRecord(v)&&Object.keys(v).every(k=>['provider','destination','regionId','accommodationId','arrivalId','arrivalType'].includes(k))&&v.provider==='google-maps'&&typeof v.destination==='string'&&v.destination.trim().length>0&&v.destination.length<=120&&discoveryValidId(v.regionId)&&(!Object.hasOwn(v,'accommodationId')||discoveryValidId(v.accommodationId))&&((!Object.hasOwn(v,'arrivalId')&&!Object.hasOwn(v,'arrivalType'))||(discoveryValidId(v.arrivalId)&&['airport','station','bus'].includes(v.arrivalType)));}
-function discoveryOrigin(){const raw=document.documentElement?.dataset?.discoveryOrigin||'';try{const u=new URL(raw);return u.protocol==='https:'&&u.origin===raw&&!u.username&&!u.password&&!u.port&&/^[a-z0-9.-]+$/.test(u.hostname)&&u.hostname.includes('.')?raw:'';}catch{return '';}}
+/* PR-023A.1: versioned references are read-compatible, not written by the mock.
+   Legacy IDs retain their original Google namespace. Mock IDs are never saved. */
+function validProviderReference(v){return plainRecord(v)&&Object.keys(v).length===3&&['version','provider','id'].every(k=>Object.hasOwn(v,k))&&v.version===1&&['google-maps','mappls'].includes(v.provider)&&discoveryValidId(v.id)&&!v.id.startsWith('mock_');}
+function validDiscoveryLocationRefs(v){return plainRecord(v)&&Object.keys(v).every(k=>['version','destination','region','accommodation','arrival','arrivalType'].includes(k))&&v.version===1&&typeof v.destination==='string'&&v.destination.trim().length>0&&v.destination.length<=120&&validProviderReference(v.region)&&(!Object.hasOwn(v,'accommodation')||(validProviderReference(v.accommodation)&&v.accommodation.provider===v.region.provider))&&((!Object.hasOwn(v,'arrival')&&!Object.hasOwn(v,'arrivalType'))||(validProviderReference(v.arrival)&&v.arrival.provider===v.region.provider&&['airport','station','bus'].includes(v.arrivalType)));}
+function discoveryPlaceReference(a){return validProviderReference(a.discoveryPlaceRef)?a.discoveryPlaceRef:discoveryValidId(a.discoveryPlaceId)?{version:1,provider:'google-maps',id:a.discoveryPlaceId}:null;}
+function discoveryLocationReferences(t){if(validDiscoveryLocationRefs(t.discoveryLocationRefs))return t.discoveryLocationRefs;const v=t.locationContext;if(!validLocationContext(v))return null;const ref=id=>({version:1,provider:'google-maps',id});return {version:1,destination:v.destination,region:ref(v.regionId),...(v.accommodationId?{accommodation:ref(v.accommodationId)}:{}),...(v.arrivalId?{arrival:ref(v.arrivalId),arrivalType:v.arrivalType}:{})};}
+// Only the isolated loopback preview can opt in. Public HTML never contains this marker.
+function discoveryMockOrigin(){const o=globalThis.location?.origin||'';return document.documentElement?.dataset?.discoveryMock==='local'&&/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(o)&&Number(o.split(':').at(-1))<=65535&&document.documentElement.dataset.discoveryOrigin===''?o:'';}
+function discoveryOrigin(){if(document.documentElement?.dataset?.discoveryMock!==undefined)return discoveryMockOrigin();const raw=document.documentElement?.dataset?.discoveryOrigin||'';try{const u=new URL(raw);return u.protocol==='https:'&&u.origin===raw&&!u.username&&!u.password&&!u.port&&/^[a-z0-9.-]+$/.test(u.hostname)&&u.hostname.includes('.')?raw:'';}catch{return '';}}
 function discoveryAllowed(){return !!discoveryOrigin()&&!entryPending&&!demoMode&&!temporaryMode&&!storageReadFailed&&!accountBusy()&&current==='explore'&&!selectedGuideKey&&exploreList==='ideas';}
 function discoveryLabel(){return String(exploreRegion==='custom'?exploreDestination:exploreRegion==='auto'?state.trip.destination||'':GUIDE_REGIONS[exploreRegion]?.label||'').trim();}
 function discoveryScope(){return JSON.stringify([state.trip.id||'',state.trip.destination||'',discoveryLabel(),exploreRegion]);}
 function discoveryTopic(){return Object.hasOwn(DISCOVERY_TOPICS,exploreFilter)?exploreFilter:chosenInterests().find(k=>Object.hasOwn(DISCOVERY_TOPICS,k))||'sightseeing';}
-function freshDiscovery(){return {scope:'',code:'',region:null,regions:[],items:[],topic:'',query:'',checkedAt:'',notice:'',busy:false,controller:null,kind:''};}
+function freshDiscovery(){return {scope:'',code:'',mockSession:'',mockExpiry:0,mockTimer:null,region:null,regions:[],items:[],topic:'',query:'',checkedAt:'',notice:'',busy:false,controller:null,kind:''};}
 let discovery=freshDiscovery(),discoverySerial=0;
-function resetDiscovery(){discoverySerial++;discovery.controller?.abort();discovery=freshDiscovery();}
+function discoveryRevokeMock(origin,token){if(origin&&/^[a-f0-9]{64}$/.test(token))void fetch(origin+'/v1/mock/revoke',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:'{}',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(3000)}).catch(()=>{});}
+function resetDiscovery(){discoverySerial++;discovery.controller?.abort();if(discovery.mockTimer!==null)clearTimeout(discovery.mockTimer);const origin=discoveryMockOrigin(),token=discovery.mockSession;discovery=freshDiscovery();discoveryRevokeMock(origin,token);}
 function changeDiscoveryTopic(){discoverySerial++;discovery.controller?.abort();discovery.controller=null;discovery.busy=false;discovery.items=[];discovery.kind='';discovery.query='';discovery.checkedAt='';discovery.notice='Find matching places to refresh this category.';}
 function discoveryRender(){if(current==='explore'&&!selectedGuideKey){const box=document.getElementById('discoveryPanel');if(box)renderMarkup(box,discoveryContent());}}
 function discoveryText(v,max){return typeof v==='string'&&v.length<=max&&!/[\x00-\x1f\x7f]/.test(v);}
@@ -1828,8 +1837,14 @@ function discoveryResponse(raw){
 }
 function discoveryTripMatch(){return !!state.trip.destination&&state.trip.destination.trim().toLowerCase()===discoveryLabel().toLowerCase();}
 function discoverySaved(){const v=state.trip.locationContext;return validLocationContext(v)&&v.destination===state.trip.destination?v:null;}
-function discoveryCanUse(){return discoveryAllowed()&&discovery.scope===discoveryScope()&&!!discovery.region&&discoveryTripMatch();}
+function discoveryCanUse(){return !discoveryMockOrigin()&&discoveryAllowed()&&discovery.scope===discoveryScope()&&!!discovery.region&&discoveryTripMatch();}
 function discoveryReadCode(){
+ if(discoveryMockOrigin()){
+  if(discovery.mockSession&&discovery.mockExpiry>Date.now())return true;
+  const entered=String(document.getElementById('discoveryInvite')?.value||'').trim();
+  if(entered){if(!/^[a-f0-9]{64}$/.test(entered)){alert('Enter the synthetic local preview invite. Never enter an API key.');return false;}discovery.code=entered;}
+  if(!discovery.code){alert('A fresh synthetic preview invite is required.');return false;}return true;
+ }
  const entered=String(document.getElementById('discoveryInvite')?.value||'').trim();
  if(entered){if(!/^[A-Za-z0-9_-]{32,128}$/.test(entered)){alert('Enter the invite code provided by the application owner, not an API key.');return false;}discovery.code=entered;}
  if(!discovery.code){alert('Live discovery requires the pilot invite code. Curated and general ideas remain available.');return false;}return true;
@@ -1839,6 +1854,12 @@ function discoveryPayloadAllowed(body,kind){
  if(!plainRecord(body)||body.op!==kind)return false;
  const fields=Object.keys(body);
  const only=keys=>fields.length===keys.length&&keys.every(k=>Object.hasOwn(body,k));
+ if(discoveryMockOrigin()){
+  if(kind==='regions')return only(['op','query'])&&body.query===discoveryLabel()&&['pune','goa','jaipur'].includes(body.query.toLowerCase());
+  if(kind==='places')return only(['op','regionId','topic','query'])&&discovery.scope===discoveryScope()&&discovery.region?.id===body.regionId&&/^mock_region_(pune|goa|jaipur)$/.test(body.regionId)&&body.topic===discoveryTopic()&&Object.hasOwn(DISCOVERY_TOPICS,body.topic)&&typeof body.query==='string'&&/^[a-zA-Z0-9 ]{0,40}$/.test(body.query);
+  if(kind==='details')return only(['op','id'])&&discovery.scope===discoveryScope()&&discoveryValidId(body.id)&&body.id.startsWith('mock_')&&discovery.items.some(x=>x.id===body.id);
+  return false;
+ }
  if(kind==='regions')return only(['op','query'])&&discoveryText(body.query,120)&&!!body.query.trim()&&body.query===discoveryLabel();
  if(kind==='places')return only(['op','regionId','topic','query'])&&discovery.scope===discoveryScope()&&!!discovery.region&&body.regionId===discovery.region.id&&discoveryValidId(body.regionId)&&body.topic===discoveryTopic()&&Object.hasOwn(DISCOVERY_TOPICS,body.topic)&&discoveryText(body.query,120);
  if(kind==='details'){
@@ -1847,7 +1868,57 @@ function discoveryPayloadAllowed(body,kind){
  }
  return false;
 }
+async function discoveryMockJson(response,max=65536){
+ if(!response.ok)throw Error(response.status===401?'invite':response.status===429?'limit':'unavailable');
+ if(!/^application\/json(?:;|$)/i.test(response.headers.get('content-type')||''))throw Error('invalid response');
+ const reader=response.body.getReader(),decoder=new TextDecoder();let total=0,raw='';
+ for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>max){await reader.cancel();throw Error('invalid response');}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();return JSON.parse(raw);
+}
+function discoveryMockResponse(raw,body){
+ const only=(v,keys)=>plainRecord(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+ if(!only(raw,['schemaVersion','provider','attribution','checkedAt','items'])||raw.schemaVersion!==1||raw.provider!=='mappls-mock'||raw.attribution!=='Synthetic test data — not Mappls results'||!Array.isArray(raw.items)||raw.items.length>10||!discoveryText(raw.checkedAt,32)||!Number.isFinite(Date.parse(raw.checkedAt))||Date.parse(raw.checkedAt)<Date.now()-60000||Date.parse(raw.checkedAt)>Date.now()+5000)throw Error('invalid response');
+ const seen=new Set(),items=[],city=body.op==='places'?body.regionId.slice('mock_region_'.length):'';
+ for(const x of raw.items){
+  if(!only(x,['id','name','address','status'])||!discoveryValidId(x.id)||!discoveryText(x.name,240)||!x.name.trim()||!discoveryText(x.address,400)||x.status!=='UNKNOWN'||!x.id.startsWith('mock_')||seen.has(x.id))throw Error('invalid response');
+  if(body.op==='regions'&&x.id!=='mock_region_'+body.query.toLowerCase()||body.op==='places'&& ![1,2].some(n=>x.id==='mock_place_'+city+'_'+body.topic+'_'+n)||body.op==='details'&&x.id!==body.id)throw Error('invalid response');
+  seen.add(x.id);items.push({id:x.id,name:x.name,address:x.address,status:x.status});
+ }
+ if(body.op==='details'&&items.length>1)throw Error('invalid response');return {items,checkedAt:raw.checkedAt};
+}
+async function discoveryMockRequest(body,kind){
+ if(!discoveryAllowed()||!discoveryPayloadAllowed(body,kind)||!discoveryReadCode())return false;
+ const origin=discoveryMockOrigin(),scope=discoveryScope(),topic=discoveryTopic(),workspace=state;
+ if(!origin)return false;
+ if(discovery.scope!==scope){const code=discovery.code;resetDiscovery();discovery.code=code;discovery.scope=scope;}
+ const session=discovery,serial=++discoverySerial;session.controller?.abort();const controller=new AbortController();session.controller=controller;session.busy=true;session.notice='Checking synthetic fixtures…';
+ // Details uses the current list as a selection capability; other searches clear it.
+ if(kind!=='details')session.items=[];if(kind==='regions'){session.region=null;session.regions=[];}session.kind='';discoveryRender();
+ const timer=setTimeout(()=>controller.abort(),12000);
+ const valid=()=>serial===discoverySerial&&session===discovery&&workspace===state&&scope===discoveryScope()&&discoveryAllowed()&&origin===discoveryMockOrigin()&&topic===discoveryTopic();
+ const post=(path,data,token)=>fetch(origin+path,{method:'POST',headers:{'Content-Type':'application/json',...(token?{'Authorization':'Bearer '+token}:{})},body:JSON.stringify(data),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
+ try{
+  if(!session.mockSession||session.mockExpiry<=Date.now()){
+   const code=session.code;session.code='';session.mockSession='';session.mockExpiry=0;
+   if(!code||!confirm('Start a local synthetic Mappls preview? Only fixture searches will run; no live data or API key is used. Nothing from mock results is saved.')){session.notice='Preview not started.';return false;}
+   const auth=await discoveryMockJson(await post('/v1/mock/session',{invite:code}),4096);
+   const expiry=Date.parse(auth?.expiresAt);
+   if(!plainRecord(auth)||Object.keys(auth).length!==4||auth.schemaVersion!==1||auth.provider!=='mappls-mock'||typeof auth.session!=='string'||!/^[a-f0-9]{64}$/.test(auth.session)||!Number.isFinite(expiry)||expiry<=Date.now()||expiry>Date.now()+605000)throw Error('invalid response');
+   if(!valid()||controller.signal.aborted){discoveryRevokeMock(origin,auth.session);return false;}
+   session.mockSession=auth.session;session.mockExpiry=expiry;
+   if(session.mockTimer!==null)clearTimeout(session.mockTimer);
+   session.mockTimer=setTimeout(()=>{if(discovery!==session)return;resetDiscovery();if(discoveryAllowed()){discovery.scope=discoveryScope();discovery.notice='Preview session expired. Use a new local invite.';discoveryRender();}},Math.max(0,expiry-Date.now()));
+   session.mockTimer?.unref?.();
+  }
+  const raw=await discoveryMockJson(await post('/v1/discovery',body,session.mockSession));
+  const data=discoveryMockResponse(raw,body);if(!valid())return false;if(controller.signal.aborted)throw Error('unavailable');
+  session.checkedAt=data.checkedAt;session.kind=kind;session.topic=topic;
+  if(kind==='regions'){session.regions=data.items;session.notice=data.items.length?'Confirm the synthetic region.':'No synthetic matches.';}
+  else{session.items=data.items;session.notice=data.items.length?'Synthetic results only. No real location, hours or address.':'No synthetic matches.';}return true;
+ }catch(e){if(!valid())return false;session.items=[];session.regions=[];if(e.message==='invite'){if(session.mockTimer!==null)clearTimeout(session.mockTimer);session.mockTimer=null;session.mockSession='';session.mockExpiry=0;session.code='';}session.notice=e.message==='invite'?'Preview invite or session expired. Start a new preview.':e.message==='limit'?'Mock quota reached. Existing local tools are unchanged.':'Mock preview unavailable. Saved data is unchanged.';return false;}
+ finally{clearTimeout(timer);if(serial===discoverySerial&&session===discovery){session.busy=false;session.controller=null;discoveryRender();}}
+}
 async function discoveryRequest(body,kind){
+ if(discoveryMockOrigin())return discoveryMockRequest(body,kind);
  if(!discoveryAllowed()||!discoveryPayloadAllowed(body,kind)||!discoveryReadCode())return false;
  const origin=discoveryOrigin(),scope=discoveryScope(),topic=discoveryTopic(),workspace=state;
  if(discovery.scope!==scope){const code=discovery.code;resetDiscovery();discovery.code=code;discovery.scope=scope;}
@@ -1870,6 +1941,7 @@ function discoveryFindRegions(){if(!discoveryAllowed()||!discoveryLabel()||disco
 function discoverySelectRegion(value){if(!discoveryAllowed()||discovery.scope!==discoveryScope()||discovery.busy||!discoveryValidId(value))return false;const row=discovery.regions.find(x=>x.id===value);if(!row)return false;discovery.region=row;discovery.regions=[];discovery.items=[];discovery.query='';discovery.notice='Location selected. Find places for the selected category.';discoveryRender();return true;}
 function discoveryFindPlaces(){if(!discoveryAllowed()||discovery.scope!==discoveryScope()||!discovery.region||discovery.busy)return false;const query=String(document.getElementById('discoveryName')?.value||'').trim();if(!discoveryText(query,120)){alert('Enter a place name of up to 120 characters.');return false;}discovery.query=query;void discoveryRequest({op:'places',regionId:discovery.region.id,topic:discoveryTopic(),query},'places');return true;}
 function discoverySaveRegion(){
+ if(Object.hasOwn(state.trip,'discoveryLocationRefs')){alert('Remove the existing provider references explicitly before saving a different provider.');return false;}
  if(!discoveryCanUse()||discovery.busy)return false;const existing=discoverySaved();if(existing?.regionId===discovery.region.id)return false;
  if(!confirm('Save the selected location reference for this trip? Previous accommodation and arrival references for a different area will be replaced. Trip name, dates and itinerary remain unchanged.'))return false;
  if(!commitRecordChange(()=>{state.trip.locationContext={provider:'google-maps',destination:state.trip.destination,regionId:discovery.region.id};}))return false;
@@ -1883,24 +1955,35 @@ function discoverySaveAnchor(value){
  if(!commitRecordChange(()=>{if(stay)state.trip.locationContext.accommodationId=row.id;else{state.trip.locationContext.arrivalId=row.id;state.trip.locationContext.arrivalType=discovery.topic;}}))return false;
  discovery.notice='Reference saved. Transfer distances and travel times will be added in PR-014C.';discoveryRender();return true;
 }
-function discoveryShowSaved(kind){if(!discoveryAllowed()||!['regionId','accommodationId','arrivalId'].includes(kind))return false;const value=discoverySaved()?.[kind];if(!discoveryValidId(value))return false;void discoveryRequest({op:'details',id:value},'details');return true;}
+function discoveryShowSaved(kind){if(discoveryMockOrigin()||!discoveryAllowed()||!['regionId','accommodationId','arrivalId'].includes(kind))return false;const value=discoverySaved()?.[kind];if(!discoveryValidId(value))return false;void discoveryRequest({op:'details',id:value},'details');return true;}
 function discoveryClearSaved(){
- if(entryPending||demoMode||temporaryMode||storageReadFailed||accountBusy()||current!=='trip'||!Object.hasOwn(state.trip,'locationContext')||!tripCanLeave())return false;
+ if(entryPending||demoMode||temporaryMode||storageReadFailed||accountBusy()||current!=='trip'||(!Object.hasOwn(state.trip,'locationContext')&&!Object.hasOwn(state.trip,'discoveryLocationRefs'))||!tripCanLeave())return false;
  if(!confirm('Remove the saved location references for this trip only? Your activities and other records stay.'))return false;
- if(!commitRecordChange(()=>{delete state.trip.locationContext;}))return false;go('trip',false,true,true);return true;
+ if(!commitRecordChange(()=>{delete state.trip.locationContext;delete state.trip.discoveryLocationRefs;}))return false;go('trip',false,true,true);return true;
 }
 function discoveryPlanVisit(value){
  if(!discoveryCanUse()||discovery.busy||discovery.kind!=='places'||discovery.topic!==discoveryTopic()||['stay','airport','station','bus','essentials'].includes(discovery.topic))return false;
  const row=discovery.items.find(x=>x.id===value);if(!row||row.status==='CLOSED_TEMPORARILY')return false;
  const title=prompt('Enter your own activity name for this place (no confirmed booking).');if(!discoveryText(title,200)||!title.trim())return false;
  const duration=Number(prompt('Your estimated visit duration in minutes (15–600):'));if(!Number.isInteger(duration)||duration<15||duration>600)return false;
- if(state.activities.some(a=>a.discoveryPlaceId===row.id)){alert('This location is already in your trip. Edit its existing activity instead.');return false;}
+ if(state.activities.some(a=>{const ref=discoveryPlaceReference(a);return ref?.provider==='google-maps'&&ref.id===row.id;})){alert('This location is already in your trip. Edit its existing activity instead.');return false;}
  const category=interestOptions.some(x=>x[0]===discovery.topic)?discovery.topic:'nature';
  if(!commitRecordChange(()=>{state.activities.push({id:id('act'),title:title.trim(),discoveryPlaceId:row.id,dayDate:'',startTime:'',durationMinutes:duration,category,timing:'Time not set · '+category,status:'Planned'});}))return false;
  rememberDay(dateRange().length?'__unassigned__':'');tripView='day';tripNotice='Visit added without a date or time. Choose a day and check real opening hours before visiting.';go('trip',false,true,true);return true;
 }
+function discoveryMockDetails(value){if(!discoveryMockOrigin()||!discoveryAllowed()||discovery.busy||!discovery.items.some(x=>x.id===value))return false;void discoveryRequest({op:'details',id:value},'details');return true;}
+function discoveryMockContent(){
+ const d=discovery.scope===discoveryScope()&&(!discovery.mockSession||discovery.mockExpiry>Date.now())?discovery:freshDiscovery(),topic=discoveryTopic(),disabled=d.busy?'disabled':'';
+ return '<p class="callout">LOCAL MOCK PREVIEW · Synthetic test data — not Mappls results. Choose Pune, Goa or Jaipur. No data from this preview can be added to a trip. Never enter personal information or API credentials.</p>'+
+ (!d.mockSession||d.mockExpiry<=Date.now()?'<label for="discoveryInvite">Local synthetic invite</label><input class="field" type="password" id="discoveryInvite" maxlength="64" autocomplete="off">':'<button class="btn" data-action="discoveryDisconnect">End mock session</button>')+
+ '<div class="row"><button class="btn primary" data-action="discoveryFindRegions" '+disabled+'>Find city or area</button></div>'+
+ (d.regions.length?'<div class="card">'+d.regions.map(r=>'<button class="btn" data-action="discoverySelectRegion" data-arg="'+esc(r.id)+'">'+esc(r.name)+'</button>').join('')+'</div>':'')+
+ (d.region?'<div class="card"><h4>'+esc(d.region.name)+'</h4><h4>'+esc(DISCOVERY_TOPICS[topic])+'</h4><label for="discoveryName">Optional synthetic name</label><input class="field" id="discoveryName" maxlength="40" value="'+esc(d.query)+'" placeholder="e.g. mock"><button class="btn primary" data-action="discoveryFindPlaces" '+disabled+'>Find matching places</button></div>':'')+
+ (d.notice?'<p class="muted" role="status">'+esc(d.notice)+'</p>':'')+(d.items.length?'<div class="card"><h4>Synthetic location results</h4>'+d.items.map(r=>'<article class="card"><h4>'+esc(r.name)+'</h4><p>'+esc(r.address||'Address unavailable')+'</p><p class="muted">Operating status unknown · synthetic fixture</p>'+(d.kind==='places'?'<button class="btn" data-action="discoveryMockDetails" data-arg="'+esc(r.id)+'" '+disabled+'>View synthetic details</button>':'')+'</article>').join('')+'<p class="muted">Synthetic test data — not Mappls results · retrieved '+esc(d.checkedAt)+'</p></div>':'');
+}
 function discoveryContent(){
  if(demoMode||temporaryMode)return '<p class="muted">Live discovery is paused in sample and temporary sessions.</p>';
+ if(discoveryMockOrigin())return discoveryMockContent();
  if(!discoveryOrigin())return '<p class="muted">Live destination lookup is not connected yet. Existing guide and general activity ideas remain available. No search data leaves this device.</p>';
  const d=discovery.scope===discoveryScope()?discovery:freshDiscovery(),saved=discoverySaved(),topic=discoveryTopic(),matched=discoveryTripMatch();
  const attrs='<p class="muted"><span translate="no" style="white-space:nowrap">Google Maps</span> · provider-supplied results, not independently verified'+(d.checkedAt?' · retrieved '+esc(d.checkedAt):'')+'.</p>';
@@ -1915,8 +1998,8 @@ function discoveryContent(){
  (saved?'<div class="row"><button class="btn" data-action="discoveryShowSaved" data-arg="regionId" '+disabled+'>View saved city</button>'+(saved.accommodationId?'<button class="btn" data-action="discoveryShowSaved" data-arg="accommodationId" '+disabled+'>View saved accommodation</button>':'')+(saved.arrivalId?'<button class="btn" data-action="discoveryShowSaved" data-arg="arrivalId" '+disabled+'>View saved arrival</button>':'')+'</div>':'')+status+
  (d.items.length?'<div class="card"><h4>Live location results</h4>'+d.items.map(r=>'<article class="card"><h4>'+esc(r.name)+'</h4><p>'+esc(r.address||'Address unavailable')+'</p><p class="muted">'+esc(r.status==='OPERATIONAL'?'Listed as operational; hours not checked':r.status==='CLOSED_TEMPORARILY'?'Listed as temporarily closed':'Operating status unavailable')+'</p>'+(d.kind==='places'&&d.region&&matched&&r.status!=='CLOSED_TEMPORARILY'?['stay','airport','station','bus'].includes(d.topic)?'<button class="btn" data-action="discoverySaveAnchor" data-arg="'+esc(r.id)+'">'+(d.topic==='stay'?'Use as accommodation':'Use as arrival')+'</button>':d.topic==='essentials'?'':'<button class="btn" data-action="discoveryPlanVisit" data-arg="'+esc(r.id)+'">Plan this visit</button>':'')+'</article>').join('')+attrs+'</div>':'');
 }
-function discoveryPanel(){return '<details class="card" '+(discovery.scope===discoveryScope()&&discovery.code?'open':'')+'><summary>Live destination discovery</summary><div id="discoveryPanel">'+discoveryContent()+'</div></details>';}
-function discoveryTripPanel(){const saved=discoverySaved();if(!Object.hasOwn(state.trip,'locationContext'))return '';return '<details class="card"><summary>Live location references</summary>'+(saved?'<p>Selected area · '+(saved.accommodationId?'Accommodation selected':'Accommodation not selected')+' · '+(saved.arrivalId?'Arrival selected':'Arrival not selected')+'</p><p class="muted">Only provider IDs are saved. View fresh details in Explore when connected. Distances and travel times are not yet calculated.</p>':'<p class="muted">These references belong to a previous destination. Select the new city before using them.</p>')+'<div class="row"><button class="btn" data-action="go" data-arg="explore">Explore locations</button><button class="btn" data-action="discoveryClearSaved">Remove location references</button></div></details>';}
+function discoveryPanel(){return '<details class="card" '+(discovery.scope===discoveryScope()&&(discovery.code||discovery.mockSession)?'open':'')+'><summary>Live destination discovery</summary><div id="discoveryPanel">'+discoveryContent()+'</div></details>';}
+function discoveryTripPanel(){if(validDiscoveryLocationRefs(state.trip.discoveryLocationRefs)){const v=discoveryLocationReferences(state.trip);return '<details class="card"><summary>Saved location references</summary><p class="muted">'+esc(v.region.provider)+' · provider references retained; lookup is not enabled. No provider fields or estimates are saved here.</p><button class="btn" data-action="discoveryClearSaved">Remove location references</button></details>';}const saved=discoverySaved();if(!Object.hasOwn(state.trip,'locationContext'))return '';return '<details class="card"><summary>Live location references</summary>'+(saved?'<p>Selected area · '+(saved.accommodationId?'Accommodation selected':'Accommodation not selected')+' · '+(saved.arrivalId?'Arrival selected':'Arrival not selected')+'</p><p class="muted">Only provider IDs are saved. View fresh details in Explore when connected. Distances and travel times are not yet calculated.</p>':'<p class="muted">These references belong to a previous destination. Select the new city before using them.</p>')+'<div class="row"><button class="btn" data-action="go" data-arg="explore">Explore locations</button><button class="btn" data-action="discoveryClearSaved">Remove location references</button></div></details>';}
 
 /* PR-014D: local, explainable ranking. No venue assertions or provider calls.
    Exact repeats are lower priority, not hidden. Completion is not enjoyment. */
@@ -2298,7 +2381,7 @@ function connectedServicesSummary(){
  const paused=entryPending||demoMode||temporaryMode||storageReadFailed||accountBusy();
  const accountConfigured=typeof tcAccount!=='undefined'&&tcAccount.enabled();
  const accountStatus=paused?'Paused in this workspace':inAccountMode()?'Signed in · explicit account save':accountConfigured?'Configured · sign-in required':'Not connected';
- const discoveryStatus=paused?'Paused in this workspace':discoveryOrigin()?'Configured · invite required':'Not connected';
+ const discoveryStatus=paused?'Paused in this workspace':discoveryMockOrigin()?'Local mock only — no live provider':discoveryOrigin()?'Configured · invite required':'Not connected';
  return '<details class="card"><summary>Connected services · '+(paused?'paused':accountConfigured||discoveryOrigin()?'configuration available':'local tools only')+'</summary>'+
  '<p class="muted">Configuration status only, not a live service check. Nothing connects from this panel.</p>'+
  '<dl><dt>Account workspace</dt><dd>'+accountStatus+'</dd><dt>Live destination discovery</dt><dd>'+discoveryStatus+'</dd><dt>Live routes, weather, prices and AI</dt><dd>Not connected</dd></dl>'+
@@ -3759,7 +3842,7 @@ function pageReadiness(){
  '<p class="footer">Readiness stays with this trip. Guest records stay on-device; account records are saved only by the existing explicit private-account workflow when configured. No group data sharing. Do not enter sensitive personal details.</p></section>';
 }
 
-const APP_RELEASE='PR-021D';
+const APP_RELEASE='PR-023A.1';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -4450,7 +4533,7 @@ async function pdfImportFile(file){
  if(!Number.isInteger(file.size)||file.size<8||file.size>PDF_IMPORT_LIMIT||!(/\.pdf$/i.test(file.name||''))){d.error=pdfImportError(Error('file-limit'));pdfImportRender();return false;}
  d.loading=true;d.error='';d.controller=new AbortController();pdfImportRender();
  let loaderReady=false;
- try{const module=await import('./pdf-import.mjs?v=pr021d');loaderReady=true;const r=await module.extractPdf(file,d.controller.signal);
+ try{const module=await import('./pdf-import.mjs?v=pr023a1');loaderReady=true;const r=await module.extractPdf(file,d.controller.signal);
   if(pdfImportDraft!==d||!pdfImportAvailable())return false;
   d.result=r;d.manualAllocation=false;d.loading=false;d.controller=null;pdfImportRender();document.getElementById('pdfTripName')?.focus?.();return true;
  }catch(e){if(pdfImportDraft!==d||!pdfImportAvailable())return false;d.error=!loaderReady||e?.message==='parser-load-unavailable'?'The local PDF reader files could not load. Reconnect and retry; reopen the app online if needed. Existing trips remain unchanged.':pdfImportError(e);d.loading=false;d.controller=null;pdfImportRender();return false;}
@@ -4686,6 +4769,7 @@ function dispatchAction(name,arg='',arg2=''){
   case 'discoverySelectRegion':if(!arg2&&discoveryValidId(arg))return discoverySelectRegion(arg);break;
   case 'discoverySaveRegion':if(!arg&&!arg2)return discoverySaveRegion();break;
   case 'discoverySaveAnchor':if(!arg2&&discoveryValidId(arg))return discoverySaveAnchor(arg);break;
+  case 'discoveryMockDetails':if(!arg2&&discoveryValidId(arg))return discoveryMockDetails(arg);break;
   case 'discoveryShowSaved':if(!arg2)return discoveryShowSaved(arg);break;
   case 'discoveryPlanVisit':if(!arg2&&discoveryValidId(arg))return discoveryPlanVisit(arg);break;
   case 'discoveryClearSaved':if(!arg&&!arg2)return discoveryClearSaved();break;

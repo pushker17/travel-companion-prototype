@@ -5,14 +5,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const APP=fs.readFileSync(path.join(__dirname,'../../js/app.js'),'utf8');
 const K='travelCompanion.pr004.v1',copy=v=>JSON.parse(JSON.stringify(v));
 const fixture=()=>({schemaVersion:1,trip:{id:'qa-trip',name:'QA Goa',destination:'Goa',startDate:'2027-01-10',endDate:'2027-01-12'},activities:[{id:'qa-hotel',title:'Hotel check-in',category:'activity',status:'Planned',dayDate:'2027-01-10',startTime:'10:00',durationMinutes:60}],priorities:[{id:'priority-qa',title:'QA family call',category:'family',dueDate:'2027-01-11',dueTime:'09:00',recurrence:'monthly',importance:'normal',travelRelevant:true,notes:'QA private note',archived:false}],savedPlaces:[{id:'qa-saved',name:'QA saved place'}],issues:[],retrospectives:[],memories:[],feedback:[],tripArchive:[]});
-function boot(raw=JSON.stringify(fixture())){
+function boot(raw=JSON.stringify(fixture()),globals={}){
  const storage=raw===null?{}:{[K]:raw},fields={},alerts=[],writes=[],calls=[];
  let html='',allow=true,fail=false,clock='2027-01-11T10:15:00';
  class Clock extends Date{constructor(...args){super(...(args.length?args:[clock]));}static now(){return new Date(clock).getTime();}}
  const node=()=>({value:'',textContent:'',hidden:true,checked:false,classList:{toggle(){},add(){},remove(){}},setAttribute(){},focus(){},addEventListener(){}});
  const content={get innerHTML(){return html},set innerHTML(v){html=v},addEventListener(){}};
  const doc={getElementById:k=>k==='content'?content:(fields[k]??=node()),querySelectorAll:()=>[],querySelector:()=>null,documentElement:{dataset:{},style:{setProperty(){}}},addEventListener(){}};
- const ctx=vm.createContext({Date:Clock,document:doc,window:{scrollTo(){},scrollY:0,addEventListener(){}},localStorage:{getItem:k=>storage[k]??null,setItem(k,v){if(fail)throw Error('QA quota');storage[k]=v;writes.push(k)},removeItem(k){delete storage[k]}},console:{...console,warn(){}},alert:v=>alerts.push(String(v)),confirm:()=>allow,prompt:()=>null,URL,fetch:(...a)=>{calls.push(a);throw Error('QA prohibits external network')}});
+ const ctx=vm.createContext({Date:Clock,document:doc,window:{scrollTo(){},scrollY:0,addEventListener(){}},localStorage:{getItem:k=>storage[k]??null,setItem(k,v){if(fail)throw Error('QA quota');storage[k]=v;writes.push(k)},removeItem(k){delete storage[k]}},console:{...console,warn(){}},alert:v=>alerts.push(String(v)),confirm:()=>allow,prompt:()=>null,URL,fetch:(...a)=>{calls.push(a);throw Error('QA prohibits external network')},...globals});
  vm.runInContext(APP,ctx,{filename:'js/app.js',timeout:10000});
  const r=s=>vm.runInContext(s,ctx,{timeout:10000}),j=s=>JSON.parse(r('JSON.stringify('+s+')'));
  return {r,j,storage,alerts,writes,calls,get html(){return html},allow:b=>allow=b,fail:b=>fail=b,clock:s=>clock=s,put:(obj)=>{for(const [k,v] of Object.entries(obj)){const f=doc.getElementById(k);if(typeof v==='boolean')f.checked=v;else f.value=String(v)}},act:(a,b='',c='')=>r('dispatchAction('+[a,b,c].map(JSON.stringify).join(',')+')'),recover:()=>r('recoverGuest()'),saved:()=>JSON.parse(storage[K]),raw:()=>storage[K]};
@@ -254,6 +254,81 @@ test('INT-097','positive','PDF / validation','Editable category, estimated not p
 test('INT-098','negative','PDF / privacy','Budget opt out creates no ledger; invalid fingerprint does not pass validation',()=>{const b=good(),v=pdfTrip({budget:{enabled:false}});const x=b.j('pdfImportNormalize('+JSON.stringify(v)+')');assert.equal(x.trip.budgetPlan,undefined);assert.equal(b.r('validateTripShape('+JSON.stringify({...x.trip,pdfImportFingerprint:'malformed'})+')'),false);assert.ok(b.j('pdfImportNormalize('+JSON.stringify({...v,fingerprint:'malformed'})+')').error)});
 test('INT-099','positive','PDF / preview','Selected totals recalculate until allocation is manually edited; previews write nothing',()=>{const b=good(),raw=b.raw();b.r("pdfImportDraft={result:{quote:{currency:'INR',amount:'300'},costs:[{label:'Hotel',category:'stay',currency:'INR',amount:'100',page:2},{label:'Flight',category:'transport',currency:'INR',amount:'200',page:2}]},manualAllocation:false}");b.put({pdfIncludeQuote:true,pdfBudgetMode:'items',pdfCurrency:'INR','pdfCostKeep-0':true,'pdfCostKeep-1':true,'pdfCostLabel-0':'Hotel','pdfCostLabel-1':'Flight','pdfCostCategory-0':'stay','pdfCostCategory-1':'transport','pdfCostAmount-0':'100','pdfCostAmount-1':'200'});b.r('pdfBudgetUpdate()');assert.equal(b.r("document.getElementById('pdfBudgetTotal').value"),'300.00');b.put({'pdfCostAmount-0':'150'});b.r("pdfBudgetUpdate({id:'pdfCostAmount-0'})");assert.equal(b.r("document.getElementById('pdfBudgetTotal').value"),'350.00');b.put({pdfBudgetTotal:'500'});b.r("pdfBudgetUpdate({id:'pdfBudgetTotal'})");b.put({'pdfCostAmount-1':'250'});b.r("pdfBudgetUpdate({id:'pdfCostAmount-1'})");assert.equal(b.r("document.getElementById('pdfBudgetTotal').value"),'500');assert.equal(b.raw(),raw);assert.equal(b.calls.length,0)});
 test('INT-100','negative','PDF / duplicates','Same PDF digest blocks re-import with edited dates or destination, without writes',()=>{const f=fixture();f.tripArchive=[{trip:{...f.trip,id:'older',pdfImportFingerprint:'a'.repeat(64)},activities:[],archivedAt:'2027-01-11T10:00:00.000Z'}];const b=boot(JSON.stringify(f));b.recover();const raw=b.raw();b.r("current='trip';tripView='settings';tripSettingsTab='details';pdfImportDraft={snapshot:JSON.stringify(state),result:{fingerprint:'"+'a'.repeat(64)+"',items:[]}}");b.put({pdfTripName:'Different trip',pdfDestination:'Different island',pdfStart:'2027-03-10',pdfEnd:'2027-03-12',pdfTravellerCount:'3',pdfTravellerType:'family'});assert.equal(b.r('pdfImportCreate()'),false);assert.match(b.r("document.getElementById('pdfImportError').textContent"),/already been imported/);assert.equal(b.raw(),raw)});
+
+/* PR-023A.1: application integration with local HTTP mock; no external network. */
+async function mockApp(fn){
+ const {startMockPreview}=await import('../../tools/run-mappls-mock.mjs');
+ const time=Date.parse('2027-01-11T04:45:00Z'),preview=await startMockPreview({clock:()=>time}),requests=[];
+ try{
+  const b=boot(JSON.stringify(fixture()),{AbortController,AbortSignal,TextDecoder,setTimeout,clearTimeout,location:{origin:preview.origin},fetch:async(url,opts)=>{
+   assert.equal(new URL(url).origin,preview.origin);requests.push({path:new URL(url).pathname,body:JSON.parse(opts.body),auth:opts.headers.Authorization});assert.equal(opts.cache,'no-store');assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');assert.equal(opts.referrerPolicy,'no-referrer');
+   return fetch(url,{...opts,headers:{...opts.headers,Origin:preview.origin}});
+  }});
+  b.clock('2027-01-11T04:45:00Z');b.recover();b.r("document.documentElement.dataset.discoveryOrigin='';document.documentElement.dataset.discoveryMock='local';go('explore');exploreRegion='auto'");
+  b.put({discoveryInvite:preview.issueInvite()});
+  await fn(b,requests,preview);
+ }finally{await preview.close();}
+}
+test('INT-101','negative','Mock / dormant config','Public mode and forged non-loopback marker cannot invoke mock network',()=>{
+ const b=good(),raw=b.raw();b.r("go('explore');document.documentElement.dataset.discoveryOrigin='';document.documentElement.dataset.discoveryMock='local';globalThis.location={origin:'https://published.example'}");
+ assert.equal(b.r('discoveryOrigin()'),'');assert.equal(b.r('discoveryAllowed()'),false);assert.equal(b.calls.length,0);assert.equal(b.raw(),raw);
+});
+test('INT-102','positive','Mock / references','Legacy and versioned provider references preserve archive and saved bytes without conversion',()=>{
+ const f=fixture(),ref=(provider,id)=>({version:1,provider,id});f.trip.locationContext={provider:'google-maps',destination:'Goa',regionId:'old_region'};
+ f.activities[0].discoveryPlaceId='old_id';const newTrip={...f.trip,id:'archived',discoveryLocationRefs:{version:1,destination:'Goa',region:ref('mappls','region_id'),arrival:ref('mappls','arrival_id'),arrivalType:'airport'}};delete newTrip.locationContext;
+ f.tripArchive=[{trip:newTrip,activities:[{...f.activities[0],discoveryPlaceId:undefined,discoveryPlaceRef:ref('mappls','old_id')}],archivedAt:'2027-01-11T10:00:00Z'}];
+ const raw=JSON.stringify(f),b=boot(raw);b.recover();assert.equal(b.raw(),raw);assert.equal(b.r('storageReadFailed'),false);
+ assert.deepEqual(b.j('discoveryPlaceReference(state.activities[0])'),ref('google-maps','old_id'));assert.deepEqual(b.j('discoveryPlaceReference(state.tripArchive[0].activities[0])'),ref('mappls','old_id'));
+ assert.deepEqual(b.j('discoveryLocationReferences(state.trip)'),{version:1,destination:'Goa',region:ref('google-maps','old_region')});assert.deepEqual(b.j('discoveryLocationReferences(state.tripArchive[0].trip)'),newTrip.discoveryLocationRefs);
+ assert.equal(b.r('validateStateShape(JSON.parse('+JSON.stringify(raw)+'))'),true);assert.equal(b.raw(),raw);
+});
+test('INT-103','negative','Mock / references','Reject mock IDs, mixed or unknown provider references, extra fields and ambiguous dual representations',()=>{
+ const b=good(),raw=b.raw(),ref={version:1,provider:'mappls',id:'real_format_placeholder'};
+ for(const v of [{...ref,provider:'mappls-mock'},{...ref,id:'mock_place_goa_food_1'},{...ref,version:2},{...ref,name:'hidden field'},{...ref,id:'https://invalid.example'}])assert.equal(b.r('validProviderReference('+JSON.stringify(v)+')'),false);
+ assert.equal(b.r('validDiscoveryLocationRefs('+JSON.stringify({version:1,destination:'Goa',region:ref,accommodation:{...ref,provider:'google-maps'}})+')'),false);
+ assert.equal(b.r('validateActivityShape('+JSON.stringify({...fixture().activities[0],discoveryPlaceId:'legacy',discoveryPlaceRef:ref})+')'),false);
+ assert.equal(b.raw(),raw);
+});
+test('INT-104','positive','Mock / search','Explicit opt-in, region, category and details through loopback HTTP; no mock records or external calls',async()=>mockApp(async(b,requests)=>{
+ const raw=b.raw();assert.equal(requests.length,0);assert.match(b.r('discoveryContent()'),/LOCAL MOCK PREVIEW/);
+ assert.equal(await b.r("discoveryRequest({op:'regions',query:'Goa'},'regions')"),true);assert.equal(b.r("discoverySelectRegion('mock_region_goa')"),true);
+ const topic=b.r('discoveryTopic()');assert.equal(await b.r("discoveryRequest({op:'places',regionId:'mock_region_goa',topic:discoveryTopic(),query:''},'places')"),true);
+ const id=b.r('discovery.items[0].id');assert.match(b.r('discoveryContent()'),/Synthetic location results/);
+ assert.equal(b.r('discoveryCanUse()'),false);assert.equal(b.r('discoverySaveRegion()'),false);assert.equal(b.r('discoverySaveAnchor('+JSON.stringify(id)+')'),false);assert.equal(b.r('discoveryPlanVisit('+JSON.stringify(id)+')'),false);
+ assert.equal(await b.r("discoveryRequest({op:'details',id:"+JSON.stringify(id)+"},'details')"),true);assert.equal(b.r('discovery.items.length'),1);assert.equal(b.raw(),raw);
+ assert.deepEqual(requests.slice(1).map(x=>x.body),[{op:'regions',query:'Goa'},{op:'places',regionId:'mock_region_goa',topic,query:''},{op:'details',id}]);assert.deepEqual(requests.map(x=>x.path),['/v1/mock/session','/v1/discovery','/v1/discovery','/v1/discovery']);assert.equal(requests[0].auth,undefined);
+ assert.ok(requests.slice(1).every(x=>/^Bearer [a-f0-9]{64}$/.test(x.auth)));assert.equal(b.r('discovery.code'),'');assert.doesNotMatch(b.raw()+JSON.stringify(b.storage),/mock_region|mock_place/i);
+}));
+test('INT-105','negative','Mock / consent','Declining local preview, extra fields, different region and private destination make zero requests',async()=>mockApp(async(b,requests)=>{
+ const raw=b.raw();b.allow(false);assert.equal(await b.r("discoveryRequest({op:'regions',query:'Goa'},'regions')"),false);assert.equal(requests.length,0);b.allow(true);
+ for(const exp of ["discoveryRequest({op:'regions',query:'Pune'},'regions')","discoveryRequest({op:'regions',query:'Goa',trip:'secret'},'regions')","discoveryRequest({op:'details',id:'old_id'},'details')","discoveryRequest({op:'places',regionId:'mock_region_goa',topic:'food',query:''},'places')"])assert.equal(await b.r(exp),false);assert.equal(requests.length,0);assert.equal(b.raw(),raw);
+}));
+test('INT-106','negative','Mock / response','Malformed, stale, foreign-provider, wrong-scope and duplicate responses rejected',()=>{
+ const b=good(),body={op:'places',regionId:'mock_region_goa',topic:'food',query:''},item={id:'mock_place_goa_food_1',name:'<img src=x onerror=alert(1)>',address:'',status:'UNKNOWN'},res={schemaVersion:1,provider:'mappls-mock',attribution:'Synthetic test data — not Mappls results',checkedAt:b.r('new Date().toISOString()'),items:[item]},expr=x=>'discoveryMockResponse('+JSON.stringify(x)+','+JSON.stringify(body)+')';
+ assert.equal(b.j(expr(res)).items.length,1);
+ for(const x of [{...res,provider:'Mappls'},{...res,attribution:'Mappls'},{...res,checkedAt:'2026-01-01T00:00:00Z'},{...res,items:[item,item]},{...res,items:[{...item,id:'mock_place_pune_food_1'}]},{...res,items:[{...item,id:'mock_place_goa_stay_1'}]},{...res,items:[{...item,status:'OPERATIONAL'}]},{...res,items:[{...item,price:200}]}])assert.throws(()=>b.r(expr(x)));
+ b.r("globalThis.location={origin:'http://127.0.0.1:1234'};document.documentElement.dataset.discoveryOrigin='';document.documentElement.dataset.discoveryMock='local';go('explore');discovery.scope=discoveryScope();discovery.items="+JSON.stringify([item])+";discovery.kind='places'");
+ assert.match(b.r('discoveryMockContent()'),/&lt;img src=x onerror=alert\(1\)&gt;/);assert.doesNotMatch(b.r('discoveryMockContent()'),/<img src=x/);
+});
+test('INT-107','negative','Mock / session isolation','Leaving Explore revokes token, clears transient fixtures and prevents replay',async()=>mockApp(async(b,requests,preview)=>{
+ const raw=b.raw();assert.equal(await b.r("discoveryRequest({op:'regions',query:'Goa'},'regions')"),true);const token=b.r('discovery.mockSession');
+ b.r("go('privacy')");assert.equal(b.r('discovery.mockSession'),'');assert.equal(b.r('discovery.regions.length'),0);assert.equal(b.r('discovery.items.length'),0);
+ // Wait for explicit best-effort revocation request to be processed.
+ for(let i=0;i<20;i++){const res=await fetch(preview.origin+'/v1/discovery',{method:'POST',headers:{Origin:preview.origin,'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({op:'regions',query:'Goa'})});if(res.status===401){assert.equal(b.raw(),raw);assert.ok(requests.some(x=>x.path==='/v1/mock/revoke'));return;}await new Promise(r=>setTimeout(r,10));}
+ assert.fail('Session not revoked');
+}));
+test('INT-108','negative','Mock / workspace isolation','Sample and temporary modes cannot use local mock or legacy discovery',async()=>mockApp(async(b,requests)=>{
+ const raw=b.raw();b.r("go('home');enterSample();go('explore')");assert.equal(b.r('discoveryAllowed()'),false);assert.equal(await b.r("discoveryRequest({op:'regions',query:'Goa'},'regions')"),false);b.r('exitSample()');
+ b.r("go('privacy');enterTemporary();go('explore')");assert.equal(b.r('discoveryAllowed()'),false);assert.equal(await b.r("discoveryRequest({op:'regions',query:'Goa'},'regions')"),false);assert.equal(requests.length,0);assert.equal(b.raw(),raw);
+}));
+
+test('INT-109','negative','Mock / stale results','A delayed synthetic response after navigation is discarded without data changes',async()=>mockApp(async(b,requests)=>{
+ const raw=b.raw();assert.equal(await b.r("discoveryRequest({op:'regions',query:'Goa'},'regions')"),true);assert.equal(b.r("discoverySelectRegion('mock_region_goa')"),true);
+ b.r("globalThis.qaOriginalFetch=fetch;globalThis.qaHeld=null;fetch=async (url,opts)=>{const response=await qaOriginalFetch(url,opts);if(url.endsWith('/v1/discovery'))return new Promise(resolve=>{globalThis.qaHeld=()=>resolve(response);});return response;}");
+ const pending=b.r("discoveryRequest({op:'places',regionId:'mock_region_goa',topic:discoveryTopic(),query:''},'places')");
+ for(let i=0;i<200&&!b.r('!!globalThis.qaHeld');i++)await new Promise(r=>setTimeout(r,10));
+ assert.equal(b.r('!!globalThis.qaHeld'),true);b.r("go('privacy');qaHeld()");assert.equal(await pending,false);assert.equal(b.r('discovery.items.length'),0);assert.equal(b.r('discovery.mockSession'),'');assert.equal(b.raw(),raw);
+}));
 
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}
 (async()=>{let failures=0;for(const {fn,...meta} of cases){const start=Date.now();let status='passed',detail='';try{await fn()}catch(e){status='failed';detail=String(e?.stack||e).slice(0,2500);failures++}console.log('QA_CASE '+JSON.stringify({...meta,status,durationMs:Date.now()-start,detail}));}console.log('Integration scenarios: '+(cases.length-failures)+'/'+cases.length+' passed');process.exitCode=failures?1:0})().catch(e=>{console.error(e);process.exitCode=1});
