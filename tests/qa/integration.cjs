@@ -470,5 +470,32 @@ test('INT-153','positive','Budget consolidation / management','Single edit discl
 test('INT-154','positive','Budget consolidation / intelligence','Existing companion budget guidance retains reserve, estimates, payment and unknown context after main screen simplification',()=>{
  const b=partialBoot();const raw=b.raw();assert.match(b.r('companionBudgetText()'),/Known estimated forecast/);assert.match(b.r('companionBudgetText()'),/Reserve-adjusted projected balance/);assert.match(b.r('companionBudgetText()'),/Incomplete ledger/);assert.equal(b.raw(),raw);assert.equal(b.calls.length,0);
 });
+
+/* PR-022A: independent pilot-readiness gates using the existing feedback workflow. */
+const pilotFields={pilotKind:'issue',pilotScreen:'trip',pilotDevice:'android',pilotSeverity:'major',pilotSummary:'QA pilot task',pilotDetails:'A synthetic navigation observation',pilotExpected:'Show the existing trip',pilotPlace:'',pilotEvidence:''};
+test('INT-155','positive','Pilot readiness','Explicit preview reports only chosen synthetic fields and never writes or transmits saved trip data',()=>{
+ const b=good(),raw=b.raw();assert.equal(b.act('openPilot','issue'),true);b.put(pilotFields);assert.equal(b.r('previewPilot()'),true);
+ const report=b.r('pilotPreview');assert.match(report,/Release: PR-021D\.5/);assert.match(report,/A synthetic navigation observation/);assert.doesNotMatch(report,/QA Goa|qa-trip|QA private note|QA saved place/);assert.equal(b.raw(),raw);assert.equal(b.calls.length,0);assert.match(b.html,/Nothing has been sent/);
+});
+test('INT-156','negative','Pilot readiness','A previously reviewed report becomes invalid after a field edit and rejected input cannot be handed off',()=>{
+ const b=good(),raw=b.raw();b.act('openPilot','issue');b.put(pilotFields);assert.equal(b.r('previewPilot()'),true);
+ b.r("updatePilotField({id:'pilotDetails',tagName:'TEXTAREA',value:'short'})");b.put({pilotDetails:'short'});assert.equal(b.r('pilotPreview'),'');assert.equal(b.r('canHandOffPilot()'),false);assert.equal(b.r('previewPilot()'),false);assert.equal(b.raw(),raw);
+});
+test('INT-157','negative','Pilot readiness','An unsent draft is not lost on cancelled navigation; confirmed exit clears only the draft',()=>{
+ const b=good(),raw=b.raw();b.act('openPilot','issue');b.put(pilotFields);assert.equal(b.r('previewPilot()'),true);b.allow(false);assert.equal(b.r("go('home')"),false);assert.equal(b.r('current'),'pilot');assert.match(b.r('pilotPreview'),/QA pilot task/);
+ b.allow(true);assert.equal(b.r("go('home')"),true);assert.equal(b.r('pilotDraft'),null);assert.equal(b.r('pilotPreview'),'');assert.equal(b.raw(),raw);
+});
+test('INT-158','negative','Pilot readiness / privacy','Invalid reports and credential-like content fail closed; no handoff, mutation or network',()=>{
+ const b=good(),raw=b.raw();b.act('openPilot','issue');b.put({...pilotFields,pilotDetails:'Synthetic sk-aaaaaaaaaaaaaaaaaaaa secret'});assert.equal(b.r('previewPilot()'),false);assert.equal(b.r('pilotPreview'),'');assert.equal(b.r('canHandOffPilot()'),false);assert.match(b.r('pilotStatus'),/private credential/);assert.equal(b.raw(),raw);assert.equal(b.calls.length,0);
+});
+test('INT-159','positive','Pilot readiness / browser recovery','Existing recovery and navigation remain available without automatic feedback or provider activation',()=>{
+ const b=boot(),raw=b.raw();assert.equal(b.r('current'),'entry');assert.equal(b.act('openPilot','issue'),false);b.r('entryGuest()');assert.equal(b.r('temporaryMode'),true);assert.doesNotMatch(b.html,/QA Goa/);b.recover();
+ for(const page of ['home','trip','today','explore','help','feedback','privacy','priorities','review']){assert.equal(b.r('go('+JSON.stringify(page)+')'),true);assert.doesNotMatch(b.html,/This view could not be displayed safely/)}
+ assert.equal(b.raw(),raw);assert.equal(b.calls.length,0);
+});
+test('INT-160','positive','Pilot readiness / offline guidance','Help and pilot guidance describe local records, offline preparation and non-live guide limits',()=>{
+ const b=good(),raw=b.raw();b.act('openPilot','issue');assert.match(b.html,/Prepare the public app files/);assert.match(b.html,/New PDF imports, external maps and connected services require connectivity/);assert.match(b.html,/Do not clear browser data/);assert.match(b.html,/no connected feedback inbox/i);assert.equal(b.raw(),raw);assert.equal(b.calls.length,0);
+});
+
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}
 (async()=>{let failures=0;for(const {fn,...meta} of cases){const start=Date.now();let status='passed',detail='';try{await fn()}catch(e){status='failed';detail=String(e?.stack||e).slice(0,2500);failures++}console.log('QA_CASE '+JSON.stringify({...meta,status,durationMs:Date.now()-start,detail}));}console.log('Integration scenarios: '+(cases.length-failures)+'/'+cases.length+' passed');process.exitCode=failures?1:0})().catch(e=>{console.error(e);process.exitCode=1});
