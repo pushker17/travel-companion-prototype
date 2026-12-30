@@ -1,0 +1,32 @@
+{
+  "baseline": "e79de069568caabd116e3367338b154283cca70f",
+  "release": "pr021d",
+  "qa_gate": "candidate; 157 passed, 55 blocked",
+  "sha256": {
+    "index.html": "a4e9b291e44f32d855ceced0cd203b84612e95d1328a3a9a9016344cc184758d",
+    "js/app.js": "5173127ba53fb503d36ec24859db570b7087b94b5e26c654a580643ed091a9ab",
+    "js/pdf-import.mjs": "58dd97ddf976c4e21bb0e58f8a9932634c79471289ece4107c0d99a7bd6114de",
+    "js/platform.js": "6690873a2c978be862bfcd575d8af7e3b46818e2b8ef143c9d5ce30dac707e6e",
+    "manifest.webmanifest": "53072d6319314dcd411afcbd01950a46fc7e62718e65d1da3a22af4cc1ef824b",
+    "sw.js": "5fac021c3a2b5f1eb30853053044d685fe2e7e84230b53001ccc4bcc34af58c3",
+    "tests/pr010-smoke-test.js": "7589895a1e00d9988e5a84c4c1eb904dd15ac89e80481454bf7b506a965a95de",
+    "tests/pr010a-smoke-test.js": "c94293f6255d104c9d082b62ad600f9dfa8498ee73963acf7bc247b62dd1eb5c",
+    "tests/pr010a1-smoke-test.js": "a780b166b11b83fea9dd9f2cd0eea40a514d13506fa430526fb648defab27a1b",
+    "tests/pr010b-security-smoke-test.js": "5701262232b52756a0e06a0fd4be6519c895ec627c96a03d4a3136b623367ba2",
+    "tests/pr010b-smoke-test.js": "0520fffde1f417814f040613c14aa2554add8d9b0dbabcf11e72bd231df33cfb",
+    "tests/pr014-smoke-test.js": "fd6dc9bc151790dbc07f461deb6a5c8db2421acbd9be10ee51201b5310ad8a5d",
+    "tests/pr015-smoke-test.js": "6f4508b1b247de664420c30e71d59862c2a5d4a66a666b2c838fdbd59c6951f7",
+    "tests/pr016-browser-test.js": "15723b8fc6127e7959a697fc7b113d34029676c4cc0f97165c38751623b6df04",
+    "tests/pr016-smoke-test.js": "de2218c07fd899c3a695211b7dd21f0f4718d1c5c7c5749fc96bdad85b632135",
+    "tests/pr017-budget-browser-test.js": "771cec2306efb6fa15f8ef7cbec3d7fc7a388c83d9699706df4893a27ddfa214",
+    "tests/pr018-readiness-browser-test.js": "99bb000c7f4709f8270e01dc673ad41e2e0c3dedf5f0e80f2dac43893cf4b10d",
+    "tests/pr018c-pdf-import-smoke-test.js": "2083cf3b3f5b06211188928b172120daa46a75a18a016f46ec5df07393ec2f9e",
+    "tests/pr020-platform-smoke-test.js": "52c6763bf978a6cf248cf9083b8e0c281924608a3ee82e2de1baa2b8079dfd03",
+    "tests/pr021d-pdf-budget-smoke-test.js": "d5861e38130933757cd94e1062ce3b63b514a4c93228b9b5afcbe1212236876c",
+    "tests/prp01-smoke-test.js": "3f04305da1f3d89badb006459c5859f1b03c3ece2a2a56fe7d9618c985080c16",
+    "tests/qa/browser.cjs": "e2353b27c1f6190b49a5e1d00903dd7709df407c3f640dedb12bd89cdb8fec59",
+    "tests/qa/integration.cjs": "540d8d382ac8b4e51d6c88349f89a84e3d23534fa268d2296ba91253d04310ad",
+    "tests/qa/pdf-fixtures.cjs": "586fc8e424ab4d7d91976c5a0fa32a7c50ad7d9fb75b555b526a95c5aed4bac9",
+    "tools/check-connected-readiness.mjs": "63c65c034f60ef5e5d3f39fe2d82914f00891b43c67d2c96b834d873a6e08a95"
+  }
+}
