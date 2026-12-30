@@ -155,7 +155,7 @@ test('E2E-038','positive','Platform / opt-in & accessibility','Default no worker
  const raw=await h.seed();assert.equal((await offlineCache(h)).names.length,0);assert.equal(await h.page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration(location.href))),false);
  await openPlatform(h);await waitStatus(h,/Offline access is not prepared/);
  assert.match(await h.page.locator('#platformPanel').innerText(),/installation does not transfer your trips/);
- assert.equal(await h.page.locator('link[rel=manifest]').getAttribute('href'),'manifest.webmanifest?v=pr021d');
+ assert.equal(await h.page.locator('link[rel=manifest]').getAttribute('href'),'manifest.webmanifest?v=pr023a1');
  for(const width of [320,390,768,1280]){
   await h.page.setViewportSize({width,height:820});
   const geometry=await h.page.locator('#helpCenter').evaluate(el=>({within:el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth+1,overflow:el.scrollWidth>el.clientWidth+1}));
@@ -176,14 +176,14 @@ test('E2E-038','positive','Platform / opt-in & accessibility','Default no worker
 test('E2E-039','positive','Offline / saved workspace','Explicit static shell preparation; offline full reload, recovery, navigation and existing data retention',async h=>{
  await h.seed();await h.budget();await h.ready();await cueEnable(h);const raw=await h.raw(),meta=await h.page.evaluate(k=>localStorage.getItem(k),UI);
  await preparePlatform(h);
- const {base,names,urls}=await offlineCache(h);assert.ok(base.endsWith('/travel-companion-prototype/'));assert.deepEqual(names,[cachePrefix+base+':pr021d']);assert.equal(urls.length,10);assert.ok(urls.every(u=>u.startsWith(base)));assert.ok(urls.some(u=>u.endsWith('/index.html')));
+ const {base,names,urls}=await offlineCache(h);assert.ok(base.endsWith('/travel-companion-prototype/'));assert.deepEqual(names,[cachePrefix+base+':pr023a1']);assert.equal(urls.length,10);assert.ok(urls.every(u=>u.startsWith(base)));assert.ok(urls.some(u=>u.endsWith('/index.html')));
  assert.ok(urls.every(u=>!/pdf-import|vendor|api\/|backup|private/i.test(u)));
  assert.equal(await h.raw(),raw);assert.equal(await h.page.evaluate(k=>localStorage.getItem(k),UI),meta);
  await closePlatform(h);
  // Browsers may report online while a navigation actually falls back to cache.
  await h.page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true}));
  await h.page.context().setOffline(true);
- await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').waitFor();assert.match(await h.txt(),/Pilot release PR-021D/);
+ await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').waitFor();assert.match(await h.txt(),/Pilot release PR-023A\.1/);
  assert.equal(await h.page.evaluate(()=>navigator.onLine),true);
  assert.equal(await h.page.locator('html').getAttribute('data-offline-shell'),'true');
  await h.page.locator('#platformConnectivity').waitFor({state:'visible'});
@@ -325,5 +325,32 @@ test('E2E-055','positive','PDF / mobile review','Grouped editable budget stays w
  const raw=await h.seed();await h.page.setViewportSize({width:320,height:839});await expectPdf(h,textPdf(itemisedBudget));await h.page.locator('.pdf-budget-cost').first().locator(':scope > summary').click();await h.page.locator('.pdf-budget-review').getByText('Category totals',{exact:true}).click();assert.ok(await h.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await h.act('pdfImportCancel').click();assert.equal(await h.raw(),raw);
 });
 
+/* PR-023A.1: exclusive loopback-only synthetic preview, real application UI and HTTP gateway. */
+async function openMock(h){
+ const raw=await h.seed();await h.nav('explore');await h.main.getByText('Live destination discovery',{exact:true}).click();await h.fill({discoveryInvite:h.preview.issueInvite()});return raw;
+}
+test('E2E-056','positive','Mock / search','Synthetic search and details via actual UI and HTTP; no saved-data changes',async h=>{
+ const raw=await openMock(h),panel=h.page.locator('#discoveryPanel');assert.match(await panel.innerText(),/LOCAL MOCK PREVIEW/);
+ await h.dialog('confirm',/Start a local synthetic Mappls preview/i,true,()=>h.act('discoveryFindRegions').click());
+ await h.act('discoverySelectRegion','mock_region_goa').click();await h.act('discoveryFindPlaces').click();
+ await h.act('discoveryMockDetails').waitFor();assert.match(await panel.innerText(),/Synthetic test data — not Mappls results/);
+ assert.equal(await panel.locator('[data-action=discoverySaveRegion], [data-action=discoverySaveAnchor], [data-action=discoveryPlanVisit]').count(),0);
+ await h.act('discoveryMockDetails').click();await panel.getByText(/Synthetic results only/).waitFor();
+ assert.equal(await panel.locator('[data-action=discoveryMockDetails]').count(),0);assert.equal(await h.raw(),raw);
+ assert.equal(await h.page.evaluate(async()=>('caches' in window?(await caches.keys()).length:0)),0);
+ await h.act('discoveryDisconnect').click();await panel.locator('#discoveryInvite').waitFor();assert.equal(await h.raw(),raw);
+});
+test('E2E-057','negative','Mock / consent','Declining preview sends no session exchange or discovery request',async h=>{
+ const raw=await openMock(h),requests=[];h.page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/v1/'))requests.push(r.url());});
+ await h.dialog('confirm',/Start a local synthetic Mappls preview/i,false,()=>h.act('discoveryFindRegions').click());
+ await h.page.locator('#discoveryPanel').getByText('Preview not started.',{exact:true}).waitFor();assert.deepEqual(requests,[]);assert.equal(await h.raw(),raw);
+});
+test('E2E-058','positive','Mock / mobile','Narrow viewport renders synthetic results; leaving Explore clears session and retains data',async h=>{
+ await h.page.setViewportSize({width:320,height:839});const raw=await openMock(h);
+ await h.dialog('confirm',/Start a local synthetic Mappls preview/i,true,()=>h.act('discoveryFindRegions').click());await h.act('discoverySelectRegion','mock_region_goa').click();await h.act('discoveryFindPlaces').click();await h.act('discoveryMockDetails').waitFor();
+ assert.ok(await h.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ await h.nav('privacy');await h.nav('explore');await h.main.getByText('Live destination discovery',{exact:true}).click();assert.equal(await h.page.locator('#discoveryInvite').count(),1);assert.equal(await h.act('discoveryMockDetails').count(),0);assert.equal(await h.raw(),raw);
+});
+
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}
-(async()=>{const {chromium}=require('playwright');const base=new URL(process.env.BASE_URL||'http://127.0.0.1:8765/');if(base.protocol!=='http:'||!['localhost','127.0.0.1'].includes(base.hostname)||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('QA uses only an isolated local server.');const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});let failures=0;try{for(const {fn,...meta} of cases){const start=Date.now();let context,status='passed',detail='';try{context=await browser.newContext({viewport:{width:1280,height:900},timezoneId:['E2E-020','E2E-021'].includes(meta.id)?'America/New_York':'Asia/Kolkata',serviceWorkers:Number(meta.id.split('-')[1])>=38?'allow':'block',acceptDownloads:false});const page=await context.newPage();page.setDefaultTimeout(6500);if(Number(meta.id.split('-')[1])>=38)page.setDefaultNavigationTimeout(20000);const errors=[],external=[],policy=[];await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin===base.origin||url.protocol==='data:')return route.continue();external.push(url.origin);return route.abort()});page.on('pageerror',e=>errors.push(e.message));await page.exposeFunction('qaPolicy',m=>policy.push(m));await page.addInitScript(()=>document.addEventListener('securitypolicyviolation',e=>window.qaPolicy(e.violatedDirective)));await page.clock.setFixedTime(new Date('2027-01-11T04:45:00Z'));const h=helpers(page);await page.goto(Number(meta.id.split('-')[1])>=38?new URL('travel-companion-prototype/',base.href).href:base.href);await fn(h);h.verify();assert.deepEqual(errors,[],'uncaught browser application errors');assert.deepEqual(external,[],'unexpected outbound requests');assert.deepEqual(policy,[],'unexpected CSP violations')}catch(e){status='failed';detail=String(e?.stack||e).slice(0,2500);failures++}finally{await context?.close()}console.log('QA_CASE '+JSON.stringify({...meta,status,durationMs:Date.now()-start,detail}));}console.log('Browser scenarios: '+(cases.length-failures)+'/'+cases.length+' passed');process.exitCode=failures?1:0}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{const {chromium}=require('playwright');const base=new URL(process.env.BASE_URL||'http://127.0.0.1:8765/');if(base.protocol!=='http:'||!['localhost','127.0.0.1'].includes(base.hostname)||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('QA uses only an isolated local server.');const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});let failures=0;try{for(const {fn,...meta} of cases){const start=Date.now();let context,preview,status='passed',detail='';try{if(Number(meta.id.split('-')[1])>=56){const {startMockPreview}=await import('../../tools/run-mappls-mock.mjs');preview=await startMockPreview({clock:()=>Date.parse('2027-01-11T04:45:00Z')});}const caseBase=preview?new URL(preview.origin+'/'):base;context=await browser.newContext({viewport:{width:1280,height:900},timezoneId:['E2E-020','E2E-021'].includes(meta.id)?'America/New_York':'Asia/Kolkata',serviceWorkers:!preview&&Number(meta.id.split('-')[1])>=38?'allow':'block',acceptDownloads:false});const page=await context.newPage();page.setDefaultTimeout(6500);if(Number(meta.id.split('-')[1])>=38)page.setDefaultNavigationTimeout(20000);const errors=[],external=[],policy=[];await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin===caseBase.origin||url.protocol==='data:')return route.continue();external.push(url.origin);return route.abort()});page.on('pageerror',e=>errors.push(e.message));await page.exposeFunction('qaPolicy',m=>policy.push(m));await page.addInitScript(()=>document.addEventListener('securitypolicyviolation',e=>window.qaPolicy(e.violatedDirective)));await page.clock.setFixedTime(new Date('2027-01-11T04:45:00Z'));const h=helpers(page);h.preview=preview;await page.goto(!preview&&Number(meta.id.split('-')[1])>=38?new URL('travel-companion-prototype/',caseBase.href).href:caseBase.href);await fn(h);h.verify();assert.deepEqual(errors,[],'uncaught browser application errors');assert.deepEqual(external,[],'unexpected outbound requests');assert.deepEqual(policy,[],'unexpected CSP violations')}catch(e){status='failed';detail=String(e?.stack||e).slice(0,2500);failures++}finally{await context?.close();await preview?.close()}console.log('QA_CASE '+JSON.stringify({...meta,status,durationMs:Date.now()-start,detail}));}console.log('Browser scenarios: '+(cases.length-failures)+'/'+cases.length+' passed');process.exitCode=failures?1:0}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
