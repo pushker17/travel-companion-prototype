@@ -513,3 +513,41 @@ html[data-theme="dark"] .budget-negative,html[data-theme="dark"] .budget-alert{c
 .platform-connectivity{max-width:1288px;margin:12px auto 0;padding:10px 16px;background:var(--white);border:1px solid var(--line);border-radius:12px;color:var(--ink);font-size:13px;overflow-wrap:anywhere}
 @media(max-width:1340px){.platform-connectivity{margin-inline:14px}}
 @media(display-mode:standalone){.header-inner{padding-top:max(14px,env(safe-area-inset-top))}}
+
+/* PR-021C: use the existing palette and type; put the decision before the detail. */
+.journey-focus{border-left:4px solid var(--blue);margin:10px 0}
+.journey-focus h3,.journey-focus .next-item{margin:0 0 7px}
+.journey-focus .next-item{padding:6px 0;gap:10px}
+.journey-focus .next-item .btn{flex:none;min-height:44px}
+.journey-secondary-cues,.journey-budget-calculation,.journey-review-summary{margin:8px 0;min-width:0;overflow-wrap:anywhere}
+.journey-secondary-cues>summary,.journey-budget-calculation>summary,.journey-review-summary>summary,.journey-checkin>summary,.journey-budget-breakdown>summary,.journey-budget-review>summary,.journey-today-summary>summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:700;line-height:1.35}
+.journey-cue-controls{justify-content:flex-start;gap:4px 12px}
+.journey-cue-controls .text-control{min-height:44px;text-align:left}
+.journey-context .next-best{margin:10px 0}
+.journey-checkin{margin-top:8px}
+.journey-trip-extras{margin-top:18px}
+.journey-budget-summary .budget-metric{padding:8px 10px}
+.journey-budget-summary .budget-metric b{margin-top:2px}
+.journey-budget-summary .budget-metrics{gap:6px}
+.journey-review-summary{border:1px solid var(--line);border-radius:12px;padding:0 12px}
+.today-panel .today-next{margin:10px 0}
+.today-panel .today-next p{margin:4px 0 7px}
+.today-panel .today-next h3{margin-bottom:5px}
+.today-panel .today-clock{margin:4px 0 8px}
+.journey-trip-panel .view-tabs{margin:8px 0}
+.journey-trip-panel #tripSettingsView>.card{margin-top:8px}
+@media(max-width:720px){
+ .journey-hero{padding:14px 15px;gap:8px;grid-template-columns:minmax(0,1fr);min-height:0;margin-bottom:8px}
+ .journey-hero .trip-art{display:none}
+ .journey-hero h2{font-size:1.65em;margin:4px 0}
+ .journey-hero p{margin:3px 0 6px}
+ .journey-hero .hero-progress{margin:6px 0 8px}
+ .journey-hero .tag{padding:3px 8px}
+ .journey-focus,.journey-context .next-best,.today-panel .today-next{padding:10px 12px}
+ .journey-focus .journey-secondary-cues{margin:0}
+ .journey-cue-controls{gap:0 10px}
+ .journey-cue-controls .text-control{padding:3px 0}
+ .home-heading{margin-bottom:8px}
+ .journey-trip-panel .view-tabs>.filter-btn{font-size:12px;padding:6px 9px;min-height:44px}
+ .journey-trip-panel #tripSettingsView>.card{padding:12px}
+}

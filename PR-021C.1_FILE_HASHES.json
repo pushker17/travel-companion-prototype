@@ -1,0 +1,6 @@
+{
+  "js/app.js": "ffe3b64dfc81ae7f8bb40d6be9aae646be09eb2cf471ed45a3e16678a75ec15d",
+  "sw.js": "d7fa2e7a756ace59aaace01f25f6f5d33d81abec5ed55d947c4598c9ef0ca679",
+  "tests/qa/browser.cjs": "38204a8a25985778675b838f9e98b0b105aea93b9d886bba623f03fbc076ee83",
+  "tests/qa/integration.cjs": "c178fad6a46078f08b5c059698db79d744a9b74bd64929a0dc185847884b1c04"
+}
