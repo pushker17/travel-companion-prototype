@@ -13,8 +13,8 @@ assert.equal(action('readyOpen','essentials'),true);assert.match(b.html,/Destina
 assert.deepEqual(j('budgetLinks(state.trip,state.activities).map(x=>x.category)'),['stay','stay','transport','food']);
 assert.equal(r("budgetCategoryForActivity({title:'Visit heritage hotel',category:'sightseeing'})"),'experiences');
 assert.deepEqual(j('state.trip.budgetPlan'),budget);
-r("go('budget')");assert.equal((b.html.match(/>Total budget</g)||[]).length,1);assert.equal((b.html.match(/>Recorded spend</g)||[]).length,1);assert.match(b.html,/Budget review/);
-assert.match(r('budgetReview(state.trip,state.activities)'),/>Estimated trip cost</);assert.doesNotMatch(r('budgetReview(state.trip,state.activities,false)'),/>Estimated trip cost</);
+r("go('budget')");assert.equal((b.html.match(/>Total budget</g)||[]).length,1);assert.equal((b.html.match(/>Recorded spend</g)||[]).length,1);assert.match(b.html,/Detailed budget analysis/);assert.doesNotMatch(b.html,/Budget review &amp; reconciliation/);
+assert.match(r('budgetReview(state.trip,state.activities)'),/>Estimated trip cost</);assert.doesNotMatch(b.html,/class="card budget-summary trip-cost-review"/);assert.match(r('budgetReview(state.trip,state.activities)'),/Where you spent/);
 assert.equal(action('readyOpen','essentials'),true);
 assert.equal(action('readyTemplates'),true);assert.equal(r('state.trip.readinessPlan.tasks.length'),7);const first=j('state.trip.readinessPlan.tasks[0]');
 const afterTemplates=b.storage[K];assert.equal(action('readyTemplates'),false);assert.equal(b.storage[K],afterTemplates);
