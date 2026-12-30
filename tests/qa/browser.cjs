@@ -155,7 +155,7 @@ test('E2E-038','positive','Platform / opt-in & accessibility','Default no worker
  const raw=await h.seed();assert.equal((await offlineCache(h)).names.length,0);assert.equal(await h.page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration(location.href))),false);
  await openPlatform(h);await waitStatus(h,/Offline access is not prepared/);
  assert.match(await h.page.locator('#platformPanel').innerText(),/installation does not transfer your trips/);
- assert.equal(await h.page.locator('link[rel=manifest]').getAttribute('href'),'manifest.webmanifest?v=pr021c');
+ assert.equal(await h.page.locator('link[rel=manifest]').getAttribute('href'),'manifest.webmanifest?v=pr021d');
  for(const width of [320,390,768,1280]){
   await h.page.setViewportSize({width,height:820});
   const geometry=await h.page.locator('#helpCenter').evaluate(el=>({within:el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth+1,overflow:el.scrollWidth>el.clientWidth+1}));
@@ -176,14 +176,14 @@ test('E2E-038','positive','Platform / opt-in & accessibility','Default no worker
 test('E2E-039','positive','Offline / saved workspace','Explicit static shell preparation; offline full reload, recovery, navigation and existing data retention',async h=>{
  await h.seed();await h.budget();await h.ready();await cueEnable(h);const raw=await h.raw(),meta=await h.page.evaluate(k=>localStorage.getItem(k),UI);
  await preparePlatform(h);
- const {base,names,urls}=await offlineCache(h);assert.ok(base.endsWith('/travel-companion-prototype/'));assert.deepEqual(names,[cachePrefix+base+':pr021c']);assert.equal(urls.length,10);assert.ok(urls.every(u=>u.startsWith(base)));assert.ok(urls.some(u=>u.endsWith('/index.html')));
+ const {base,names,urls}=await offlineCache(h);assert.ok(base.endsWith('/travel-companion-prototype/'));assert.deepEqual(names,[cachePrefix+base+':pr021d']);assert.equal(urls.length,10);assert.ok(urls.every(u=>u.startsWith(base)));assert.ok(urls.some(u=>u.endsWith('/index.html')));
  assert.ok(urls.every(u=>!/pdf-import|vendor|api\/|backup|private/i.test(u)));
  assert.equal(await h.raw(),raw);assert.equal(await h.page.evaluate(k=>localStorage.getItem(k),UI),meta);
  await closePlatform(h);
  // Browsers may report online while a navigation actually falls back to cache.
  await h.page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true}));
  await h.page.context().setOffline(true);
- await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').waitFor();assert.match(await h.txt(),/Pilot release PR-021C/);
+ await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').waitFor();assert.match(await h.txt(),/Pilot release PR-021D/);
  assert.equal(await h.page.evaluate(()=>navigator.onLine),true);
  assert.equal(await h.page.locator('html').getAttribute('data-offline-shell'),'true');
  await h.page.locator('#platformConnectivity').waitFor({state:'visible'});
@@ -296,6 +296,33 @@ test('E2E-050','positive','Compact Budget / review','Single summary and expandab
  }
  for(const width of [320,390,412,768,1280]){await h.page.setViewportSize({width,height:839});assert.ok(await h.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Budget overflow at '+width);}
  await h.nav('review');assert.ok(await h.page.locator('#retroTrip').isVisible());const review=h.main.locator('.journey-review-summary');assert.equal(await review.getAttribute('open'),null);const summary=review.locator(':scope > summary');assert.equal(await summary.count(),1);await summary.click();assert.notEqual(await review.getAttribute('open'),null);assert.ok(await h.page.locator('#uxReviewGlance').isVisible());assert.equal(await h.raw(),raw);
+});
+
+/* PR-021D: synthetic whole-party prices with both a package total and an item breakdown. */
+const {itemisedBudget,packageOnlyBudget,mismatchedBudget}=require('./pdf-fixtures.cjs');
+test('E2E-051','positive','PDF / itemised budget','Prefill categories and total; edit amount/category and confirm trip, preserve prior data',async h=>{
+ const raw=await h.seed();await expectPdf(h,textPdf(itemisedBudget));assert.equal(await h.page.locator('#pdfBudgetTotal').inputValue(),'300.00');
+ assert.match(await h.page.locator('#pdfBudgetEstimateSummary').innerText(),/300\.00/);
+ await h.page.locator('.pdf-budget-cost').nth(0).locator(':scope > summary').click();await h.fill({'pdfCostAmount-0':'125'});await h.sel({'pdfCostCategory-0':'misc'});
+ assert.equal(await h.page.locator('#pdfBudgetTotal').inputValue(),'325.00');assert.match(await h.page.locator('#pdfBudgetComparison').innerText(),/25\.00/);assert.equal(await h.raw(),raw);
+ await h.page.locator('#pdfBudgetAck').check();await h.dialog('confirm',/Create this new trip from the reviewed PDF/i,true,()=>h.act('pdfImportCreate').click());
+ const s=await h.saved();assert.equal(s.trip.budgetPlan.entries.length,2);assert.equal(s.trip.budgetPlan.total,32500);assert.equal(s.trip.budgetPlan.entries[0].category,'misc');assert.equal(s.trip.budgetPlan.entries[0].paid,null);assert.equal(s.trip.budgetPlan.entries.reduce((n,e)=>n+e.estimate,0),32500);assert.match(s.trip.pdfImportFingerprint,/^[a-f0-9]{64}$/);assert.equal(s.tripArchive.at(-1).trip.name,'QA Goa');
+ await h.page.reload();await h.act('entryRecover').click();await h.openBudget();assert.match(await h.txt(),/325\.00/);
+});
+test('E2E-052','positive','PDF / package only','Total-only quote populates exactly one cost; no invented split; user can skip budget',async h=>{
+ const raw=await h.seed();await expectPdf(h,textPdf(packageOnlyBudget));await h.page.locator('.pdf-budget-review > summary').click();assert.equal(await h.page.locator('#pdfBudgetTotal').inputValue(),'450.00');assert.equal(await h.page.locator('.pdf-budget-cost').count(),0);
+ await h.page.locator('#pdfIncludeQuote').uncheck();await h.dialog('confirm',/No budget will be created/i,false,()=>h.act('pdfImportCreate').click());assert.equal(await h.raw(),raw);
+ await h.page.locator('#pdfIncludeQuote').check();await h.dialog('confirm',/Create this new trip/i,true,()=>h.act('pdfImportCreate').click());const p=(await h.saved()).trip.budgetPlan;assert.equal(p.total,45000);assert.equal(p.entries.length,1);assert.equal(p.entries[0].category,'misc');assert.equal(p.entries[0].estimate,45000);
+});
+test('E2E-053','negative','PDF / reconciliation','Mismatched values require explicit acknowledgement or alternate package mode, no write on validation failure',async h=>{
+ const raw=await h.seed();await expectPdf(h,textPdf(mismatchedBudget));assert.match(await h.page.locator('#pdfBudgetComparison').innerText(),/differ/);await h.act('pdfImportCreate').click();assert.match(await h.page.locator('#pdfImportError').innerText(),/Review the difference/);assert.equal(await h.raw(),raw);
+ await h.sel({pdfBudgetMode:'package'});assert.equal(await h.page.locator('#pdfBudgetTotal').inputValue(),'301.00');await h.dialog('confirm',/Create this new trip/i,true,()=>h.act('pdfImportCreate').click());const p=(await h.saved()).trip.budgetPlan;assert.equal(p.entries.length,1);assert.equal(p.entries[0].estimate,30100);
+});
+test('E2E-054','negative','PDF / repeat file','Exact file re-import with renamed file and edited trip details is rejected',async h=>{
+ await h.seed();const bytes=textPdf(packageOnlyBudget);await expectPdf(h,bytes);await h.dialog('confirm',/Create this new trip/i,true,()=>h.act('pdfImportCreate').click());const raw=await h.raw();await openPdf(h,bytes,'renamed-proposal.pdf');await h.fill({pdfTripName:'Different name',pdfDestination:'Different island',pdfStart:'2027-04-10',pdfEnd:'2027-04-12'});await h.act('pdfImportCreate').click();assert.match(await h.page.locator('#pdfImportError').innerText(),/already been imported/);assert.equal(await h.raw(),raw);
+});
+test('E2E-055','positive','PDF / mobile review','Grouped editable budget stays within narrow viewport and cancellation preserves records',async h=>{
+ const raw=await h.seed();await h.page.setViewportSize({width:320,height:839});await expectPdf(h,textPdf(itemisedBudget));await h.page.locator('.pdf-budget-cost').first().locator(':scope > summary').click();await h.page.locator('.pdf-budget-review').getByText('Category totals',{exact:true}).click();assert.ok(await h.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await h.act('pdfImportCancel').click();assert.equal(await h.raw(),raw);
 });
 
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}

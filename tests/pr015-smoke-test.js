@@ -45,7 +45,7 @@ const saved=b.storage[K];r("go('home');enterSample();openToday()");assert.equal(
 const fresh=boot({[K]:saved});fresh.r('entryGuest()');assert.equal(fresh.r('state.activities.length'),0);fresh.r("go('help')");assert.doesNotMatch(fresh.html,/Private QA|QA morning/);assert.equal(fresh.storage[K],saved);fresh.r('recoverGuest()');assert.equal(fresh.storage[K],saved);
 const broken=boot({[K]:'broken'});broken.r('recoverGuest();openToday()');assert.equal(broken.r('companionContext().stage'),'unavailable');assert.doesNotMatch(broken.html,/Has something changed/);assert.equal(broken.r("dispatchAction('companionDisruption','weather')"),false);assert.equal(broken.storage[K],'broken');
 const acct=boot({[K]:raw});acct.r('recoverGuest()');acct.r('inAccountMode=()=>true');assert.equal(acct.r('companionPriorityProjection().kind'),'unavailable');assert.doesNotMatch(acct.r('companionCommitmentAnswer()'),/Private QA|PRIVATE QA NOTE/);assert.equal(acct.storage[K],raw);
-assert.equal(r('APP_RELEASE'),'PR-021C');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/app.js\?v=pr021c/);
+assert.equal(r('APP_RELEASE'),'PR-021D');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/app.js\?v=pr021d/);
 const section=app.slice(app.indexOf('/* PR-015: bounded'),app.indexOf('function todayHomeCard'));
 assert.doesNotMatch(section,/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage|setInterval|setTimeout)\b\s*[.(]|\bon(?:click|change|submit)\s*=/i);
 console.log('PR-015 passed: stage and lifecycle, scoped reported issues, direct disruption reasons, local-time slots, opted-in overlaps, stale/confirmation/rollback guards, private data and workspace isolation, preserved records and CSP.');

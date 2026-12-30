@@ -4,14 +4,14 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),asse
 const root=path.resolve(__dirname,'..'),read=f=>fs.readFileSync(path.join(root,f)),text=f=>read(f).toString();
 const html=text('index.html'),worker=text('sw.js'),platform=text('js/platform.js'),manifest=JSON.parse(text('manifest.webmanifest'));
 const pack=JSON.parse(worker.match(/const FILES = Object\.freeze\((\{[\s\S]*?\})\);/)[1]);
-const scope='https://example.test/travel-companion-prototype/',prefix='travel-companion-public-shell:'+scope+':',cacheName=prefix+'pr021c',previous=prefix+'older',unrelated='travel-companion-public-shell:https://example.test/another-project/:earlier';
-const expected=['index.html',...['js/css/styles.css','js/account-config.js','js/account-client.js','js/account.js','js/app.js','js/platform.js','manifest.webmanifest','js/app-icon-192.png','js/app-icon-512.png'].map(p=>p+'?v=pr021c')];
+const scope='https://example.test/travel-companion-prototype/',prefix='travel-companion-public-shell:'+scope+':',cacheName=prefix+'pr021d',previous=prefix+'older',unrelated='travel-companion-public-shell:https://example.test/another-project/:earlier';
+const expected=['index.html',...['js/css/styles.css','js/account-config.js','js/account-client.js','js/account.js','js/app.js','js/platform.js','manifest.webmanifest','js/app-icon-192.png','js/app-icon-512.png'].map(p=>p+'?v=pr021d')];
 assert.deepEqual(Object.keys(pack),expected);
 assert.equal(spawnSync(process.execPath,[path.join(root,'tools/build-offline-pack.mjs'),'--check'],{encoding:'utf8'}).status,0);
 assert.equal(manifest.id,'./');assert.equal(manifest.scope,'./');assert.equal(manifest.start_url,'./');assert.equal(manifest.display,'standalone');
 assert.equal(manifest.icons.length,2);
 for(const n of [192,512]){
- const icon=manifest.icons.find(i=>i.sizes===n+'x'+n);assert.equal(icon.src,'js/app-icon-'+n+'.png?v=pr021c');assert.equal(icon.type,'image/png');
+ const icon=manifest.icons.find(i=>i.sizes===n+'x'+n);assert.equal(icon.src,'js/app-icon-'+n+'.png?v=pr021d');assert.equal(icon.type,'image/png');
  const png=read(icon.src.split('?')[0]);assert.equal(png.readUInt32BE(16),n);assert.equal(png.readUInt32BE(20),n);
 }
 assert.match(html,/manifest-src 'self'/);assert.match(html,/connect-src 'none'/);assert.match(html,/worker-src 'self'/);
@@ -55,12 +55,12 @@ function mock(){
  assert.match(await(await m.request(scope+'index.html')).text(),/data-offline-shell="true"/);
  const originalIndex=m.memory.get(cacheName).get(scope+'index.html');m.memory.get(cacheName).set(scope+'index.html',new Response('tampered'));
  await assert.rejects(m.request(scope),/offline/);m.memory.get(cacheName).set(scope+'index.html',originalIndex);
- assert.match(await(await m.request(scope+'js/app.js?v=pr021c','same-origin')).text(),/APP_RELEASE/);
+ assert.match(await(await m.request(scope+'js/app.js?v=pr021d','same-origin')).text(),/APP_RELEASE/);
  for(const url of [scope+'something',scope+'?record=private',scope+'api/me',scope+'js/app.js?v=unknown','https://example.test/other-project/','https://remote.test/api',scope+'js/vendor/pdfjs-5.6.205/pdf.min.mjs'])assert.equal(m.request(url),undefined,url);
- assert.equal(m.request(scope,'navigate','POST'),undefined);assert.equal(m.request(scope,'navigate','GET',new Headers({Authorization:'synthetic'})),undefined);assert.equal(m.request(scope+'js/app.js?v=pr021c','same-origin','GET',new Headers({Range:'bytes=0-3'})),undefined);
+ assert.equal(m.request(scope,'navigate','POST'),undefined);assert.equal(m.request(scope,'navigate','GET',new Headers({Authorization:'synthetic'})),undefined);assert.equal(m.request(scope+'js/app.js?v=pr021d','same-origin','GET',new Headers({Range:'bytes=0-3'})),undefined);
  m.memory.delete(cacheName);await assert.rejects(m.request(scope),/offline/);assert.ok(!m.memory.has(cacheName));
  for(const failure of ['hash','mime','network','quota']){
-  m=mock();if(failure==='hash')m.badAsset('js/app.js?v=pr021c');if(failure==='mime')m.badMime('index.html');if(failure==='network')m.offline(true);if(failure==='quota')m.putFail(true);
+  m=mock();if(failure==='hash')m.badAsset('js/app.js?v=pr021d');if(failure==='mime')m.badMime('index.html');if(failure==='network')m.offline(true);if(failure==='quota')m.putFail(true);
   await assert.rejects(m.lifecycle('install'));assert.ok(!m.memory.has(cacheName));assert.ok(m.memory.has(previous));assert.ok(m.memory.has(unrelated));
  }
  console.log('PR-020A/B: fixed manifest, verified public assets, scoped cache, online-first navigation, offline fallback, failed install/eviction, no private/dynamic data or cross-scope deletion passed.');
