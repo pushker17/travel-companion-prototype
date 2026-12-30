@@ -105,7 +105,7 @@ test('E2E-033','positive','Proactive / compact cues','Four bounded categories, f
  await h.seed();await h.budget();await h.ready();const raw=await h.raw();await cueEnable(h);await h.nav('home');assert.equal(await cueRegion(h).locator('[data-action="proactiveOpen"]').count(),4);
  for(const width of [320,390,768,1280]){await h.page.setViewportSize({width,height:840});assert.ok(await h.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'overflow at '+width)}
  await h.nav('today');await h.act('uxAgendaFilter','personal').click();assert.equal(await cueRegion(h).locator('[data-action="proactiveOpen"]').count(),1);assert.equal(await cueRegion(h).locator('[data-action="proactiveOpen"]').getAttribute('data-arg'),'priorities');
- await h.act('uxAgendaFilter','travel').click();assert.equal(await cueRegion(h).locator('[data-action="proactiveOpen"]').count(),3);await cueRegion(h).locator('[data-action="proactiveOpen"][data-arg="budget"]').click();assert.match(await h.txt(),/Total budget/);assert.equal(await h.raw(),raw);
+ await h.act('uxAgendaFilter','travel').click();assert.equal(await cueRegion(h).locator('[data-action="proactiveOpen"]').count(),3);const budgetCue=cueRegion(h).locator('[data-action="proactiveOpen"][data-arg="budget"]');if(!await budgetCue.isVisible())await cueRegion(h).locator('.journey-secondary-cues > summary').click();await budgetCue.click();assert.match(await h.txt(),/Total budget/);assert.equal(await h.raw(),raw);
 });
 test('E2E-034','positive','Proactive / hide and restore','Category controls and session pause/restore do not complete or reschedule commitments',async h=>{
  const raw=await h.seed();await cueEnable(h);await h.page.locator('#proactive-trip').uncheck();await h.nav('today');assert.equal(await cueRegion(h).locator('[data-action="proactiveOpen"]').count(),1);
@@ -155,30 +155,35 @@ test('E2E-038','positive','Platform / opt-in & accessibility','Default no worker
  const raw=await h.seed();assert.equal((await offlineCache(h)).names.length,0);assert.equal(await h.page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration(location.href))),false);
  await openPlatform(h);await waitStatus(h,/Offline access is not prepared/);
  assert.match(await h.page.locator('#platformPanel').innerText(),/installation does not transfer your trips/);
- assert.equal(await h.page.locator('link[rel=manifest]').getAttribute('href'),'manifest.webmanifest?v=pr021b');
+ assert.equal(await h.page.locator('link[rel=manifest]').getAttribute('href'),'manifest.webmanifest?v=pr021c');
  for(const width of [320,390,768,1280]){
   await h.page.setViewportSize({width,height:820});
   const geometry=await h.page.locator('#helpCenter').evaluate(el=>({within:el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth+1,overflow:el.scrollWidth>el.clientWidth+1}));
   assert.equal(geometry.within,true,'dialog outside viewport '+width);assert.equal(geometry.overflow,false,'dialog overflow '+width);
  }
- const summary=h.page.locator('#platformPanel summary');await summary.focus();await h.page.keyboard.press('Enter');assert.equal(await h.page.locator('#platformPanel').getAttribute('open'),null);
- await h.page.keyboard.press('Enter');assert.notEqual(await h.page.locator('#platformPanel').getAttribute('open'),null);
+ const summary=h.page.locator('#platformPanel summary');await summary.focus();
+ await h.page.evaluate(()=>{window.qaPlatformToggle=0;document.querySelector('#platformPanel').addEventListener('toggle',()=>window.qaPlatformToggle++);});
+ await h.page.keyboard.press('Enter');await h.page.waitForFunction(()=>window.qaPlatformToggle>=1&&!document.querySelector('#platformPanel').open);
+ assert.equal(await h.page.locator('#platformPanel').getAttribute('open'),null);
+ await h.page.keyboard.press('Enter');await h.page.waitForFunction(()=>window.qaPlatformToggle>=2&&document.querySelector('#platformPanel').open);
+ assert.notEqual(await h.page.locator('#platformPanel').getAttribute('open'),null);
  // Reopening intentionally disables controls pending the asynchronous cache check.
- await h.page.waitForFunction(()=>!document.querySelector('#platformPrepare')?.disabled);
- assert.equal(await h.page.locator('#platformPrepare').isEnabled(),true);assert.equal(await h.raw(),raw);
+ await waitStatus(h,/Offline access is not prepared/);
+ await h.page.waitForFunction(()=>{const panel=document.querySelector('#platformPanel'),button=document.querySelector('#platformPrepare');return !!(panel?.open&&button&&button.isConnected&&!button.disabled&&button.getClientRects().length);});
+ assert.equal(await h.page.locator('#platformPrepare').isVisible(),true);assert.equal(await h.raw(),raw);
  await closePlatform(h);assert.equal((await offlineCache(h)).names.length,0);
 });
 test('E2E-039','positive','Offline / saved workspace','Explicit static shell preparation; offline full reload, recovery, navigation and existing data retention',async h=>{
  await h.seed();await h.budget();await h.ready();await cueEnable(h);const raw=await h.raw(),meta=await h.page.evaluate(k=>localStorage.getItem(k),UI);
  await preparePlatform(h);
- const {base,names,urls}=await offlineCache(h);assert.ok(base.endsWith('/travel-companion-prototype/'));assert.deepEqual(names,[cachePrefix+base+':pr021b']);assert.equal(urls.length,10);assert.ok(urls.every(u=>u.startsWith(base)));assert.ok(urls.some(u=>u.endsWith('/index.html')));
+ const {base,names,urls}=await offlineCache(h);assert.ok(base.endsWith('/travel-companion-prototype/'));assert.deepEqual(names,[cachePrefix+base+':pr021c']);assert.equal(urls.length,10);assert.ok(urls.every(u=>u.startsWith(base)));assert.ok(urls.some(u=>u.endsWith('/index.html')));
  assert.ok(urls.every(u=>!/pdf-import|vendor|api\/|backup|private/i.test(u)));
  assert.equal(await h.raw(),raw);assert.equal(await h.page.evaluate(k=>localStorage.getItem(k),UI),meta);
  await closePlatform(h);
  // Browsers may report online while a navigation actually falls back to cache.
  await h.page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true}));
  await h.page.context().setOffline(true);
- await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').waitFor();assert.match(await h.txt(),/Pilot release PR-021B/);
+ await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').waitFor();assert.match(await h.txt(),/Pilot release PR-021C/);
  assert.equal(await h.page.evaluate(()=>navigator.onLine),true);
  assert.equal(await h.page.locator('html').getAttribute('data-offline-shell'),'true');
  await h.page.locator('#platformConnectivity').waitFor({state:'visible'});
@@ -245,7 +250,7 @@ test('E2E-045','negative','Platform / browser fallback','Unavailable service wor
  await closePlatform(h);await h.nav('priorities');assert.match(await h.txt(),/QA family call/);assert.equal(await h.raw(),raw);
 });
 
-/* PR-021B: user-facing Ask and Plan B use one ledger and chronological plan. */
+/* PR-021C: user-facing Ask and Plan B use one ledger and chronological plan. */
 test('E2E-046','positive','Companion / budget','Ask and cost-related Plan B report the same saved net spend and projection, with no record writes',async h=>{
  const f=fixture();f.trip.budgetPlan={version:1,currency:'INR',total:4000000,originalTotal:4000000,reserve:200000,entries:[{id:'qa-cost',label:'Synthetic package',category:'misc',date:'',link:'',anchor:'',estimate:4200000,paid:500000,refund:0,status:'open',basis:null}],options:[],baseline:null,reference:false};
  const raw=await h.seed(f);await h.nav('help');await h.fill({assistantInput:'How much budget do I have left?'});await h.btn('Send').click();const msg=await h.main.locator('.assistant-message').last().innerText();assert.match(msg,/Recorded balance: INR\s*35,000\.00 remaining/);assert.match(msg,/Projected balance: INR\s*2,000\.00 over allocation/);
@@ -255,6 +260,41 @@ test('E2E-047','positive','Companion / chronology and focus','Past activity is n
  const f=fixture();f.activities.push({id:'qa-lunch',title:'Today lunch',category:'food',status:'Planned',dayDate:'2027-01-11',startTime:'12:00',durationMinutes:60},{id:'qa-future',title:'Tomorrow early',category:'activity',status:'Planned',dayDate:'2027-01-12',startTime:'08:00',durationMinutes:60});
  const raw=await h.seed(f);await h.nav('help');await h.act('quickAssistant','Review my itinerary and tell me what to watch for.').click();const msg=await h.main.locator('.assistant-message').last().innerText();assert.match(msg,/Today lunch.*2027-01-11 at 12:00/);assert.doesNotMatch(msg,/Hotel check-in/);
  await h.act('contextAssistant','focus').click();const focus=await h.main.locator('.assistant-message').last().innerText();assert.match(focus,/Review overdue commitments/);assert.doesNotMatch(focus,/QA family call|QA private note/);assert.equal(await h.raw(),raw);
+});
+
+
+/* PR-021C — verify the disclosure interaction and first-viewport acceptance in the real browser. */
+test('E2E-048','positive','Simplified Home / Today','Ranked cue and next activity visible at 412 x 839; secondary cues reachable; no writes',async h=>{
+ const f=fixture();f.activities.push({id:'qa-next',title:'QA lunch',category:'food',status:'Planned',dayDate:'2027-01-11',startTime:'12:00',durationMinutes:60});
+ await h.seed(f);await h.budget();await h.ready();await cueEnable(h);const raw=await h.raw();
+ await h.page.setViewportSize({width:412,height:839});await h.nav('home');
+ const first=cueRegion(h).locator('[data-action="proactiveOpen"]').first(),more=cueRegion(h).locator('.journey-secondary-cues');
+ assert.ok(await first.isVisible());assert.equal(await first.getAttribute('data-arg'),'priorities');assert.equal(await more.getAttribute('open'),null);
+ const mainCue=cueRegion(h).locator('.next-item').first(),activity=h.main.locator('.today-home-next');
+ const firstViewport=async loc=>{const b=await loc.evaluate(el=>{const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:innerHeight}});assert.ok(b.top>=0&&b.bottom<=b.height-65,JSON.stringify(b));};
+ await firstViewport(mainCue);await firstViewport(activity);
+ await more.locator('summary').click();assert.ok(await more.locator('[data-action="proactiveOpen"]').first().isVisible());
+ await h.nav('today');await firstViewport(cueRegion(h).locator('.next-item').first());await firstViewport(h.main.locator('.today-name'));
+ assert.match(await h.txt(),/QA lunch/);
+ await h.act('uxAgendaFilter','personal').click();assert.equal(await h.main.locator('.today-next').count(),0);
+ await h.act('uxAgendaFilter','travel').click();assert.ok(await h.main.locator('.today-next').isVisible());assert.equal(await h.raw(),raw);
+});
+test('E2E-049','positive','First trip / PDF','Fresh guest sees import and manual details before optional budget and readiness, with no stored records changed',async h=>{
+ const before=await h.raw();await h.page.setViewportSize({width:412,height:839});await h.act('entryGuest').click();await h.act('chooseIntent','plan').click();
+ const pdf=h.act('pdfImportOpen'),name=h.page.locator('#tripName');
+ const rect=await pdf.evaluate(e=>{const b=e.getBoundingClientRect();return {top:b.top,bottom:b.bottom,height:innerHeight}});
+ assert.ok(rect.top>=0&&rect.bottom<=rect.height-65,JSON.stringify(rect));
+ assert.ok(await name.isVisible());assert.ok(await pdf.evaluate(e=>!!(e.compareDocumentPosition(document.querySelector('.budget-summary'))&Node.DOCUMENT_POSITION_FOLLOWING)));
+ await pdf.click();assert.ok(await h.page.locator('#pdfImportRegion').isVisible());await h.act('pdfImportCancel').click();assert.ok(await name.isVisible());assert.equal(await h.raw(),before);
+});
+test('E2E-050','positive','Compact Budget / review','Single summary and expandable details retain editable costs, review and responsive behavior',async h=>{
+ await h.seed();await h.budget();const raw=await h.raw();
+ assert.equal(await h.main.getByText('Total budget',{exact:true}).count(),1);assert.equal(await h.main.getByText('Recorded spend',{exact:true}).count(),1);
+ for(const cls of ['journey-budget-calculation','journey-budget-breakdown','journey-budget-review']){
+  const d=h.main.locator('.'+cls);assert.equal(await d.getAttribute('open'),null);await d.locator(':scope > summary').click();assert.notEqual(await d.getAttribute('open'),null);
+ }
+ for(const width of [320,390,412,768,1280]){await h.page.setViewportSize({width,height:839});assert.ok(await h.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Budget overflow at '+width);}
+ await h.nav('review');assert.ok(await h.page.locator('#retroTrip').isVisible());const review=h.main.locator('.journey-review-summary');assert.equal(await review.getAttribute('open'),null);await review.locator('summary').click();assert.ok(await h.page.locator('#uxReviewGlance').isVisible());assert.equal(await h.raw(),raw);
 });
 
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}

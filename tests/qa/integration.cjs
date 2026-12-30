@@ -208,5 +208,38 @@ test('INT-086','positive','Companion / comparable quote','Only a valid entered c
  b.r('state.trip.budgetPlan.options[0].basis.party=3');assert.doesNotMatch(b.r('companionBudgetText()'),/comparable user-entered quote/);assert.equal(b.raw(),raw);
 });
 
+
+/* PR-021C: read-only layout projections and canonical date labels. */
+test('INT-087','positive','Simplified Home / Today','Highest opted-in cue is first; other cues remain disclosed; next activity precedes agenda',()=>{
+ const b=good();budget(b);cost(b,{budgetEstimate:'42000',budgetPaid:'5000',budgetRefund:'0'});enableCues(b);
+ b.r("state.activities.push({id:'qa-next',title:'QA lunch',status:'Planned',dayDate:'2027-01-11',startTime:'12:00',durationMinutes:60,category:'food'})");
+ // Simulated view fixture is read-only; record baseline remains unchanged.
+ const raw=b.raw(),writes=b.writes.length;
+ b.r("go('home')");assert.ok(b.html.indexOf('class="card journey-focus"')<b.html.indexOf('class="journey-context"'));assert.match(b.html,/Review overdue commitments/);assert.match(b.html,/Other reminders/);assert.match(b.html,/QA lunch/);
+ b.r("openToday()");assert.ok(b.html.indexOf('class="card today-next"')<b.html.indexOf('Daily agenda</h3>'));assert.match(b.html,/Today at a glance &amp; progress/);assert.doesNotMatch(b.html,/QA private note/);
+ assert.equal(b.raw(),raw);assert.equal(b.writes.length,writes);assert.equal(b.calls.length,0);
+});
+test('INT-088','positive','Simplified trip setup','Essential fields and PDF import precede budget/readiness; optional actions retained and read-only',()=>{
+ const b=boot(null);b.r('entryGuest();setupTrip()');
+ const html=b.html,h=html.indexOf('Import itinerary (PDF)'),n=html.indexOf('id="tripName"'),budget=html.indexOf('Trip budget'),ready=html.indexOf('Trip readiness');
+ assert.ok(h>=0&&n>h&&budget>n&&ready>n);assert.match(html,/data-action="savePlannerProfile"/);assert.match(html,/data-action="budgetOpen"/);assert.match(html,/data-action="readyOpen"/);assert.equal(b.raw(),undefined);assert.equal(b.calls.length,0);
+});
+test('INT-089','positive','Budget presentation','One consolidated budget summary, expandable category and reconciliation information, same monetary model',()=>{
+ const b=good();budget(b);cost(b,{budgetEstimate:'42000',budgetPaid:'5000',budgetRefund:'0'});const raw=b.raw(),writes=b.writes.length,model=b.j('budgetModel(state.trip,state.activities)');
+ b.r("go('budget')");assert.equal((b.html.match(/>Total budget</g)||[]).length,1);assert.equal((b.html.match(/>Recorded spend</g)||[]).length,1);
+ assert.match(b.html,/Known remaining estimate/);assert.match(b.html,/Provisional projected left after reserve/);assert.match(b.html,/Forecast calculation &amp; unsettled records/);assert.match(b.html,/Cost breakdown by category/);assert.match(b.html,/Budget review &amp; reconciliation/);assert.match(b.html,/Forecast is incomplete/);
+ assert.equal(model.spent,500000);assert.equal(model.projected,4200000);assert.equal(model.available,-400000);assert.equal(b.raw(),raw);assert.equal(b.writes.length,writes);assert.equal(b.calls.length,0);
+});
+test('INT-090','negative','Canonical date labels','Canonical dates override stale display strings; invalid or partial dates are not presented as valid; no migration',()=>{
+ const b=good(),raw=b.raw(),writes=b.writes.length;
+ assert.match(b.r('tripDisplayDates(state.trip)'),/Jan|January/);b.r("state.trip.dates='Old misleading label';go('home')");assert.doesNotMatch(b.html,/Old misleading label|Dates not set/);
+ b.r("go('trip')");assert.doesNotMatch(b.html,/Old misleading label/);assert.equal(b.r("tripDisplayDates({startDate:'2027-02-30',endDate:'2027-03-02',dates:'Stale'})"),'Dates need review');assert.equal(b.r("tripDisplayDates({startDate:'2027-01-10',dates:'Stale'})"),'Dates need review');assert.equal(b.r("tripDisplayDates({dates:'Legacy trip dates'})"),'Legacy trip dates');assert.equal(b.raw(),raw);assert.equal(b.writes.length,writes);
+});
+test('INT-091','negative','Explicit lifecycle / review','Inactive trip does not offer next activity as current; review details disclosed without deleting existing controls',()=>{
+ const b=good(),raw=b.raw();b.r("state.trip.lifecycle='cancelled';go('home')");assert.match(b.html,/Cancelled/);assert.doesNotMatch(b.html,/What’s happening today\?|Travelling now/);
+ b.r('openToday()');assert.match(b.html,/This trip is cancelled/);assert.doesNotMatch(b.html,/class="card today-next"/);
+ b.r("go('review')");assert.match(b.html,/Trip summary, budget reconciliation &amp; readiness/);assert.match(b.html,/id="retroTrip"/);assert.match(b.html,/Save trip review/);assert.equal(b.raw(),raw);
+});
+
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}
 (async()=>{let failures=0;for(const {fn,...meta} of cases){const start=Date.now();let status='passed',detail='';try{await fn()}catch(e){status='failed';detail=String(e?.stack||e).slice(0,2500);failures++}console.log('QA_CASE '+JSON.stringify({...meta,status,durationMs:Date.now()-start,detail}));}console.log('Integration scenarios: '+(cases.length-failures)+'/'+cases.length+' passed');process.exitCode=failures?1:0})().catch(e=>{console.error(e);process.exitCode=1});
