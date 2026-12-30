@@ -36,7 +36,7 @@ function costCategory(label){
  return 'misc';
 }
 function parsePriceReview(pages,notice){
- const costs=[],quotes=[],arrivals=[],stays=[],flags=new Set();
+ const costs=[],quotes=[],inclusiveQuotes=[],arrivals=[],stays=[],flags=new Set();
  const flag=t=>flags.add(t);
  const totalLabel=/^(?:\d{1,3}\s+)?(?:grand total|total cost(?: excluding TCS)?|package (?:total|price)|total)(?:\s*[: ]|$)/i;
  const addQuote=(s,page,scope)=>{
@@ -51,7 +51,18 @@ function parsePriceReview(pages,notice){
    if(/^(?:price quote|cost breakdown|price breakdown|itemi[sz]ed (?:costs?|pricing)|package cost breakdown)\s*:?$/i.test(l)){table=true;continue}
    if(/^(?:note|terms|payment|cancellation|exclusions?|inclusions?|day\s*\d|traveller details|your itinerary|flight details|accommodation details)\b/i.test(l))table=false;
    if(/\b(?:contact|payment terms|payment schedule|inclusions|exclusions|instructions)\b/i.test(l))flag('Payment terms, contacts, inclusions/exclusions and other instructions are not automatically stored. Verify these against the original PDF.');
-   if(/\b(?:TCS|tax collected at source)\b/i.test(l))flag('TCS or tax scope is mentioned. Excluded tax, deposits and payment schedules are not added to the estimate automatically.');
+   // An explicit total including TCS is separate from the subtotal, never another component.
+   const incl=/\b(?:total(?:\s+(?:amount|cost|price))?|package\s+(?:total|price))\s+(?:including|incl\.?)(?:\s+the)?\s+TCS\b/i;
+   if(incl.test(l)&&!unitPrice.test(l)&&!paymentPrice.test(l)){
+    const suffix=l.slice(l.search(incl)),candidates=prices(suffix);
+    if(!candidates.length&&/₹\s*$/.test(suffix)&&/^\d[\d,]*(?:\.\d{1,2})?\.?$/.test(next))candidates.push(...prices('₹ '+next.replace(/\.$/,'')));
+    else if(!candidates.length&&/^(?:INR|USD|EUR|GBP|AED|SGD|THB|JPY|₹)\s*\d[\d,]*(?:\.\d{1,2})?\.?$/i.test(next))candidates.push(...prices(next.replace(/\.$/,'')));
+    // PDF text extraction may leave a terminal punctuation period after the amount.
+    if(!candidates.length)candidates.push(...prices(suffix.replace(/\.(?=\s*$)/,'')));
+    if(candidates.length===1){const {currency,amount}=candidates[0];inclusiveQuotes.push({currency,amount,page,scope:'including TCS'});}
+    continue;
+   }
+   if(/\b(?:TCS|tax collected at source)\b/i.test(l))flag('TCS or tax scope is mentioned. Review explicit supplier totals; no tax rate, deposits or instalments are calculated.');
    const arr=/^(?:arrival (?:airport|station|point)|arrival hub)\s*:\s*(.{1,100})$/i.exec(l);
    if(arr&&rowTitle(arr[1]))arrivals.push({value:arr[1],page,type:/airport/i.test(l)?'airport':/station/i.test(l)?'station':'other'});
    const stay=/^(?:accommodation|hotel)\s*:\s*(.{1,100})$/i.exec(l);
@@ -91,10 +102,13 @@ function parsePriceReview(pages,notice){
  for(const c of costs)if(costs.some(x=>x!==c&&key(x.label)===key(c.label))){c.conflict=true;flag('Conflicting amounts for the same cost label need your review. Conflicting rows start unselected.');}
  const unique=new Set(quotes.map(q=>q.currency+'|'+Number(q.amount)));
  const quote=unique.size===1?quotes[0]:null;
+ const inclusiveUnique=new Set(inclusiveQuotes.map(q=>q.currency+'|'+Number(q.amount)));
+ const inclusiveQuote=inclusiveUnique.size===1?inclusiveQuotes[0]:null;
+ if(inclusiveUnique.size>1)notice('Conflicting TCS-inclusive totals were found; confirm manually.');
  if(unique.size>1)notice('Multiple quoted totals were found. Review the price manually.');
  if(new Set(costs.map(c=>c.currency)).size>1)flag('Mixed currencies detected. Choose costs in one currency; no exchange rate is assumed.');
  for(const t of flags)notice(t);
- return {costs,quote,arrivals,stays};
+ return {costs,quote,inclusiveQuote,arrivals,stays};
 }
 
 export function linesFromItems(items){
@@ -216,7 +230,7 @@ export function parseItineraryPages(pages){
  if(rows.some(r=>!r.minutes||!r.time))notice('Unspecified times and durations stay unknown. Review trip planning warnings after creation.');
  const stay=stays.length&&new Set(stays.map(x=>key(x.value))).size===1?stays[0]:{value:'',page:0};if(stays.length>1&&!stay.value)notice('Multiple accommodations found; separate stay items are retained. No single stay anchor was assumed.'); // multiple stays remain itinerary rows; no arbitrary anchor
  if(pages.some(x=>!x.length))notice('Some PDF pages contain no readable text. Confirm that no planned entries are missing.');
- return {destination:dest.value,destinationPage:dest.page,start,end,datePage,startPage:datePage||dayDatePages.get(1)||0,endPage:datePage||(start&&end?dayDatePages.get(dateDays(start,end)):0)||0,travellers:trav.value,travellerPage:trav.page,stay:stay.value,stayPage:stay.page,arrival:arrival.value,arrivalPage:arrival.page,arrivalType:arrival.type||'',quote,costs:priceReview.costs,notices,items:rows.sort((a,b)=>a.day-b.day||a.page-b.page).map(({key,...r})=>r)};
+ return {destination:dest.value,destinationPage:dest.page,start,end,datePage,startPage:datePage||dayDatePages.get(1)||0,endPage:datePage||(start&&end?dayDatePages.get(dateDays(start,end)):0)||0,travellers:trav.value,travellerPage:trav.page,stay:stay.value,stayPage:stay.page,arrival:arrival.value,arrivalPage:arrival.page,arrivalType:arrival.type||'',quote,inclusiveQuote:priceReview.inclusiveQuote,costs:priceReview.costs,notices,items:rows.sort((a,b)=>a.day-b.day||a.page-b.page).map(({key,...r})=>r)};
 }
 export async function extractPdf(file,signal){
  if(!file||!Number.isInteger(file.size)||file.size<8||file.size>LIMITS.bytes||!(/\.pdf$/i.test(file.name||'')))throw Error('file-limit');
