@@ -551,3 +551,11 @@ html[data-theme="dark"] .budget-negative,html[data-theme="dark"] .budget-alert{c
  .journey-trip-panel .view-tabs>.filter-btn{font-size:12px;padding:6px 9px;min-height:44px}
  .journey-trip-panel #tripSettingsView>.card{padding:12px}
 }
+
+/* PR-021D.1: compact budget quote and category estimates. */
+.budget-quote{background:var(--soft,#e4f0e8);border:1px solid var(--line,#d3dbdf);border-radius:14px;padding:12px 14px;margin:8px 0;overflow-wrap:anywhere}
+.budget-quote small{display:block;color:var(--muted,#53686b)}
+.budget-quote b{display:block;font-size:1.35rem;margin:3px 0}
+.budget-category-glance .budget-line:last-child{border-bottom:0}
+.budget-page .budget-cost-records>summary{font-weight:700}
+.budget-editor .budget-line>div{width:100%;min-width:0}
