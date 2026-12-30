@@ -559,3 +559,20 @@ html[data-theme="dark"] .budget-negative,html[data-theme="dark"] .budget-alert{c
 .budget-category-glance .budget-line:last-child{border-bottom:0}
 .budget-page .budget-cost-records>summary{font-weight:700}
 .budget-editor .budget-line>div{width:100%;min-width:0}
+/* PR-021D.2: compact, progressively disclosed category costs. */
+.budget-category{border-bottom:1px solid var(--line,#d3dbdf);padding:4px 0;min-width:0;overflow-wrap:anywhere}
+.budget-category:last-child{border-bottom:0}
+.budget-category>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;padding:9px 0;cursor:pointer;list-style:none}
+.budget-category>summary::-webkit-details-marker{display:none}
+.budget-category>summary>span{min-width:0;overflow-wrap:anywhere}
+.budget-category>summary>span:last-child{text-align:right;display:flex;align-items:center;gap:8px}
+.budget-category>summary>span:last-child::after{content:'›';font-size:1.4em;line-height:1;flex-shrink:0;color:var(--muted,#53686b)}
+.budget-category[open]>summary>span:last-child::after{transform:rotate(90deg)}
+.budget-category>summary small{display:block;font-weight:400;color:var(--muted,#53686b);margin-top:3px}
+.budget-category-detail{padding:6px 0 8px;min-width:0}
+.budget-payment-list{border-left:2px solid var(--line,#d3dbdf);margin-top:10px;padding-left:10px;min-width:0}
+.budget-choice{display:grid;grid-template-columns:1fr;gap:8px}
+.budget-page .journey-budget-summary .budget-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+.budget-page .journey-budget-summary>.budget-metrics>.budget-metric:first-child{grid-column:1/-1;background:var(--soft,#e4f0e8)}
+.budget-page .journey-budget-summary>.budget-metrics>.budget-metric:first-child b{font-size:1.3em}
+@media(min-width:760px){.budget-choice{grid-template-columns:repeat(3,minmax(0,1fr))}.budget-page .journey-budget-summary>.budget-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.budget-page .journey-budget-summary>.budget-metrics>.budget-metric:first-child{grid-column:1/-1}}
