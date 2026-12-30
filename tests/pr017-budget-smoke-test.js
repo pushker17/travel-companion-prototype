@@ -40,10 +40,10 @@ assert.equal(action('budgetEdit',hotel),true);fields({estimate:'10000',paid:'450
 assert.equal(model().spent,400000);assert.equal(model().projected,500000);
 assert.equal(action('budgetEdit',lunch),true);fields({label:'Lunch',category:'food',link:'activity:a1',estimate:'1000',paid:'0',refund:'0',status:'settled',basis:false,date:''});save();
 assert.equal(model().projected,400000);assert.equal(model().unsettled,0);
-r("go('trip');state.trip.lifecycle='completed';persist()");open();assert.equal(model().final,true);assert.match(b.html,/Final savings vs original/);assert.equal(action('budgetReference'),true);
+r("go('trip');state.trip.lifecycle='completed';persist()");open();assert.equal(model().final,true);assert.match(b.html,/Total trip cost/);assert.doesNotMatch(b.html,/Under original budget/);assert.equal(action('budgetReference'),true);
 assert.equal(j('state.trip.budgetPlan.reference'),true);
 const archivedPlan=j('state.trip.budgetPlan');r("go('trip');startNewTrip()");assert.equal(r('state.trip.budgetPlan'),undefined);assert.deepEqual(j('state.tripArchive[0].trip.budgetPlan'),archivedPlan);
-r('viewJourney(0)');assert.match(b.html,/Budget review/);assert.match(b.html,/Final savings vs original/);
+r('viewJourney(0)');assert.match(b.html,/Budget review/);assert.match(b.html,/Under original budget/);
 r('resumeJourney(0)');assert.deepEqual(j('state.trip.budgetPlan'),archivedPlan);assert.equal(model().final,false);
 r("go('review')");assert.match(b.html,/Budget review/);r("go('trip');deleteActivity('a1')");assert.equal(model().orphan.length,1);assert.equal(model().spent,400000);open();assert.match(b.html,/Original itinerary or reservation link changed/);
 assert.equal(action('budgetEdit',lunch),true);fields({label:'Lunch',category:'food',link:'',estimate:'1000',paid:'0',refund:'0',status:'settled',basis:false});save();assert.equal(model().orphan.length,0);

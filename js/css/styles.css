@@ -576,3 +576,15 @@ html[data-theme="dark"] .budget-negative,html[data-theme="dark"] .budget-alert{c
 .budget-page .journey-budget-summary>.budget-metrics>.budget-metric:first-child{grid-column:1/-1;background:var(--soft,#e4f0e8)}
 .budget-page .journey-budget-summary>.budget-metrics>.budget-metric:first-child b{font-size:1.3em}
 @media(min-width:760px){.budget-choice{grid-template-columns:repeat(3,minmax(0,1fr))}.budget-page .journey-budget-summary>.budget-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.budget-page .journey-budget-summary>.budget-metrics>.budget-metric:first-child{grid-column:1/-1}}
+
+/* PR-021D.4: grids depend on available card width, not device width.
+   Currency prefixes may wrap; amounts remain readable without digit splitting. */
+.budget-page .journey-budget-summary .budget-metrics,.trip-cost-review .budget-metrics,.budget-summary .budget-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}
+.budget-page .journey-budget-summary>.budget-metrics>.budget-metric:first-child,.trip-cost-review>.budget-metrics>.budget-metric:first-child{grid-column:1/-1;background:var(--soft,#e4f0e8)}
+.budget-page .budget-metric b,.budget-summary .budget-metric b,.budget-quote b{overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums}
+.budget-page .budget-category>summary{flex-wrap:wrap}
+.budget-page .budget-category>summary>span:first-child{flex:1 1 8rem}
+.budget-page .budget-category>summary>span:last-child{margin-left:auto;flex:0 1 auto;overflow-wrap:normal;word-break:normal}
+.budget-page .budget-cost>.row>b{overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums}
+.budget-page .journey-budget-breakdown,.trip-cost-review .journey-budget-review{margin-top:12px}
+.budget-page .budget-advanced>summary{min-height:44px;cursor:pointer;font-weight:700}
