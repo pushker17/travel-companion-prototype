@@ -157,7 +157,7 @@ test('E2E-038','positive','Platform / opt-in & accessibility','Default no worker
  const raw=await h.seed();assert.equal((await offlineCache(h)).names.length,0);assert.equal(await h.page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration(location.href))),false);
  await openPlatform(h);await waitStatus(h,/Offline access is not prepared/);
  assert.match(await h.page.locator('#platformPanel').innerText(),/installation does not transfer your trips/);
- assert.equal(await h.page.locator('link[rel=manifest]').getAttribute('href'),'manifest.webmanifest?v=pr021d5');
+ assert.equal(await h.page.locator('link[rel=manifest]').getAttribute('href'),'manifest.webmanifest?v=pr022b1');
  for(const width of [320,390,768,1280]){
   await h.page.setViewportSize({width,height:820});
   const geometry=await h.page.locator('#helpCenter').evaluate(el=>({within:el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth+1,overflow:el.scrollWidth>el.clientWidth+1}));
@@ -178,14 +178,14 @@ test('E2E-038','positive','Platform / opt-in & accessibility','Default no worker
 test('E2E-039','positive','Offline / saved workspace','Explicit static shell preparation; offline full reload, recovery, navigation and existing data retention',async h=>{
  await h.seed();await h.budget();await h.ready();await cueEnable(h);const raw=await h.raw(),meta=await h.page.evaluate(k=>localStorage.getItem(k),UI);
  await preparePlatform(h);
- const {base,names,urls}=await offlineCache(h);assert.ok(base.endsWith('/travel-companion-prototype/'));assert.deepEqual(names,[cachePrefix+base+':pr021d5']);assert.equal(urls.length,10);assert.ok(urls.every(u=>u.startsWith(base)));assert.ok(urls.some(u=>u.endsWith('/index.html')));
+ const {base,names,urls}=await offlineCache(h);assert.ok(base.endsWith('/travel-companion-prototype/'));assert.deepEqual(names,[cachePrefix+base+':pr022b1']);assert.equal(urls.length,10);assert.ok(urls.every(u=>u.startsWith(base)));assert.ok(urls.some(u=>u.endsWith('/index.html')));
  assert.ok(urls.every(u=>!/pdf-import|vendor|api\/|backup|private/i.test(u)));
  assert.equal(await h.raw(),raw);assert.equal(await h.page.evaluate(k=>localStorage.getItem(k),UI),meta);
  await closePlatform(h);
  // Browsers may report online while a navigation actually falls back to cache.
  await h.page.addInitScript(()=>Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true}));
  await h.page.context().setOffline(true);
- await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').waitFor();assert.match(await h.txt(),/Pilot release PR-021D\.5/);
+ await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').waitFor();assert.match(await h.txt(),/Pilot release PR-022B\.1/);
  assert.equal(await h.page.evaluate(()=>navigator.onLine),true);
  assert.equal(await h.page.locator('html').getAttribute('data-offline-shell'),'true');
  await h.page.locator('#platformConnectivity').waitFor({state:'visible'});
@@ -468,6 +468,31 @@ test('E2E-076','positive','Pilot exercise / PDF-budget','Fictional PDF review, p
  assert.match(await primary.innerText(),/Estimated trip cost[\s\S]*18,500\.00/);assert.match(await primary.innerText(),/Estimated amount to pay[\s\S]*14,500\.00/);
  await openTransport(h);assert.match(await h.main.locator('.budget-category--transport').innerText(),/Outstanding estimate INR\s*6,500\.00/);
  const raw=await h.raw();await h.nav('explore');assert.equal(await h.main.locator('.budget-summary').count(),0);await h.page.reload();await h.act('entryRecover').click();await h.openBudget();assert.match(await primary.innerText(),/18,500\.00/);assert.equal(await h.raw(),raw);
+});
+
+/* PR-022B.1: phone lifecycle acceptance, using only fictional data. */
+function pastJourneyFixture(){const f=fixture();f.trip.startDate='2027-01-05';f.trip.endDate='2027-01-10';f.activities[0].dayDate='2027-01-05';f.activities[0].status='Completed';return f;}
+test('E2E-077','positive','TC-001 / Returning Home','My journeys is collapsed on return; keyboard expansion and direct history work at phone and desktop widths',async h=>{
+ const raw=await h.seed();for(const width of [320,390,768,1280]){await h.page.setViewportSize({width,height:820});await h.nav('home');const detail=h.main.locator('.journey-hub > details');assert.equal(await detail.getAttribute('open'),null);const summary=detail.locator('summary');await summary.scrollIntoViewIfNeeded();await summary.focus();await h.page.keyboard.press('Enter');assert.notEqual(await detail.getAttribute('open'),null);assert.equal(await detail.locator('.journey-category').count(),1);assert.equal(await h.act('openJourneys').isVisible(),true);await h.nav('trip');await h.nav('home');assert.equal(await detail.getAttribute('open'),null);assert.equal(await h.main.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true,'Home horizontal overflow at '+width);}
+ await h.act('openJourneys').click();assert.match(await h.txt(),/QA Goa/);assert.equal(await h.raw(),raw);
+});
+test('E2E-078','positive','TC-003 / Post-trip review','No ended-journey hero; review cue appears through day seven, expires on day eight, saved history remains',async h=>{
+ await h.page.setViewportSize({width:390,height:820});const raw=await h.seed(pastJourneyFixture());assert.equal(await h.main.locator('.journey-hero').count(),0);assert.match(await h.txt(),/How was your trip\?/);await h.act('reviewJourney','-1').click();assert.equal(await h.page.locator('#retroTrip').inputValue(),'qa-trip');
+ await h.page.clock.setFixedTime(new Date('2027-01-17T04:45:00Z'));await h.nav('home');assert.match(await h.txt(),/How was your trip\?/);await h.page.clock.setFixedTime(new Date('2027-01-18T04:45:00Z'));await h.nav('trip');await h.nav('home');assert.doesNotMatch(await h.txt(),/How was your trip\?/);await h.act('openJourneys').click();await h.act('selectJourneyCategory','past').click();await h.act('viewJourney','-1').click();assert.match(await h.txt(),/QA Goa/);assert.equal(await h.act('reviewJourney','-1').isVisible(),true);assert.equal(await h.raw(),raw);
+});
+test('E2E-079','negative','TC-004 / Past itinerary','Day and all-days view hide routine mutations, while budget and deliberate historical correction stay accessible',async h=>{
+ await h.page.setViewportSize({width:390,height:820});const raw=await h.seed(pastJourneyFixture());await h.nav('trip');await h.page.locator('#daySelect').selectOption('0');assert.match(await h.txt(),/Past journey/);assert.match(await h.txt(),/Hotel check-in/);for(const a of ['openManualForDay','openPlanBSlot','setActivityDone','deleteActivityByIndex','editActivityByIndex','generateItinerary'])assert.equal(await h.main.locator('[data-action="'+a+'"]').count(),0,a);
+ await h.main.locator('.activity-options summary').click();assert.equal(await h.act('historicalCorrectOutcome','0').isVisible(),true);await h.dialog('prompt',/Correct actual outcome/,false,()=>h.act('historicalCorrectOutcome','0').click());assert.equal(await h.raw(),raw);await h.act('setTripView','overview').click();assert.equal(await h.main.locator('[data-action="openItineraryOptimizer"]').count(),0);await h.act('setTripView','settings').click();assert.equal(await h.act('historicalCorrectDetails').isVisible(),true);await h.dialog('confirm',/Correct saved trip details/,false,()=>h.act('historicalCorrectDetails').click());assert.equal(await h.page.locator('#tripName').count(),0);await h.act('budgetOpen').click();assert.match(await h.txt(),/Trip budget/);assert.equal(await h.raw(),raw);
+});
+test('E2E-080','positive','TC-002 / Journey priorities','Create explicit link, retain after reload and separate past journey task from recurring commitment',async h=>{
+ await h.page.setViewportSize({width:390,height:820});await h.seed();await h.nav('priorities');await h.act('priorityNew').click();await h.fill({priorityTitle:'QA journey-only task',priorityDate:'2027-01-10'});await h.sel({priorityRecurrence:'once',priorityJourney:'qa-trip'});await h.btn('Save priority').click();const before=await h.saved();assert.equal(before.priorities.at(-1).journeyId,'qa-trip');assert.equal(before.priorities.at(-1).travelRelevant,true);assert.equal(Object.hasOwn(before.priorities[0],'journeyId'),false);
+ await h.page.clock.setFixedTime(new Date('2027-01-13T04:45:00Z'));await h.page.reload();await h.act('entryRecover').click();await h.nav('priorities');assert.match(await h.txt(),/Past journey priorities \(1\)/);assert.match(await h.txt(),/Active priorities \(1\)/);const details=h.main.locator('details').filter({has:h.main.getByText('Past journey priorities (1) · 1 to review',{exact:true})}).first();await details.locator('summary').first().click();assert.match(await details.innerText(),/QA journey-only task/);assert.match(await details.innerText(),/QA Goa/);await h.act('openPriorityToday').click();assert.doesNotMatch(await h.txt(),/QA journey-only task/);assert.match(await h.txt(),/QA family call/);assert.deepEqual(await h.saved(),before);
+});
+test('E2E-081','positive','TC-004 / Create new after past','Cancel new trip retains original; confirm creates new workspace and archives previous records without loss',async h=>{
+ const f=pastJourneyFixture();await h.seed(f);const raw=await h.raw();await h.dialog('confirm',/Start a new trip/,false,()=>h.act('chooseIntent','plan').click());assert.equal(await h.raw(),raw);await h.dialog('confirm',/Start a new trip/,true,()=>h.act('chooseIntent','plan').click());const saved=await h.saved();assert.equal(saved.tripArchive.length,1);assert.equal(saved.tripArchive[0].trip.id,f.trip.id);assert.deepEqual(saved.tripArchive[0].activities,f.activities);assert.deepEqual(saved.priorities,f.priorities);assert.equal(saved.activities.length,0);assert.equal(await h.page.locator('#tripName').isVisible(),true);
+});
+test('E2E-082','positive','TC-001–004 / Offline recovery','New public shell retains saved journey and linked history offline, with read-only itinerary and compact home',async h=>{
+ const f=pastJourneyFixture();f.priorities.push({...f.priorities[0],id:'priority-trip',title:'QA historical commitment',recurrence:'once',journeyId:'qa-trip',dueDate:'2027-01-09'});const raw=await h.seed(f);await preparePlatform(h);await closePlatform(h);await h.page.context().setOffline(true);await h.page.reload({waitUntil:'domcontentloaded'});await h.act('entryRecover').click();assert.equal(await h.page.locator('html').getAttribute('data-offline-shell'),'true');assert.equal(await h.main.locator('.journey-hub > details').getAttribute('open'),null);assert.equal(await h.main.locator('.journey-hero').count(),0);await h.nav('trip');assert.match(await h.txt(),/Past journey/);assert.equal(await h.main.locator('[data-action="openManualForDay"]').count(),0);await h.nav('priorities');assert.match(await h.txt(),/Past journey priorities \(1\)/);assert.equal(await h.raw(),raw);await h.page.context().setOffline(false);await h.page.reload();await h.act('entryRecover').click();assert.equal(await h.raw(),raw);
 });
 
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}
