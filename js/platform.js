@@ -2,7 +2,7 @@
  * No reads/writes of trip records, account sessions or UI preference storage. */
 (() => {
  'use strict';
- const RELEASE = 'pr022b3';
+ const RELEASE = 'pr022b4';
  const scope = new URL('./', location.href).href;
  const workerURL = new URL('sw.js', scope).href;
  const prefix = 'travel-companion-public-shell:' + scope + ':';
