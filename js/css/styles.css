@@ -645,3 +645,18 @@ html[data-theme="dark"] .home-task-groups .journey-hub{--home-tint:#263a53;--hom
 .home-task-groups>.journey-hub>.btn{justify-self:end;min-height:44px}
 @media(max-width:360px){.home-task-groups>.card>details>summary.home-group-summary{grid-template-columns:36px minmax(0,1fr) 14px;gap:9px;padding:10px}.home-group-icon{width:36px;height:36px}.home-group-content{padding:10px}}
 @media(forced-colors:active){.home-task-groups>.card>details>summary.home-group-summary{border:1px solid ButtonText}.home-group-icon{border:1px solid ButtonText}}
+
+/* PR-022B.4: priority journey above planning; compact, locally derived activity preview. */
+.home-task-groups>.home-current-journey{min-width:0;overflow-wrap:anywhere;margin:0}
+.home-task-groups .home-current-journey .home-hero-status{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.home-hero-status small,.home-selected-note{color:#e7f4f0;font-size:.85em;font-weight:600}
+.home-task-groups .home-next-preview{display:grid;gap:3px;margin:8px 0;padding:9px 10px;border-radius:10px;background:#e5f2ec;color:#174b3d;min-width:0;overflow-wrap:anywhere;line-height:1.28}
+.home-next-preview small,.home-next-preview span{font-size:.82em;line-height:1.3;color:#285b4d}
+.home-next-preview .home-activity-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.home-task-groups .home-hero-action-text{font-size:.88em;margin:4px 0;color:#e7f4f0;font-weight:600}
+.home-task-groups .home-current-journey .home-hero-actions{gap:7px;margin-top:7px;flex-wrap:wrap}
+.home-hero-actions>.btn{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.trip-stage-note{margin:8px 0;color:var(--muted);overflow-wrap:anywhere}
+.home-task-groups>#proactiveRegion{min-width:0}
+.home-task-groups>#proactiveRegion .journey-focus{margin:0}
+@media(max-width:400px){.home-task-groups .home-current-journey{padding:12px}.home-hero-actions>.btn{flex:1 1 auto}}
