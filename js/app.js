@@ -1437,7 +1437,7 @@ function journeyPanel(compact='',expanded=''){
   const first=sortJourneys(entries,key)[0];
   return `<button class="journey-category" data-action="selectJourneyCategory" data-arg="${key}"><span class="row"><b>${title}</b><span class="tag">${counts[key]}</span></span><small>${first?esc(first.trip.name||first.trip.destination||'Untitled trip'):'No trips yet'}</small><span class="journey-link">View ${key==='past'?'history':'trips'} ›</span></button>`;
  }).join(''):'';
- return `<section class="card journey-hub">${compact}<details><summary>My journeys · ${personal?entries.length+' saved':demoMode?'practice only':'temporary only'}</summary>${expanded}${personal?(entries.length?'<div class="journey-grid">'+categories+'</div>':'<p class="muted">No trips planned yet.</p>'):''}</details>${personal?'<button class="btn" data-action="openJourneys">View all</button>':''}${personal?recentJourneyCue():''}</section>`;
+ return `<section class="card journey-hub">${compact}<details>${homeGroupSummary('My journeys · '+(personal?entries.length+' saved':demoMode?'practice only':'temporary only'),'⌖',personal?'Current, upcoming and past trips':demoMode?'Practice journey only':'Temporary session only')}<div class="home-group-content">${expanded}${personal?(entries.length?'<div class="journey-grid">'+categories+'</div>':'<p class="muted">No trips planned yet.</p>'):''}</div></details>${personal?'<button class="btn" data-action="openJourneys">View all</button>':''}${personal?recentJourneyCue():''}</section>`;
 }
 function homeRecommendations(){
  if(demoMode||temporaryMode||!establishedUser())return '';
@@ -1550,17 +1550,20 @@ function pageJourneys(){
 function sampleOptions(allowDismiss=false){
  return `<details class="card"><summary>More sample journeys</summary><div class="row"><button class="btn" data-action="chooseSample" data-arg="jaipur">Jaipur</button><button class="btn" data-action="chooseSample" data-arg="lonavala">Lonavala</button></div><p class="muted">Practice changes are never saved to your personal journeys.</p></details>${allowDismiss?'<button class="text-control" data-action="dismissSamples">Hide sample journeys</button>':''}`;
 }
-/* PR-022B.2: Home has three task groups. Only the current journey's
+/* PR-022B.3: Home has three task groups. Only the current journey's
    essential action and optional recent review stay visible outside disclosure.
    Rendering and expanding are read-only; original action guards remain. */
+function homeGroupSummary(title,icon,description){
+ return `<summary class="home-group-summary"><span class="home-group-icon" aria-hidden="true">${icon}</span><span class="home-group-name"><span>${esc(title)}</span><small>${esc(description)}</small></span><span class="home-group-chevron" aria-hidden="true"></span></summary>`;
+}
 function homePlanPanel(){
  const sample=showSampleChoices(),first=!establishedUser()&&!demoMode;
  const choices=[['plan','▣','Create a new trip','Plan a new trip or import a PDF itinerary'],['travel','⌖','I’m already travelling','Set your current journey'],['explore','✦','Explore destinations','Get ideas for your next trip'],...(sample?[['sample','▷','Try a sample trip','North Goa · practise without touching your own data']]:[['help','?','Ask Companion','Get practical help with travel plans']])];
- return `<section class="card home-plan"><details ${first?'open':''}><summary>Plan your next journey</summary>${first?'<p class="muted">No trips planned yet. Start planning a new trip.</p>':''}<div class="intent-grid">${choices.map(([key,icon,name,description])=>`<button class="intent-card" data-action="chooseIntent" data-arg="${key}"><span class="quick-icon" aria-hidden="true">${icon}</span><span><b>${name}</b><small>${description}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div>${sample?sampleOptions(true):''}${homeRecommendations()}</details></section>`;
+ return `<section class="card home-plan"><details>${homeGroupSummary('Plan your next journey','✦','New trips, PDF import and inspiration')}<div class="home-group-content">${first?'<p class="muted">No trips planned yet. Start planning a new trip.</p>':''}<div class="intent-grid">${choices.map(([key,icon,name,description])=>`<button class="intent-card" data-action="chooseIntent" data-arg="${key}"><span class="quick-icon" aria-hidden="true">${icon}</span><span><b>${name}</b><small>${description}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div>${sample?sampleOptions(true):''}${homeRecommendations()}</div></details></section>`;
 }
 function homePriorityPanel(){
  const card=priorityHomeCard(),m=priorityTodayAvailable()?priorityTodayModel():null;
- return `<section class="card home-priorities"><details><summary>My Priorities${m?' · '+m.visible.length+' visible today':''}</summary>${card||'<p class="muted">My Priorities stays in the device-local guest workspace. Open My Priorities for access information.</p><button class="btn" data-action="go" data-arg="priorities">My Priorities →</button>'}</details></section>`;
+ return `<section class="card home-priorities"><details>${homeGroupSummary('My Priorities'+(m?' · '+m.visible.length+' visible today':''),'✓','Reminders and personal commitments')}<div class="home-group-content">${card||'<p class="muted">My Priorities stays in the device-local guest workspace. Open My Priorities for access information.</p><button class="btn" data-action="go" data-arg="priorities">My Priorities →</button>'}</div></details></section>`;
 }
 function pageHome(){
  const has=tripHasContent(state.trip,state.activities),historical=has&&journeyReadOnly(),stage=tripStage(),active=has&&!historical&&journeyStatus(state.trip)==='active',today=todayModel();
@@ -4117,7 +4120,7 @@ function pageReadiness(){
  '<p class="footer">Readiness stays with this trip. Guest records stay on-device; account records are saved only by the existing explicit private-account workflow when configured. No group data sharing. Do not enter sensitive personal details.</p></section>';
 }
 
-const APP_RELEASE='PR-022B.2';
+const APP_RELEASE='PR-022B.3';
 const PILOT_KINDS=Object.freeze({issue:'App issue',suggestion:'Feature suggestion',correction:'Destination information correction',feedback:'General feedback'});
 const PILOT_SCREENS=Object.freeze({today:'Today dashboard',home:'Home',trip:'My trip',explore:'Explore / destination guide',help:'Ask Companion',review:'Trip review',memory:'My travel preferences',priorities:'My Priorities',feedback:'Improve this app',journeys:'My journeys',privacy:'Privacy & Security',account:'My account',pilot:'Pilot help & reports',other:'Other / not sure'});
 const PILOT_DEVICES=Object.freeze({'':'Not provided',android:'Android phone/tablet',ios:'iPhone / iPad',desktop:'Desktop / laptop',other:'Other'});
@@ -4821,7 +4824,7 @@ async function pdfImportFile(file){
  if(!Number.isInteger(file.size)||file.size<8||file.size>PDF_IMPORT_LIMIT||!(/\.pdf$/i.test(file.name||''))){d.error=pdfImportError(Error('file-limit'));pdfImportRender();return false;}
  d.loading=true;d.error='';d.controller=new AbortController();pdfImportRender();
  let loaderReady=false;
- try{const module=await import('./pdf-import.mjs?v=pr022b2');loaderReady=true;const r=await module.extractPdf(file,d.controller.signal);
+ try{const module=await import('./pdf-import.mjs?v=pr022b3');loaderReady=true;const r=await module.extractPdf(file,d.controller.signal);
   if(pdfImportDraft!==d||!pdfImportAvailable())return false;
   d.result=r;d.manualAllocation=false;d.loading=false;d.controller=null;pdfImportRender();document.getElementById('pdfTripName')?.focus?.();return true;
  }catch(e){if(pdfImportDraft!==d||!pdfImportAvailable())return false;d.error=!loaderReady||e?.message==='parser-load-unavailable'?'The local PDF reader files could not load. Reconnect and retry; reopen the app online if needed. Existing trips remain unchanged.':pdfImportError(e);d.loading=false;d.controller=null;pdfImportRender();return false;}

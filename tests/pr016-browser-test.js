@@ -10,7 +10,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await page.exposeFunction('reportPolicy',m=>policy.push(m));await page.addInitScript(()=>document.addEventListener('securitypolicyviolation',e=>window.reportPolicy(e.violatedDirective)));
   await page.goto(base);
   const main=page.locator('#content');
-  await main.locator('[data-action=entryGuest]').click();await main.getByRole('button',{name:/Try a sample trip/}).click();
+  await main.locator('[data-action=entryGuest]').click();if(await main.locator('.home-plan > details:not([open])').count())await main.locator('.home-plan > details > summary').click();await main.getByRole('button',{name:/Try a sample trip/}).click();
   await page.locator('#sideNav [data-page=trip]').click();await main.getByRole('button',{name:'All days',exact:true}).click();
   assert.match(await main.innerText(),/1 activity · 0 done/);assert.doesNotMatch(await main.innerText(),/1 activities ·/);
   await page.locator('#sideNav summary').filter({hasText:'More options'}).click();await page.locator('#sideNav [data-page=privacy]').click();
@@ -21,7 +21,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   }
   page.once('dialog',d=>d.accept());await main.getByRole('button',{name:'Exit sample',exact:true}).click();
   assert.match(await main.innerText(),/Welcome, traveller/);assert.equal(await page.evaluate(k=>localStorage.getItem(k),K),null);
-  assert.match(await main.innerText(),/Pilot release PR-022B\.2/);
+  assert.match(await main.innerText(),/Pilot release PR-022B\.3/);
   assert.deepEqual(errors,[]);assert.deepEqual(network,[]);assert.deepEqual(policy,[]);console.log('PR-016 local browser acceptance passed.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

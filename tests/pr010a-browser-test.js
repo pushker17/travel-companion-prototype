@@ -41,7 +41,7 @@ async function continueGuest(page){
   await continueGuest(page);await page.getByRole('heading',{name:'Welcome, traveller!'}).waitFor();
   assert.equal(await page.locator('.mobilebar').isVisible(),true);
   assert.equal(await page.evaluate(k=>localStorage.getItem(k),K),null);
-  await page.locator('[data-action=chooseIntent][data-arg=plan]').click();await page.locator('#tripName').waitFor({state:'visible'});
+  if(await page.locator('.home-plan > details:not([open])').count())await page.locator('.home-plan > details > summary').click();await page.locator('[data-action=chooseIntent][data-arg=plan]').click();await page.locator('#tripName').waitFor({state:'visible'});
   const sample={schemaVersion:1,trip:{id:'test-guest',name:'Guest sample trip',destination:'Goa'},activities:[],savedPlaces:[],issues:[],retrospectives:[],memories:[],feedback:[],tripArchive:[{trip:{id:'old-trip',name:'Earlier trip',destination:'Goa',startDate:'2020-01-01',endDate:'2020-01-02'},activities:[]}]};
   await page.evaluate(([k,value])=>localStorage.setItem(k,JSON.stringify(value)),[K,sample]);await page.reload();await page.getByRole('heading',{name:'Your journey starts here.'}).waitFor();
   assert.doesNotMatch(await landing.innerText(),/Guest sample trip|Earlier trip/);

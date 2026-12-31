@@ -615,3 +615,33 @@ html[data-theme="dark"] .budget-negative,html[data-theme="dark"] .budget-alert{c
 .home-task-groups .journey-hub:has(>.journey-context){padding:0;border:0;background:transparent;box-shadow:none}
 .home-task-groups .journey-hub:has(>.journey-context)>details{background:var(--white);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
 .home-task-groups .home-priorities .ux-overview{margin:0;padding:0;border:0;box-shadow:none;background:transparent}
+
+/* PR-022B.3 — three accessible, compact Home disclosure headers.
+   Colour is a redundant visual cue; text and native details retain semantics.
+   No new media, resources, scripts, animations or persistent UI state. */
+.home-task-groups .home-plan{--home-tint:#e8f7f1;--home-tint-end:#c9eee1;--home-edge:#a5d9ca;--home-title:#154b43;--home-sub:#285d53;--home-icon-bg:#176c60;--home-icon-fg:#fff}
+.home-task-groups .home-priorities{--home-tint:#fff4df;--home-tint-end:#fae5b6;--home-edge:#e3ca91;--home-title:#67420a;--home-sub:#74521d;--home-icon-bg:#966116;--home-icon-fg:#fff}
+.home-task-groups .journey-hub{--home-tint:#eaf2ff;--home-tint-end:#d4e4fc;--home-edge:#b5cbee;--home-title:#244978;--home-sub:#38577e;--home-icon-bg:#335f9a;--home-icon-fg:#fff}
+html[data-theme="dark"] .home-task-groups .home-plan{--home-tint:#203b3a;--home-tint-end:#254d45;--home-edge:#497f72;--home-title:#def8ef;--home-sub:#c0e2d7;--home-icon-bg:#9bd9c6;--home-icon-fg:#153e35}
+html[data-theme="dark"] .home-task-groups .home-priorities{--home-tint:#433728;--home-tint-end:#52432d;--home-edge:#987c4a;--home-title:#fff0cf;--home-sub:#e8d3ab;--home-icon-bg:#efcb82;--home-icon-fg:#513608}
+html[data-theme="dark"] .home-task-groups .journey-hub{--home-tint:#263a53;--home-tint-end:#304b68;--home-edge:#577ca9;--home-title:#e8f1ff;--home-sub:#c8dbf5;--home-icon-bg:#a7c7f0;--home-icon-fg:#213e67}
+.home-task-groups{gap:10px}
+.home-task-groups>.card,.home-task-groups>.journey-hub:has(>.journey-context){padding:0;border:0;background:transparent;box-shadow:none}
+.home-task-groups>.card>details,.home-task-groups>.journey-hub:has(>.journey-context)>details{min-width:0;margin:0;padding:0;border:1px solid var(--home-edge);border-radius:16px;background:var(--white);box-shadow:0 4px 12px #123f490b}
+.home-task-groups>.card>details>summary.home-group-summary{display:grid;grid-template-columns:40px minmax(0,1fr) 18px;align-items:center;gap:12px;min-height:68px;padding:11px 13px;margin:0;border:0;border-radius:15px;list-style:none;color:var(--home-title);background:linear-gradient(110deg,var(--home-tint),var(--home-tint-end));cursor:pointer;line-height:1.25;overflow-wrap:anywhere}
+.home-task-groups summary.home-group-summary::-webkit-details-marker{display:none}
+.home-task-groups summary.home-group-summary::marker{content:''}
+.home-task-groups>.card>details[open]>summary.home-group-summary{border-radius:15px 15px 0 0;border-bottom:1px solid var(--home-edge);margin:0}
+.home-task-groups>.card>details>summary.home-group-summary:focus-visible{outline:3px solid var(--focus);outline-offset:3px;border-radius:15px}
+.home-group-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--home-icon-bg);color:var(--home-icon-fg);font-size:23px;font-weight:800;line-height:1}
+.home-group-name{min-width:0;font-size:1.07em;font-weight:800}
+.home-group-name small{display:block;margin-top:4px;color:var(--home-sub);font-size:.77em;font-weight:550;line-height:1.35}
+.home-group-chevron{width:10px;height:10px;justify-self:center;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin-top:-5px}
+.home-task-groups details[open]>summary .home-group-chevron{transform:rotate(225deg);margin-top:5px}
+.home-group-content{padding:12px;min-width:0}
+.home-group-content>*:first-child{margin-top:0}
+.home-group-content>*:last-child{margin-bottom:0}
+.home-task-groups>.journey-hub{gap:10px}
+.home-task-groups>.journey-hub>.btn{justify-self:end;min-height:44px}
+@media(max-width:360px){.home-task-groups>.card>details>summary.home-group-summary{grid-template-columns:36px minmax(0,1fr) 14px;gap:9px;padding:10px}.home-group-icon{width:36px;height:36px}.home-group-content{padding:10px}}
+@media(forced-colors:active){.home-task-groups>.card>details>summary.home-group-summary{border:1px solid ButtonText}.home-group-icon{border:1px solid ButtonText}}

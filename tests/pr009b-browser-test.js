@@ -19,7 +19,7 @@ async function continueGuest(page){
   await page.goto(process.env.BASE_URL||'http://127.0.0.1:8765');await continueGuest(page);
   await page.getByRole('heading',{name:'Welcome, traveller!'}).waitFor();
   assert.equal(await bytes(),null);
-  await page.getByRole('button',{name:/Try a sample trip/}).click();
+  if(await page.locator('.home-plan > details:not([open])').count())await page.locator('.home-plan > details > summary').click();await page.getByRole('button',{name:/Try a sample trip/}).click();
   assert.match(await page.locator('.sample-banner').innerText(),/temporary/);
   await nav('trip');assert.equal(await page.locator('#focusedDay').count(),1);
   await page.locator('#daySelect').selectOption('1');
@@ -31,7 +31,7 @@ async function continueGuest(page){
   await button('Next →').click();await page.getByRole('heading',{name:'Plan one day at a time'}).waitFor();
   await button('Pause').click();await page.reload();await continueGuest(page);await button('Resume guided tour').click();assert.match(await page.locator('.coach').innerText(),/2 of 6/);await button('Skip tour').click();
   assert.equal(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).tourStatus,U),'skipped');
-  await nav('home');await page.locator('[data-action=chooseIntent][data-arg=plan]').click();
+  await nav('home');if(await page.locator('.home-plan > details:not([open])').count())await page.locator('.home-plan > details > summary').click();await page.locator('[data-action=chooseIntent][data-arg=plan]').click();
   await page.locator('#tripName').fill('Real family trip');await page.locator('#tripDestination').fill('Goa');
   await page.locator('#tripStartDate').fill('2027-01-10');await page.locator('#tripEndDate').fill('2027-02-09');await button('Save trip preferences →').click();
   await button('Day view').click();assert.equal(await page.locator('#daySelect option').count(),31);
@@ -54,7 +54,7 @@ async function continueGuest(page){
   await button('Next →').click();await page.locator('#fbMissing').fill('Make it easy to find my itinerary.');await page.locator('#fbUse').selectOption('Definitely');
   await page.getByRole('button',{name:'Help and application tour'}).click();assert.equal(await page.locator('#helpCenter').evaluate(el=>el.open),true);await page.keyboard.press('Escape');assert.equal(await page.locator('#fbMissing').inputValue(),'Make it easy to find my itinerary.');
   await button('Save feedback on this device').click();assert.match(await page.locator('#feedbackMessage').innerText(),/Feedback saved/);
-  const real=await bytes();await nav('home');await button('Try a sample trip').click();await nav('trip');await page.locator('#daySelect').selectOption('1');await page.locator('#focusedDay .activity').first().getByRole('button',{name:'Done',exact:true}).click();
+  const real=await bytes();await nav('home');if(await page.locator('.home-plan > details:not([open])').count())await page.locator('.home-plan > details > summary').click();await button('Try a sample trip').click();await nav('trip');await page.locator('#daySelect').selectOption('1');await page.locator('#focusedDay .activity').first().getByRole('button',{name:'Done',exact:true}).click();
   assert.equal(await bytes(),real);await button('Exit sample').click();assert.equal(await bytes(),real);assert.match(await page.locator('#content').innerText(),/Real family trip/);
   for(const width of [320,390,768,1440]){
    await page.setViewportSize({width,height:844});
