@@ -18,7 +18,7 @@ const boot=new Function('vm','app','globals',source.slice(source.indexOf('functi
   html.replace('data-discovery-origin=""','data-discovery-origin="https://broker.example.test"'),
   html.replace('<meta name="referrer" content="no-referrer">',''),
   html.replace('</head>','<meta http-equiv="Content-Security-Policy" content="default-src *"></head>'),
-  html.replace('js/app.js?v=pr021d5','https://invalid.example/app.js'),
+  html.replace('js/app.js?v=pr022b1','https://invalid.example/app.js'),
   html.replace('<body>','<body onload="x()">')
  ])assert.throws(()=>checkPublicConfig(bad,config));
  assert.throws(()=>checkPublicConfig(html,config.replace("publishableKey: ''","publishableKey: 'synthetic_invalid_secret'")));
@@ -73,6 +73,6 @@ const boot=new Function('vm','app','globals',source.slice(source.indexOf('functi
  let finish;pending=new Promise(resolve=>finish=resolve);const aborted=r("discoveryRequest({op:'details',id:'hotel_id'},'details')");
  r("go('privacy')");finish(Response.json({provider:'Google Maps',checkedAt:'2026-12-28T09:00:00Z',items:next}));assert.equal(await aborted,false);assert.equal(r('discovery.items.length'),0);assert.equal(r('discovery.code'),'');
  r("go('home');enterSample();go('privacy')");assert.match(b.html,/Connected services · paused/);assert.equal(b.storage[K],raw);r('exitSample()');assert.equal(b.storage[K],raw);
- assert.equal(r('APP_RELEASE'),'PR-021D.5');
+ assert.equal(r('APP_RELEASE'),'PR-022B.1');
  console.log('PR-016 UI/config: offline and configured readiness (no probes), strict outgoing scope and response IDs, stale/session isolation, zero saved-data changes, 0/1/many activity labels and CSP/asset parity passed.');
 })().catch(e=>{console.error(e);process.exitCode=1});
