@@ -235,7 +235,7 @@ test('INT-087','positive','Simplified Home / Today','Highest opted-in cue is fir
  b.r("state.activities.push({id:'qa-next',title:'QA lunch',status:'Planned',dayDate:'2027-01-11',startTime:'12:00',durationMinutes:60,category:'food'})");
  // Simulated view fixture is read-only; record baseline remains unchanged.
  const raw=b.raw(),writes=b.writes.length;
- b.r("go('home')");assert.ok(b.html.indexOf('class="card journey-focus"')<b.html.indexOf('class="journey-context"'));assert.ok(b.html.indexOf('class="today-home-next"')<b.html.indexOf('class="panel trip-hero guided-hero journey-hero"'),'Active day action must precede trip hero');assert.match(b.html,/Resume my trip/);assert.match(b.html,/Review overdue commitments/);assert.match(b.html,/Other reminders/);assert.match(b.html,/QA lunch/);
+ b.r("go('home')");assert.ok(b.html.indexOf('class="card journey-focus"')<b.html.indexOf('class="journey-context"'));assert.ok(b.html.indexOf('class="today-home-next"')<b.html.indexOf('class="panel trip-hero guided-hero journey-hero home-current-journey"'),'Active day action must precede trip hero');assert.match(b.html,/Resume my trip/);assert.match(b.html,/Review overdue commitments/);assert.match(b.html,/Other reminders/);assert.match(b.html,/QA lunch/);
  b.r("openToday()");assert.ok(b.html.indexOf('class="card today-next"')<b.html.indexOf('Daily agenda</h3>'));assert.match(b.html,/Today at a glance &amp; progress/);assert.doesNotMatch(b.html,/QA private note/);
  assert.equal(b.raw(),raw);assert.equal(b.writes.length,writes);assert.equal(b.calls.length,0);
 });
@@ -475,7 +475,7 @@ test('INT-154','positive','Budget consolidation / intelligence','Existing compan
 const pilotFields={pilotKind:'issue',pilotScreen:'trip',pilotDevice:'android',pilotSeverity:'major',pilotSummary:'QA pilot task',pilotDetails:'A synthetic navigation observation',pilotExpected:'Show the existing trip',pilotPlace:'',pilotEvidence:''};
 test('INT-155','positive','Pilot readiness','Explicit preview reports only chosen synthetic fields and never writes or transmits saved trip data',()=>{
  const b=good(),raw=b.raw();assert.equal(b.act('openPilot','issue'),true);b.put(pilotFields);assert.equal(b.r('previewPilot()'),true);
- const report=b.r('pilotPreview');assert.match(report,/Release: PR-022B\.1/);assert.match(report,/A synthetic navigation observation/);assert.doesNotMatch(report,/QA Goa|qa-trip|QA private note|QA saved place/);assert.equal(b.raw(),raw);assert.equal(b.calls.length,0);assert.match(b.html,/Nothing has been sent/);
+ const report=b.r('pilotPreview');assert.match(report,/Release: PR-022B\.2/);assert.match(report,/A synthetic navigation observation/);assert.doesNotMatch(report,/QA Goa|qa-trip|QA private note|QA saved place/);assert.equal(b.raw(),raw);assert.equal(b.calls.length,0);assert.match(b.html,/Nothing has been sent/);
 });
 test('INT-156','negative','Pilot readiness','A previously reviewed report becomes invalid after a field edit and rejected input cannot be handed off',()=>{
  const b=good(),raw=b.raw();b.act('openPilot','issue');b.put(pilotFields);assert.equal(b.r('previewPilot()'),true);
@@ -501,8 +501,8 @@ test('INT-160','positive','Pilot readiness / offline guidance','Help and pilot g
 const pastFixture=()=>{const f=fixture();f.trip.startDate='2027-01-05';f.trip.endDate='2027-01-10';f.activities[0].dayDate='2027-01-05';f.activities[0].status='Completed';return f;};
 const linkedPriority=(id,journeyId,extras={})=>({...fixture().priorities[0],id,title:'QA '+id,recurrence:'once',dueDate:'2027-01-10',journeyId,...extras});
 test('INT-161','positive','TC-001 / Home','Returning Home collapses nonempty journey categories and retains direct View all without writing travel records',()=>{
- const b=good(),raw=b.raw();assert.match(b.html,/class="card journey-hub"><details><summary>My journeys · 1 saved/);assert.match(b.html,/data-action="openJourneys"/);assert.doesNotMatch(b.html,/class="journey-category" data-action="selectJourneyCategory" data-arg="planning"/);
- b.r("go('trip');go('home')");assert.match(b.html,/journey-hub"><details><summary>/);b.r('openJourneys()');assert.match(b.html,/QA Goa/);assert.equal(b.raw(),raw);
+ const b=good(),raw=b.raw();assert.match(b.html,/<details><summary>My journeys · 1 saved/);assert.match(b.html,/data-action="openJourneys"/);assert.doesNotMatch(b.html,/class="journey-category" data-action="selectJourneyCategory" data-arg="planning"/);
+ b.r("go('trip');go('home')");assert.match(b.html,/<details><summary>My journeys/);b.r('openJourneys()');assert.match(b.html,/QA Goa/);assert.equal(b.raw(),raw);
 });
 test('INT-162','positive','TC-003 / Review window','Past hero removed; one compact review cue through day seven, none on day eight; history remains',()=>{
  const f=pastFixture(),b=boot(JSON.stringify(f));b.recover();const raw=b.raw();assert.doesNotMatch(b.html,/class="panel trip-hero|After your trip/);assert.match(b.html,/How was your trip\?/);assert.match(b.html,/data-action="reviewJourney" data-arg="-1"/);
@@ -541,6 +541,42 @@ test('INT-169','positive','TC-002 / Isolation','Other-trip and orphan associatio
 test('INT-170','negative','TC-004 / Rollover and storage','Planning action opened on final day fails safely after midnight; no data loss on storage failure during correction',()=>{
  const b=good(),raw=b.raw();b.clock('2027-01-12T23:59:00');b.r("go('trip');setTripView('settings');setSettingsTab('manual')");b.put(activityFields);b.clock('2027-01-13T00:00:00');assert.equal(b.r('addPlannedActivity()'),false);assert.equal(b.raw(),raw);
  const c=boot(JSON.stringify(pastFixture()),{prompt:()=> 'Skipped'});c.recover();c.r("go('trip');jumpToDay(0)");const initial=c.raw();c.fail(true);assert.equal(c.r('historicalCorrectOutcome(0)'),false);assert.equal(c.raw(),initial);assert.equal(c.r('state.activities[0].status'),'Completed');
+});
+
+
+/* PR-022B.2: returning Home task groups and contextual management. */
+test('INT-171','positive','TC-005/006 / Home groups','Three collapsed returning task groups, current journey focus and no rendering writes',()=>{
+ const b=good(),raw=b.raw(),writes=b.writes.length;
+ for(const cls of ['home-plan','home-priorities','journey-hub'])assert.equal((b.html.match(new RegExp('class="card '+cls+'"','g'))||[]).length,1);
+ assert.match(b.html,/<section class="card home-plan"><details ><summary>Plan your next journey/);
+ assert.match(b.html,/<section class="card home-priorities"><details><summary>My Priorities/);
+ assert.match(b.html,/<details><summary>My journeys · 1 saved/);
+ const hero=b.html.slice(b.html.indexOf('home-current-journey'),b.html.indexOf('<details><summary>My journeys'));
+ assert.match(hero,/QA Goa/);assert.match(hero,/data-action="viewJourney" data-arg="-1">Manage journey/);
+ assert.doesNotMatch(hero,/budget-summary|My Priorities/);assert.equal(b.raw(),raw);assert.equal(b.writes.length,writes);assert.equal(b.calls.length,0);
+});
+test('INT-172','negative','TC-005 / Correct management target','Home and Trip management address current ID; cancellation and another journey ID cannot mutate',()=>{
+ const f=fixture();f.tripArchive=[{trip:{...f.trip,id:'archive-qa',name:'QA other journey'},activities:[],archivedAt:'2027-01-08'}];
+ const b=boot(JSON.stringify(f));b.recover();const raw=b.raw();b.r('viewJourney(-1)');assert.match(b.html,/QA Goa/);assert.doesNotMatch(b.html,/QA other journey/);assert.match(b.html,/data-action="journeyLifecycle" data-arg="qa-trip"/);
+ assert.equal(b.r("journeyLifecycle('archive-qa','completed')"),false);b.allow(false);assert.equal(b.r("journeyLifecycle('qa-trip','completed')"),false);b.r("go('trip')");assert.ok(b.html.indexOf('Manage journey</summary>')<b.html.indexOf('aria-label="Trip views"'));assert.match(b.html,/data-action="journeyLifecycle" data-arg="qa-trip"/);assert.equal(b.raw(),raw);
+});
+function mixedPast022b2(){const f=pastFixture();f.trip.lifecycle='completed';f.activities=['Completed','Skipped','Postponed','Planned'].map((status,i)=>({...f.activities[0],id:'mixed-'+i,title:'QA outcome '+status,status,startTime:('0'+(i+6)).slice(-2)+':00'}));return f;}
+test('INT-173','positive','TC-007 / Historical outcomes','Completed journey shows saved activity count, actual individual outcomes, no aggregate done indicator, no writes',()=>{
+ const f=mixedPast022b2(),b=boot(JSON.stringify(f));b.recover();const raw=b.raw();assert.doesNotMatch(b.html,/journey-hero|Trip progress/);
+ b.r("go('trip');jumpToDay(0)");assert.match(b.html,/4 saved activities/);for(const status of ['Completed','Skipped','Postponed','Planned'])assert.match(b.html,new RegExp('QA outcome '+status));assert.doesNotMatch(b.html,/\d+ of \d+ done|\d+ done|data-action="setActivityDone"/);
+ b.r("setTripView('overview')");assert.match(b.html,/4 saved activities/);assert.doesNotMatch(b.html,/\d+ done/);
+ b.r("openJourneys();viewJourney(-1)");assert.match(b.html,/Completed journey · saved activity outcomes/);assert.doesNotMatch(b.html,/activities marked completed/);assert.equal(b.raw(),raw);assert.deepEqual(b.saved().activities,f.activities);
+});
+test('INT-174','positive','TC-007 / Lifecycle states','Past dates, cancellation and elapsed postponement remain distinct; active progress is retained',()=>{
+ for(const status of [undefined,'cancelled','postponed']){const f=pastFixture();if(status)f.trip.lifecycle=status;const b=boot(JSON.stringify(f));b.recover();const raw=b.raw();b.r("go('trip');jumpToDay(0)");assert.match(b.html,/1 saved activity/);assert.doesNotMatch(b.html,/\d+ of \d+ done/);assert.equal(b.r('state.trip.lifecycle'),status);assert.equal(b.raw(),raw);}
+ const b=good();b.r("go('trip');jumpToDay(0)");assert.match(b.html,/0 of 1 done/);assert.match(b.html,/data-action="openManualForDay"/);
+});
+test('INT-175','positive','TC-006 / Entry isolation','New guest plan starts expanded; temporary entry never reveals existing guest journey',()=>{
+ const fresh=boot(null);fresh.r('entryGuest()');assert.match(fresh.html,/<section class="card home-plan"><details open>/);assert.match(fresh.html,/Try a sample trip/);assert.equal(fresh.raw(),undefined);
+ const b=boot(),raw=b.raw();b.r('entryGuest()');assert.doesNotMatch(b.html,/QA Goa|QA private note/);assert.match(b.html,/temporary only/);assert.equal(b.raw(),raw);
+});
+test('INT-176','positive','TC-005/006 / Preservation','Budget, readiness, review and priority actions are reachable without changing saved data',()=>{
+ const b=good();budget(b);ready(b);const raw=b.raw();b.r("go('home')");assert.match(b.html,/My journeys · 1 saved/);assert.match(b.html,/data-action="budgetOpen"/);assert.match(b.html,/data-action="readyOpen"/);assert.match(b.html,/data-action="openPriorityToday"/);assert.match(b.html,/data-action="chooseIntent" data-arg="plan"/);assert.equal(b.raw(),raw);assert.equal(b.calls.length,0);
 });
 
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}

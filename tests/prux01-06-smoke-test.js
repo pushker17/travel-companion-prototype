@@ -15,7 +15,7 @@ assert.equal(r("dispatchAction('uxReviewMode','quick')"),false);
 r('recoverGuest()');const recovered=j('state'),writes=b.writes;
 assert.match(b.html,/Your commitments at a glance/);assert.match(b.html,/visible today/);assert.match(b.html,/Today’s priorities/);
 assert.doesNotMatch(b.html,/QA overdue|QA midday|PRIVATE-UX-NOTE/,'Home exposes counts, not personal titles/notes');
-assert.ok(b.html.indexOf('ux-overview')<b.html.indexOf('quick-grid'),'priority glance near top');
+assert.match(b.html,/<section class="card home-priorities"><details><summary>My Priorities/);assert.ok(b.html.indexOf('home-priorities')<b.html.indexOf('welcome-actions'),'priority glance before secondary help');
 assert.equal(b.storage[K],raw);
 r('openToday()');assert.match(b.html,/Daily agenda/);assert.match(b.html,/Today at a glance/);
 const agenda=()=>b.html.slice(b.html.indexOf('ux-agenda today-priorities'));

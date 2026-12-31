@@ -21,11 +21,11 @@ export function checkPublicConfig(html,config,{requireOffline=false}={}){
  if(policy[0][1]!==template.replace('CONNECT',allowed))fail();
  if(!/<meta name="referrer" content="no-referrer">/i.test(html)||policy[0].index>html.search(/<(?:script|link)\b/i))fail();
  const scripts=[...html.matchAll(/<script src="([^"]+)"><\/script>/gi)].map(m=>m[1]);
- if(scripts.join('|')!==['js/account-config.js','js/account-client.js','js/account.js','js/app.js','js/platform.js'].map(s=>s+'?v=pr022b1').join('|')||(html.match(/<script\b/gi)||[]).length!==5)fail();
+ if(scripts.join('|')!==['js/account-config.js','js/account-client.js','js/account.js','js/app.js','js/platform.js'].map(s=>s+'?v=pr022b2').join('|')||(html.match(/<script\b/gi)||[]).length!==5)fail();
  const style=[...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/gi)];
- if(style.length!==1||style[0][1]!=='js/css/styles.css?v=pr022b1'||/\son[a-z]+\s*=/i.test(html))fail();
+ if(style.length!==1||style[0][1]!=='js/css/styles.css?v=pr022b2'||/\son[a-z]+\s*=/i.test(html))fail();
  const manifest=[...html.matchAll(/<link rel="manifest" href="([^"]+)">/gi)],icon=[...html.matchAll(/<link rel="apple-touch-icon" href="([^"]+)">/gi)];
- if(manifest.length!==1||manifest[0][1]!=='manifest.webmanifest?v=pr022b1'||icon.length!==1||icon[0][1]!=='js/app-icon-192.png?v=pr022b1'||(html.match(/<link\b/gi)||[]).length!==3)fail();
+ if(manifest.length!==1||manifest[0][1]!=='manifest.webmanifest?v=pr022b2'||icon.length!==1||icon[0][1]!=='js/app-icon-192.png?v=pr022b2'||(html.match(/<link\b/gi)||[]).length!==3)fail();
  if(requireOffline&&(url||broker))fail();
  return Object.freeze({account:!!url,discovery:!!broker,signup,offline:!url&&!broker});
 }

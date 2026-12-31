@@ -138,7 +138,7 @@ const signIn=async(t,email)=>{
  await action(t,'accountLogout');assert.equal(run('inAccountMode()'),false);assert.equal(run('current'),'entry');run("recoverGuest()");assert.equal(run('state.trip.name'),'Guest Goa');assert.equal(storage[K],guestRecord);
  assert.equal(run('personalisationEnabled()'),true);assert.equal(run('state.priorities[0].title'),'Private synthetic guest priority');assert.equal(run('state.priorities[0].occurrences.completed.length'),1);assert.equal(run('state.priorities[0].occurrences.snooze.date'),'2027-02-06');
  // Unconfigured HTML has strict CSP; integration scripts are same-origin, no external SDK.
- const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/account-config.js\?v=pr022b1/);assert.match(html,/js\/account-client.js\?v=pr022b1/);assert.match(html,/js\/account.js\?v=pr022b1/);
+ const html=fs.readFileSync(root+'/index.html','utf8');assert.match(html,/connect-src 'none'/);assert.match(html,/js\/account-config.js\?v=pr022b2/);assert.match(html,/js\/account-client.js\?v=pr022b2/);assert.match(html,/js\/account.js\?v=pr022b2/);
  assert.doesNotMatch(html+scripts.join('\n'),/<[a-z][^>]*\son[a-z]+\s*=/i);
  if(process.env.MARKUP_DUMP)fs.writeFileSync(process.env.MARKUP_DUMP,JSON.stringify(snapshots));
  console.log('PR-010 smoke passed: guest fallback, optional OTP flow (simulated), no automatic upload, session-only credentials, manual private save, separate users, revision conflicts, lost response, concurrent staged edits, sample/temporary isolation, consent, migration, typed cloud deletion and logout.');
