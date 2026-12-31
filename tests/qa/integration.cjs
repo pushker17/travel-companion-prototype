@@ -475,7 +475,7 @@ test('INT-154','positive','Budget consolidation / intelligence','Existing compan
 const pilotFields={pilotKind:'issue',pilotScreen:'trip',pilotDevice:'android',pilotSeverity:'major',pilotSummary:'QA pilot task',pilotDetails:'A synthetic navigation observation',pilotExpected:'Show the existing trip',pilotPlace:'',pilotEvidence:''};
 test('INT-155','positive','Pilot readiness','Explicit preview reports only chosen synthetic fields and never writes or transmits saved trip data',()=>{
  const b=good(),raw=b.raw();assert.equal(b.act('openPilot','issue'),true);b.put(pilotFields);assert.equal(b.r('previewPilot()'),true);
- const report=b.r('pilotPreview');assert.match(report,/Release: PR-022B\.2/);assert.match(report,/A synthetic navigation observation/);assert.doesNotMatch(report,/QA Goa|qa-trip|QA private note|QA saved place/);assert.equal(b.raw(),raw);assert.equal(b.calls.length,0);assert.match(b.html,/Nothing has been sent/);
+ const report=b.r('pilotPreview');assert.match(report,/Release: PR-022B\.3/);assert.match(report,/A synthetic navigation observation/);assert.doesNotMatch(report,/QA Goa|qa-trip|QA private note|QA saved place/);assert.equal(b.raw(),raw);assert.equal(b.calls.length,0);assert.match(b.html,/Nothing has been sent/);
 });
 test('INT-156','negative','Pilot readiness','A previously reviewed report becomes invalid after a field edit and rejected input cannot be handed off',()=>{
  const b=good(),raw=b.raw();b.act('openPilot','issue');b.put(pilotFields);assert.equal(b.r('previewPilot()'),true);
@@ -501,8 +501,8 @@ test('INT-160','positive','Pilot readiness / offline guidance','Help and pilot g
 const pastFixture=()=>{const f=fixture();f.trip.startDate='2027-01-05';f.trip.endDate='2027-01-10';f.activities[0].dayDate='2027-01-05';f.activities[0].status='Completed';return f;};
 const linkedPriority=(id,journeyId,extras={})=>({...fixture().priorities[0],id,title:'QA '+id,recurrence:'once',dueDate:'2027-01-10',journeyId,...extras});
 test('INT-161','positive','TC-001 / Home','Returning Home collapses nonempty journey categories and retains direct View all without writing travel records',()=>{
- const b=good(),raw=b.raw();assert.match(b.html,/<details><summary>My journeys · 1 saved/);assert.match(b.html,/data-action="openJourneys"/);assert.doesNotMatch(b.html,/class="journey-category" data-action="selectJourneyCategory" data-arg="planning"/);
- b.r("go('trip');go('home')");assert.match(b.html,/<details><summary>My journeys/);b.r('openJourneys()');assert.match(b.html,/QA Goa/);assert.equal(b.raw(),raw);
+ const b=good(),raw=b.raw();assert.match(b.html,/<details><summary class="home-group-summary">[^]*?<span>My journeys · 1 saved/);assert.match(b.html,/data-action="openJourneys"/);assert.doesNotMatch(b.html,/class="journey-category" data-action="selectJourneyCategory" data-arg="planning"/);
+ b.r("go('trip');go('home')");assert.match(b.html,/<details><summary class="home-group-summary">[^]*?<span>My journeys/);b.r('openJourneys()');assert.match(b.html,/QA Goa/);assert.equal(b.raw(),raw);
 });
 test('INT-162','positive','TC-003 / Review window','Past hero removed; one compact review cue through day seven, none on day eight; history remains',()=>{
  const f=pastFixture(),b=boot(JSON.stringify(f));b.recover();const raw=b.raw();assert.doesNotMatch(b.html,/class="panel trip-hero|After your trip/);assert.match(b.html,/How was your trip\?/);assert.match(b.html,/data-action="reviewJourney" data-arg="-1"/);
@@ -548,10 +548,10 @@ test('INT-170','negative','TC-004 / Rollover and storage','Planning action opene
 test('INT-171','positive','TC-005/006 / Home groups','Three collapsed returning task groups, current journey focus and no rendering writes',()=>{
  const b=good(),raw=b.raw(),writes=b.writes.length;
  for(const cls of ['home-plan','home-priorities','journey-hub'])assert.equal((b.html.match(new RegExp('class="card '+cls+'"','g'))||[]).length,1);
- assert.match(b.html,/<section class="card home-plan"><details ><summary>Plan your next journey/);
- assert.match(b.html,/<section class="card home-priorities"><details><summary>My Priorities/);
- assert.match(b.html,/<details><summary>My journeys · 1 saved/);
- const hero=b.html.slice(b.html.indexOf('home-current-journey'),b.html.indexOf('<details><summary>My journeys'));
+ assert.match(b.html,/<section class="card home-plan"><details><summary class="home-group-summary">[^]*?<span>Plan your next journey/);
+ assert.match(b.html,/<section class="card home-priorities"><details><summary class="home-group-summary">[^]*?<span>My Priorities/);
+ assert.match(b.html,/<details><summary class="home-group-summary">[^]*?<span>My journeys · 1 saved/);
+ const hero=b.html.slice(b.html.indexOf('home-current-journey'),b.html.indexOf('<summary class="home-group-summary">',b.html.indexOf('home-current-journey')));
  assert.match(hero,/QA Goa/);assert.match(hero,/data-action="viewJourney" data-arg="-1">Manage journey/);
  assert.doesNotMatch(hero,/budget-summary|My Priorities/);assert.equal(b.raw(),raw);assert.equal(b.writes.length,writes);assert.equal(b.calls.length,0);
 });
@@ -571,12 +571,21 @@ test('INT-174','positive','TC-007 / Lifecycle states','Past dates, cancellation 
  for(const status of [undefined,'cancelled','postponed']){const f=pastFixture();if(status)f.trip.lifecycle=status;const b=boot(JSON.stringify(f));b.recover();const raw=b.raw();b.r("go('trip');jumpToDay(0)");assert.match(b.html,/1 saved activity/);assert.doesNotMatch(b.html,/\d+ of \d+ done/);assert.equal(b.r('state.trip.lifecycle'),status);assert.equal(b.raw(),raw);}
  const b=good();b.r("go('trip');jumpToDay(0)");assert.match(b.html,/0 of 1 done/);assert.match(b.html,/data-action="openManualForDay"/);
 });
-test('INT-175','positive','TC-006 / Entry isolation','New guest plan starts expanded; temporary entry never reveals existing guest journey',()=>{
- const fresh=boot(null);fresh.r('entryGuest()');assert.match(fresh.html,/<section class="card home-plan"><details open>/);assert.match(fresh.html,/Try a sample trip/);assert.equal(fresh.raw(),undefined);
+test('INT-175','positive','TC-006 / Entry isolation','New guest plan starts collapsed; temporary entry never reveals existing guest journey',()=>{
+ const fresh=boot(null);fresh.r('entryGuest()');assert.match(fresh.html,/<section class="card home-plan"><details><summary class="home-group-summary">/);assert.match(fresh.html,/Try a sample trip/);assert.equal(fresh.raw(),undefined);
  const b=boot(),raw=b.raw();b.r('entryGuest()');assert.doesNotMatch(b.html,/QA Goa|QA private note/);assert.match(b.html,/temporary only/);assert.equal(b.raw(),raw);
 });
 test('INT-176','positive','TC-005/006 / Preservation','Budget, readiness, review and priority actions are reachable without changing saved data',()=>{
  const b=good();budget(b);ready(b);const raw=b.raw();b.r("go('home')");assert.match(b.html,/My journeys · 1 saved/);assert.match(b.html,/data-action="budgetOpen"/);assert.match(b.html,/data-action="readyOpen"/);assert.match(b.html,/data-action="openPriorityToday"/);assert.match(b.html,/data-action="chooseIntent" data-arg="plan"/);assert.equal(b.raw(),raw);assert.equal(b.calls.length,0);
+});
+
+/* PR-022B.3: explicitly verify every Home entry mode without writes. */
+test('INT-177','positive','TC-008 / Home presentation','All three task disclosures render closed for first-time, recovered, temporary and practice guests',()=>{
+ const verify=b=>{for(const cls of ['home-plan','home-priorities','journey-hub']){const pattern=new RegExp('class="card '+cls+'"');assert.match(b.html,pattern);}assert.equal((b.html.match(/<details><summary class="home-group-summary">/g)||[]).length,3);assert.equal((b.html.match(/class="home-group-content"/g)||[]).length,3);assert.doesNotMatch(b.html,/<details[^>]*\bopen[^>]*><summary class="home-group-summary">/);};
+ const fresh=boot(null);fresh.r('entryGuest()');verify(fresh);assert.equal(fresh.raw(),undefined);assert.match(fresh.html,/data-action="chooseIntent" data-arg="plan"|Try a sample trip/);
+ const recovered=good(),raw=recovered.raw(),writes=recovered.writes.length;verify(recovered);recovered.r("go('trip');go('home')");verify(recovered);assert.equal(recovered.raw(),raw);assert.equal(recovered.writes.length,writes);assert.equal(recovered.calls.length,0);
+ const temporary=boot();const original=temporary.raw();temporary.r('entryGuest()');verify(temporary);assert.doesNotMatch(temporary.html,/QA Goa|QA private note/);assert.equal(temporary.raw(),original);
+ temporary.r("chooseIntent('sample')");verify(temporary);assert.match(temporary.html,/practice only/);assert.equal(temporary.raw(),original);
 });
 
 if(process.argv.includes('--list')){console.log(JSON.stringify(cases.map(({fn,...x})=>x)));process.exit(0)}
