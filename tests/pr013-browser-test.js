@@ -23,7 +23,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await page.locator('#tripStartDate').fill('2027-01-11');await page.locator('#tripEndDate').fill('2027-01-13');await button('Save trip preferences →');
   await button('Generate day-wise itinerary');await page.getByText(/distinct suggestions/).waitFor();
   const before=await data();assert.ok(JSON.parse(before).activities.length>0);
-  await nav('home');await button('View today →');await heading('Today');
+  await nav('home');await button('Today’s plan →');await heading('Today');
   await page.getByText(/Device time: 10:15/).waitFor();
   await page.getByText('Before you head out',{exact:true}).waitFor();
   assert.equal(await data(),before);
@@ -36,7 +36,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await page.clock.setFixedTime(new Date(2027,0,14,0,0));await button('Refresh time');await page.getByText(/No current trip day/).waitFor();assert.equal(await data(),before);
   await page.clock.setFixedTime(new Date(2027,0,11,10,15));
   await page.reload();await page.locator('[data-action=entryGuest]').click();await heading('Welcome, traveller!');assert.equal(await page.locator('[data-action=openToday]').count(),0);assert.equal(await data(),before);
-  await page.reload();await page.locator('[data-action=entryRecover]').click();await button('View today →');await heading('Today');assert.equal(await data(),before);
+  await page.reload();await page.locator('[data-action=entryRecover]').click();await button('Today’s plan →');await heading('Today');assert.equal(await data(),before);
   assert.deepEqual(errors,[]);assert.deepEqual(policy,[]);assert.deepEqual(external,[]);
   console.log('PR-013 Chromium passed: active date, time refresh, five viewports, Plan B and back navigation, transition after trip, guest isolation and recovery, no CSP violations or external requests.');
  }finally{await browser.close();}

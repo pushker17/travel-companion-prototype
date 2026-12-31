@@ -39,7 +39,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await page.locator('details.learning-sub').filter({has:page.getByText('This trip (1)',{exact:true})}).locator('summary').click();
   await page.getByRole('button',{name:'Approve',exact:true}).click();assert.equal((await data()).memories.find(m=>m.learning.scope==='trip').approved,true);
   await page.evaluate(()=>history.back());await heading('Explore Goa');
-  await nav('home');await button('View today →');await heading('Today');assert.deepEqual((await data()).activities,initial.activities);
+  await nav('home');await button('Today’s plan →');await heading('Today');assert.deepEqual((await data()).activities,initial.activities);
   await page.reload();await page.locator('[data-action=entryGuest]').click();await heading('Welcome, traveller!');assert.deepEqual((await data()).activities,initial.activities);
   await page.reload();await page.locator('[data-action=entryRecover]').click();await nav('explore');assert.equal((await data()).memories.filter(m=>m.learning).length,2);
   assert.deepEqual(errors,[]);assert.deepEqual(policy,[]);assert.deepEqual(external,[]);

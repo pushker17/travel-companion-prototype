@@ -24,7 +24,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   assert.equal(await main.getByText('Budget limit',{exact:true}).count(),1,'no repeated detailed budget metrics');
   await click('budgetLink');assert.equal(await page.locator('#budgetCategory').inputValue(),'stay','hotel check-in default');await click('budgetCancel');
   page.once('dialog',d=>d.accept());await click('exitSample');assert.equal(await page.evaluate(k=>localStorage.getItem(k),K),null);
-  assert.match(await main.innerText(),/Pilot release PR-022B\.3/);assert.deepEqual(errors,[]);assert.deepEqual(network,[]);assert.deepEqual(policy,[]);
+  assert.match(await main.innerText(),/Pilot release PR-022B\.4/);assert.deepEqual(errors,[]);assert.deepEqual(network,[]);assert.deepEqual(policy,[]);
   console.log('PR-018A/B local browser acceptance passed.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
