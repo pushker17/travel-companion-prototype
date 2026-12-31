@@ -599,3 +599,19 @@ html[data-theme="dark"] .budget-negative,html[data-theme="dark"] .budget-alert{c
 .budget-management{display:grid;gap:8px;margin-top:8px;padding:10px;border:1px solid var(--line,#d3dbdf);border-radius:12px}
 .budget-management>.btn,.budget-management details .btn{margin:3px 0}
 .budget-management details>summary{min-height:44px;cursor:pointer;font-weight:700}
+
+/* PR-022B.2: compact task groups, theme-aware and responsive. */
+.home-task-groups{display:grid;gap:12px;min-width:0}
+.home-task-groups>.card{margin:0;min-width:0}
+.home-task-groups>.card>details>summary{cursor:pointer;font-weight:750;min-height:44px;padding:9px 0;overflow-wrap:anywhere}
+.home-task-groups>.card>details>summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:5px}
+.home-task-groups>.card>details[open]>summary{margin-bottom:10px;border-bottom:1px solid var(--line)}
+.home-task-groups .home-current-journey{display:block;padding:14px;margin:0;min-height:0}
+.home-task-groups .home-current-journey h3{font-size:1.2em;margin:6px 0;color:inherit}
+.home-task-groups .home-current-journey .row{margin-top:8px;justify-content:flex-start}
+.home-task-groups .journey-hub>.next-best{margin:0}
+.home-task-groups .journey-hub>.journey-context{min-width:0}
+.home-task-groups .journey-hub>.card,.home-task-groups .journey-hub>.journey-context>.card{margin:0}
+.home-task-groups .journey-hub:has(>.journey-context){padding:0;border:0;background:transparent;box-shadow:none}
+.home-task-groups .journey-hub:has(>.journey-context)>details{background:var(--white);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
+.home-task-groups .home-priorities .ux-overview{margin:0;padding:0;border:0;box-shadow:none;background:transparent}
