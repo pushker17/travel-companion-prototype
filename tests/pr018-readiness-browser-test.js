@@ -9,7 +9,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(!r.url().startsWith(base)&&!r.url().startsWith('data:'))network.push(r.url())});
   await page.exposeFunction('reportPolicy',m=>policy.push(m));await page.addInitScript(()=>document.addEventListener('securitypolicyviolation',e=>window.reportPolicy(e.violatedDirective)));
   await page.goto(base);const main=page.locator('#content'),click=async a=>main.locator('[data-action="'+a+'"]').first().click(),save=async()=>main.getByRole('button',{name:'Save',exact:true}).click();
-  await click('entryGuest');await main.getByRole('button',{name:/Try a sample trip/}).click();await click('readyOpen');
+  await click('entryGuest');if(await main.locator('.home-plan > details:not([open])').count())await main.locator('.home-plan > details > summary').click();await main.getByRole('button',{name:/Try a sample trip/}).click();await click('readyOpen');
   await click('readyTemplates');assert.match(await main.innerText(),/0 of 7 checked/);await click('readyToggle');assert.match(await main.innerText(),/1 of 7 checked/);
   await click('readyAddPlace');await page.locator('#readyPlaceKind').selectOption('pharmacy');await page.locator('#readyPlaceLabel').fill('QA public pharmacy');await page.locator('#readyPlaceArea').fill('Market area');await save();
   assert.match(await main.innerText(),/QA public pharmacy/);assert.match(await main.innerText(),/Not independently checked in this record/);
@@ -24,7 +24,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   assert.equal(await main.getByText('Budget limit',{exact:true}).count(),1,'no repeated detailed budget metrics');
   await click('budgetLink');assert.equal(await page.locator('#budgetCategory').inputValue(),'stay','hotel check-in default');await click('budgetCancel');
   page.once('dialog',d=>d.accept());await click('exitSample');assert.equal(await page.evaluate(k=>localStorage.getItem(k),K),null);
-  assert.match(await main.innerText(),/Pilot release PR-022B\.2/);assert.deepEqual(errors,[]);assert.deepEqual(network,[]);assert.deepEqual(policy,[]);
+  assert.match(await main.innerText(),/Pilot release PR-022B\.3/);assert.deepEqual(errors,[]);assert.deepEqual(network,[]);assert.deepEqual(policy,[]);
   console.log('PR-018A/B local browser acceptance passed.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
